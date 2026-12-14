@@ -148,12 +148,8 @@ pub fn command_tree(root: i32) -> io::Result<Vec<ProcEntry>> {
     Ok(entries)
 }
 
-// SAFETY: proc_bsdinfo contains only integers and fixed arrays of bytes.
-unsafe impl Plain for libc::proc_bsdinfo {}
-
 fn pid_entry(pid: i32) -> io::Result<Option<ProcEntry>> {
-    // SAFETY: every field of proc_bsdinfo admits zero.
-    let mut row: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let mut row = ProcBsdinfo::default();
     match pidinfo(pid, libc::PROC_PIDTBSDINFO, std::slice::from_mut(&mut row)) {
         Err(e) if e.raw_os_error() == Some(libc::ESRCH) => return Ok(None),
         Ok(0) => return Ok(None),
@@ -167,7 +163,7 @@ fn pid_entry(pid: i32) -> io::Result<Option<ProcEntry>> {
         .iter_mut()
         .zip(row.pbi_comm.iter().take_while(|&&b| b != 0))
     {
-        *to = b.cast_unsigned();
+        *to = b;
         name_len += 1;
     }
     let start = row

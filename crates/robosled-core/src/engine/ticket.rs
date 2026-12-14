@@ -307,20 +307,19 @@ impl<'e> Ticket<'e> {
             };
             snap.holds = live.iter().map(view).collect();
             let mut mem = mem_view(&cfg, &m, &live, clock.wall);
-            let room = if self.request.real_memory {
-                mem.real_room
-            } else {
-                mem.room
-            };
-            if let Some(first) = faults
-                && !live.is_empty()
-                && !snap.holds.iter().any(|hold| hold.quiet)
-                && let Some(room) = room
-                && needs_refresh(room, self.request.need, m.total)
-            {
+            if let Some(first) = faults {
+                let room = if self.request.real_memory {
+                    mem.real_room
+                } else {
+                    mem.room
+                };
+                let close = !live.is_empty()
+                    && !snap.holds.iter().any(|hold| hold.quiet)
+                    && room.is_some_and(|room| needs_refresh(room, self.request.need, m.total));
                 if repeated_sample(
                     &mut self.last_faults,
                     first,
+                    close,
                     &mut m.headroom,
                     crate::memsample::headroom_sample,
                 ) {
@@ -620,22 +619,25 @@ fn needs_refresh(room: i64, need: Mib, total: Mib) -> bool {
     spare >= 0 && spare < i128::from(crate::spec::cold_start_mib(total).0)
 }
 
-/// Require a Mach sample newer than the waiter's previous observation, or a fresh
+/// Track the last Mach reading even when another gate will defer this attempt.
+/// For a close decision require a change since the previous observation or a fresh
 /// second reading inside this attempt. A cached reply sends the waiter back through
 /// its usual election and backoff. Never sleep while holding the admission lock.
 fn repeated_sample(
     previous: &mut Option<u64>,
     first: u64,
+    close: bool,
     headroom: &mut Option<Mib>,
     reread: impl FnOnce() -> Option<(Mib, Option<u64>)>,
 ) -> bool {
-    if previous.replace(first).is_some_and(|old| old != first) {
+    if previous.replace(first).is_some_and(|old| old != first) || !close {
         return false;
     }
     let Some((next, faults)) = reread() else {
         return true;
     };
     *headroom = headroom.map(|h| h.min(next));
+    *previous = faults;
     faults == Some(first)
 }
 
@@ -805,19 +807,45 @@ pub(crate) mod tests {
         let mut previous = None;
         let mut room = Some(Mib(4096));
         let cached = || Some((Mib(4096), Some(7)));
-        assert!(repeated_sample(&mut previous, 7, &mut room, cached));
-        assert!(repeated_sample(&mut previous, 7, &mut room, cached));
+        assert!(repeated_sample(&mut previous, 7, true, &mut room, cached));
+        assert!(repeated_sample(&mut previous, 7, true, &mut room, cached));
         assert!(!repeated_sample(
             &mut previous,
             8,
+            true,
             &mut room,
             || unreachable!()
         ));
-        assert!(!repeated_sample(&mut previous, 8, &mut room, || Some((
-            Mib(128),
-            Some(9)
-        ))));
+        assert!(!repeated_sample(
+            &mut previous,
+            8,
+            true,
+            &mut room,
+            || Some((Mib(128), Some(9)))
+        ));
         assert_eq!(room, Some(Mib(128)));
+    }
+
+    // Mutation: remember only the first reading when a later gate defers admission.
+    #[test]
+    fn a_reread_counts_as_the_last_observation() {
+        let mut previous = None;
+        let mut room = Some(Mib(4096));
+        let next = || Some((Mib(4096), Some(8)));
+        assert!(!repeated_sample(&mut previous, 7, true, &mut room, next));
+        assert!(repeated_sample(&mut previous, 8, true, &mut room, next));
+
+        // A shortfall needs no reread, but the next election must still see a change.
+        assert!(!repeated_sample(
+            &mut previous,
+            9,
+            false,
+            &mut room,
+            || unreachable!()
+        ));
+        assert!(repeated_sample(&mut previous, 9, true, &mut room, || Some(
+            (Mib(4096), Some(9))
+        )));
     }
 
     /// An engine over a new state directory, with `config` as its configuration when not empty.
