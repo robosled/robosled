@@ -26,7 +26,7 @@ The records: [robosled/evidence, 1.0/air-16](https://github.com/robosled/evidenc
 - **Failed checks:** 30 of 160 without Robosled (2 to 4 a set, all non-zero exits: 19 of FastAPI's
   suites, 11 of Vue's), none of 160 with it, Vue's six wall-clock tests counted apart (below). Fewer
   failures held in 10 of 10 pairs (one-sided sign test, p = 0.001).
-- **Time: more than twice as fast.** No check hit the 600 s limit in either arm, so every time is complete.
+- **Time: at the median, more than twice as fast.** No check hit the 600 s limit in either arm, so every time is complete.
   The mean time from an agent's arrival to its verdict was a median 0.33 of no Robosled's (0.22 to 0.44:
   lower in 10 of 10 pairs, against a registered bound of 1.04 times), and the whole set finished in a
   median 0.46 of the time (0.33 to 0.54). Robosled's queue peaked at 5 to 12 waiting checks a set.
@@ -46,8 +46,8 @@ settings. Docker was 29.10.1 rather than the registered 29.9.3.
 
 ## Nineteen agents in WSL2 on a Windows PC
 
-In WSL2 (Ubuntu 24.04, a VM) on a Windows PC with 12 CPUs, 31 GiB of memory (32,098 MiB) and 8 GiB of
-swap, on 2026-12-14, Robosled 1.0.0 and no Robosled at all took turns on ten sets of 19 agents arriving
+In WSL2 (Ubuntu 24.04, a VM with 12 CPUs, 31 GiB of memory (32,098 MiB) and 8 GiB of swap) on a
+Windows PC, on 2026-12-14, Robosled 1.0.0 and no Robosled at all took turns on ten sets of 19 agents arriving
 3 s apart, in a fixed order for each pair. Each agent ran one real check of a public project at a pinned
 commit: eight kinds from six projects (a VS Code type check, seven times; VS Code's oxlint three times;
 Vue's vitest three times; Prometheus's `go test` twice; SQLAlchemy's and FastAPI's test suites, mypy on
@@ -91,7 +91,7 @@ a moment, which can only understate the swap growth without Robosled; the stall 
 counter differences and do not. CPU contention is in both arms, and there is no arm with a
 plain cap on concurrent jobs. Default settings.
 
-## Native Linux
+## The Linux burn-in
 
 On 2026-12-14 Robosled 1.0.0 went through a burn-in on Linux: fixed steps and pass rules, not a
 pre-registered claim, and one pass rule was amended before the counted runs (the watchdog, below). It
@@ -115,7 +115,7 @@ it collected: [robosled/evidence,
 - **Admission.** Six of those kinds (no lint, no `cargo test`), with more type checks added until their
   peaks alone came to about twice the machine's memory and swap, arrived 3 s apart; three pairs per
   machine and swap setting, with and without Robosled taking turns, 600 s limit. With Robosled, in all
-  27 sets on five machines: no check failed or timed out, the kernel killed nothing, memory stall time (PSI `some`) was
+  27 sets on five machines (24 on native Linux, 3 in WSL2): no check failed or timed out, the kernel killed nothing, memory stall time (PSI `some`) was
   at most 2.5 s a set, and 4 to 7 checks waited at the queue's peak. Without Robosled every set
   overloaded, as the kit defines it. On EC2 without swap the kit's guard never fired: the kernel's
   out-of-memory killer killed 2 checks in each set, and 2 to 4 failed (those 2 and up to 2 that exited
@@ -132,7 +132,7 @@ it collected: [robosled/evidence,
 - **Watchdog.** Three trials per machine and swap setting, each from a fresh state: a label learned a
   256 MiB normal, then three hogs of that label, each growing to 40 % of available memory plus free
   swap, started 1 s apart with `--restart=yes`. With swap, the watchdog stopped the youngest hog in
-  every trial and ran it again, never hog 1, and every hog exited 0, in 15 of 15 trials on five machines:
+  every trial and ran it again, never hog 1, and every hog exited 0, in 15 of 15 trials on five machines (12 on native Linux, 3 in WSL2):
   in the GitHub x86_64 job (an Azure-backed VM) and on the WSL2 PC it stopped hogs 2 and 3, youngest
   first, on EC2 and in the GitHub arm64 job hog 3 alone. The pass
   rule was amended on the morning of the run, before the counted runs started, from "hogs 2 and 3 both
