@@ -1,0 +1,110 @@
+name: smoke
+
+# The paths a user takes to Robosled, run by hand on GitHub's runners and never on a pull request:
+# the skill as `npx skills add` finds it and, with `release`, a published release as install.sh,
+# Claude Code, Codex and the skill installer fetch it from GitHub.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "What to check: a release tag (v1.0.0) or main"
+        required: true
+        default: main
+      release:
+        description: "Also install the release and the plugin, as a user does (after a release)"
+        type: boolean
+        default: false
+
+permissions: {}
+
+# bash runs each step with pipefail, so a pipe into tee keeps the failure of what it reads.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # `npx skills add` finds the skill in a checkout of `ref`.
+  skills:
+    name: skills (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - name: The skill installer lists robosled
+        run: |
+          npx --yes skills@1.10.1 add "$GITHUB_WORKSPACE" --list | tee "$RUNNER_TEMP/list.txt"
+          grep -q -w robosled "$RUNNER_TEMP/list.txt"
+
+  # A user's first install of a published release: install.sh with provenance checked, then the
+  # plugin in Claude Code and in Codex, each in a configuration directory of its own, then the skill
+  # from GitHub.
+  release:
+    name: release (${{ matrix.os }})
+    if: inputs.release
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      attestations: read
+    env:
+      REF: ${{ inputs.ref }}
+      # install.sh checks the archive's provenance with gh when gh holds a token.
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: install.sh installs the release
+        run: |
+          case $REF in
+          v[0-9]*) set -- --version "$REF" ;;
+          *) set -- ;;
+          esac
+          curl -fsSL https://raw.githubusercontent.com/robosled/robosled/main/install.sh |
+            sh -s -- "$@" --to "$RUNNER_TEMP/bin" 2>&1 | tee "$RUNNER_TEMP/install.txt"
+          # The runner's gh holds a token, so the provenance must have been checked.
+          if grep -q 'provenance not checked' "$RUNNER_TEMP/install.txt"; then exit 1; fi
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: robosled prints its version
+        run: |
+          robosled version | tee "$RUNNER_TEMP/version.txt"
+          case $REF in
+          v[0-9]*) grep -q "^robosled ${REF#v} " "$RUNNER_TEMP/version.txt" ;;
+          esac
+      - name: Install the Claude Code and Codex CLIs
+        run: |
+          # Pinned, so a red run names the CLI versions it ran; raise them when the smoke is run.
+          npm install --no-fund --no-audit --prefix "$RUNNER_TEMP/npm" @anthropic-ai/claude-code@2.1.346 @openai/codex@0.177.4
+          echo "$RUNNER_TEMP/npm/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Claude Code installs and enables the plugin
+        env:
+          CLAUDE_CONFIG_DIR: ${{ runner.temp }}/claude
+        run: |
+          claude plugin marketplace add robosled/robosled
+          claude plugin install robosled@robosled
+          claude plugin list --json | tee "$RUNNER_TEMP/claude.json"
+          jq -e 'any(.[]; .id == "robosled@robosled" and .enabled == true)' "$RUNNER_TEMP/claude.json"
+      - name: Codex installs and enables the plugin
+        env:
+          CODEX_HOME: ${{ runner.temp }}/codex
+        run: |
+          codex plugin marketplace add robosled/robosled
+          codex plugin add robosled@robosled
+          codex plugin list --json | tee "$RUNNER_TEMP/codex.json"
+          jq -e 'any(.installed[]; .pluginId == "robosled@robosled" and .enabled == true)' "$RUNNER_TEMP/codex.json"
+      - name: robosled doctor sees both
+        run: robosled doctor
+      - name: The skill installer lists robosled from GitHub
+        run: |
+          npx --yes skills@1.10.1 add robosled/robosled --list | tee "$RUNNER_TEMP/list.txt"
+          grep -q -w robosled "$RUNNER_TEMP/list.txt"

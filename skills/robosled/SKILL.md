@@ -1,0 +1,79 @@
+---
+name: robosled
+description: Use when several coding agents share one machine and their test suites, builds or type checks overload it — swap fills up, the Mac or Linux box freezes, the kernel OOM-kills a test run (exit 137, signal 9), tests time out only when agents run in parallel, or everything gets slower in parallel than one at a time. Robosled is a memory-aware queue for those heavy commands. Each command starts when the machine has the memory that command needed on its earlier runs, and under real memory danger it stops the newest restartable command and runs it again. This skill checks whether it fits, installs it with the user's consent, wraps the heavy commands the agent runs, and verifies one wrapped run. macOS (Apple silicon) and Linux; WSL2 on Windows.
+---
+
+# Robosled
+
+Robosled queues the heavy commands coding agents run (test suites, builds, type checks) so that,
+together, they fit in the machine's memory. It learns what each command needs from its earlier runs.
+It manages the commands, not the agents: it does not shrink the memory of the agent apps themselves.
+
+## 1. Check that it fits
+
+It helps when all of these hold:
+
+- two or more agents (or an agent and the user) run heavy commands on the same machine at once;
+- those commands use a lot of memory: test suites with many workers, compilers, bundlers, type checkers;
+- the machine is macOS on Apple silicon, or Linux (WSL2 counts as Linux).
+
+If the user runs one agent, or the commands are small, say so and stop: Robosled adds a queue they do
+not need. If `robosled version` already prints a version, skip to step 3.
+
+## 2. Install, with consent
+
+Ask the user before installing anything. Show the command you will run and wait for a yes.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/robosled/robosled/main/install.sh | sh
+```
+
+It installs `robosled` into `~/.local/bin` and says whether that directory is on `PATH`. With Homebrew,
+`brew install robosled/tap/robosled` does the same.
+
+Never use `sudo`, never clear a file's quarantine attribute (`xattr`), and never edit the user's shell
+profile or agent settings. If `~/.local/bin` is not on `PATH`, tell the user the line the installer
+printed and let them add it.
+
+Then run `robosled setup`. It changes nothing: it prints the commands that install the hook for Claude
+Code or Codex, if either is on `PATH`, and the paragraph other agents add to their instructions file.
+Show the user what it printed. Run `robosled setup --apply` only after they agree to the plugin commands
+it lists. In Codex the hook runs only once the user trusts it in `/hooks`; tell them so.
+
+## 3. Wrap the heavy commands you run
+
+Put `robosled run` in front of each heavy command you run on this machine:
+`robosled run --restart=yes -- npm test`, `robosled run --restart=yes -- go test ./...`.
+To keep doing so in later sessions, add the paragraph `robosled setup` printed to your own
+instructions file, with the user's yes.
+
+Never change the project's shared scripts or CI files (`package.json`, a `Makefile`, workflows) to
+require robosled: CI and other contributors may not have it, and the command then fails. If a team
+wants it there, that is their own change.
+
+Choose `--restart` per command:
+
+- `--restart=yes` for a command that only reads the code and writes its own output (tests, builds,
+  type checks, linters). Robosled may stop it under memory danger and run it again by itself.
+- `--restart=no` for a command that changes anything outside its own output: migrations, deploys,
+  pushes, anything that sends a message. It is never stopped and never run twice.
+
+Do not wrap commands that are quick and small.
+
+## 4. Verify
+
+```sh
+robosled doctor
+robosled run --restart=yes -- <one wrapped command of this project>
+robosled status
+```
+
+`doctor` exits 0 when the machine and the state directory are fine, and names what to fix when not.
+The wrapped run should pass or fail exactly as it does without Robosled. Its first run reserves a
+default amount; later runs reserve what earlier runs of the same command needed.
+
+## When Robosled says something
+
+- `robosled: memory stop …` means Robosled stopped the command to protect the machine and runs it again
+  itself. It is not a failure of the code: do not run the command again and do not change code for it.
+- A waiting line means the command is queued until the memory it needs is free. Let it wait.

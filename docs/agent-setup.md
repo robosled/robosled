@@ -1,0 +1,75 @@
+# Robosled for coding agents
+
+Claude Code and Codex load Robosled's plugin: its hook refuses a bare heavy command once and offers
+it back wrapped in `robosled run`. `robosled setup` prints the commands that install it for the agents
+on your `PATH`, and `robosled setup --apply` runs them. Every other agent gets the same rule as a
+paragraph in the instructions file it reads:
+
+```markdown
+Heavy commands (test suites, builds, type checks) run under robosled, which starts each one when the
+machine has the memory it needs: `robosled run --restart=yes -- <command>`. Use --restart=no for a
+command that changes anything outside its own output (migrations, deploys, pushes). If robosled says
+a command was stopped for memory, it runs it again by itself: do not run it again or change code.
+```
+
+This is the paragraph `robosled setup` prints, word for word; a test keeps the two equal.
+
+## The plugin
+
+For Claude Code:
+
+```sh
+claude plugin marketplace add robosled/robosled
+claude plugin install robosled@robosled
+```
+
+For Codex:
+
+```sh
+codex plugin marketplace add robosled/robosled
+codex plugin add robosled@robosled
+```
+
+Codex runs a plugin's hook only once you trust it in `/hooks`, and again after each update of the
+plugin. To remove the plugin: `claude plugin uninstall robosled@robosled`, `codex plugin remove
+robosled@robosled`. The hook runs with `python3` (3.9 or newer); without it the hook cannot run and
+the command runs unguarded.
+
+## The skill
+
+An agent that loads Agent Skills can install Robosled's skill instead:
+
+```sh
+npx skills add robosled/robosled
+```
+
+The skill ([`skills/robosled/SKILL.md`](../skills/robosled/SKILL.md)) checks whether Robosled fits the
+machine, installs it after asking, wraps the heavy commands the agent runs (never the project's
+shared scripts), and verifies one wrapped run. `robosled setup` prints this command but never runs it.
+
+## Choosing `--restart`
+
+- `--restart=yes`: the command only reads the code and writes its own output (tests, builds, type
+  checks, linters). Under memory danger Robosled may stop it and run it again by itself.
+- `--restart=no`: the command changes something outside its own output (a migration, a deploy, a
+  push). It is never stopped and never run twice.
+
+## What an agent sees
+
+A command admitted at once prints nothing of Robosled's. A command that waited, or was stopped, gets
+lines on stderr:
+
+- `robosled: memory stop 1 of 3: … This is not a failure of its code …; do not run it again`: Robosled
+  stopped the command and starts it again itself.
+- at the end, `robosled: <label> peaked at <size>; its next run reserves <size>`, or `…; its need is
+  fixed at <size>` for a command whose need `--mem` or a pin sets: what the next run of the same
+  command will wait for.
+
+## Checking the setup
+
+```sh
+robosled doctor
+```
+
+Its `agents` section says, for Claude Code and Codex, whether the plugin is installed, and whether the
+`python3` the hook runs with is new enough. It never changes the exit status.

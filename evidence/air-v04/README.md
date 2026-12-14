@@ -1,5 +1,7 @@
 # Acceptance run on a 16 GB MacBook Air
 
+Recorded under the project's former name, coreslot.
+
 Four coding agents run their gates at the same moment on one laptop, once with nothing in front of
 them (F) and once with each command under `coreslot run --label <label> --` (K), in alternating
 pairs. The question is whether the memory guard keeps the machine out of memory pressure without

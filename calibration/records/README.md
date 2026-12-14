@@ -1,5 +1,7 @@
 # Calibration records
 
+Recorded under the project's former name, coreslot.
+
 The passes the watchdog's yellow and red points were chosen on, taken on 2026-11-02 on two Macs:
 `Mac16,7` is a MacBook Pro M4 Pro with 48 GiB, `Mac16,12` a MacBook Air M4 with 16 GiB. A directory
 is named `<model>-<os>-<date>-<pass>` and holds the pass's `watch.jsonl`, `work.jsonl` and

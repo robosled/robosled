@@ -2,16 +2,96 @@
 
 All notable changes to this project are recorded here. The format follows
 [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and versions follow
-[Semantic Versioning](https://semver.org/spec/v2.0.0.html): until `v1.0.0` a minor release may
-change anything, and this file says what it changed; `v1.0.0` freezes the on-disk format then
-current and the CLI surface.
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html): from `v1.0.0` the on-disk format and the
+CLI surface are frozen, and a change that breaks either waits for `v2.0.0`; before it, a minor
+release could change anything, and this file says what it changed.
 
-## Unreleased
+## v1.0.0 (unreleased)
+
+coreslot is now **Robosled**, and this is its first release under the name. From 1.0.0 the on-disk
+format (8) and the command line are frozen: a change that breaks either waits for 2.0.
+
+### Renamed to Robosled
+
+Every name a user meets changes, and Robosled reads none of the old ones: there is no alias, no
+fallback and no copy of the old state.
+
+| What | coreslot | Robosled |
+|---|---|---|
+| Command | `coreslot` | `robosled` |
+| Environment | `CORESLOT_*` (`CORESLOT_STATE_DIR`, `CORESLOT_HOLD`, …) | `ROBOSLED_*`, same suffixes |
+| State directory | `~/Library/Application Support/coreslot/`, `~/.local/state/coreslot/` | `…/robosled/` on both |
+| Configuration | `~/.config/coreslot/` | `~/.config/robosled/` |
+| Plugin | `coreslot@coreslot`, state in `~/.local/state/coreslot-claude-code/` | `robosled@robosled`, `~/.local/state/robosled-claude-code/` |
+| Homebrew | `core-slot/tap/coreslot`, cask `coreslot-menubar` | `robosled/tap/robosled`, cask `robosled-menubar` |
+| Menu bar app | `coreslot.app` | `Robosled.app` (preferences, login item and saved hosts start empty) |
+| Release archives | `coreslot_<v>_<sys>.tar.gz` | `robosled_<v>_<sys>.tar.gz` |
+| Repository | `core-slot/coreslot` | `robosled/robosled` |
+
+**Once, to move from coreslot:**
+
+1. Install Robosled: `curl -fsSL https://raw.githubusercontent.com/robosled/robosled/main/install.sh | sh`,
+   or `brew install robosled/tap/robosled`.
+2. Move `config.toml`, `needs.toml` and `claude-code-shapes.json` from `~/.config/coreslot/` to
+   `~/.config/robosled/` if you set them; any of them you do not move starts over from the default.
+3. Run `robosled setup` and the commands it prints for your agents.
+4. Remove coreslot: `brew uninstall coreslot` (or delete the binary), `claude plugin uninstall
+   coreslot@coreslot`, `brew uninstall --cask coreslot-menubar`, `brew untap core-slot/tap`, then,
+   once nothing of coreslot runs, its state directory, `~/.config/coreslot/` and
+   `~/.local/state/coreslot-claude-code/`.
+5. On every machine of a pool, install Robosled too: a peer that still has only coreslot answers
+   `command not found`, and `robosled doctor` names it.
+
+Learned needs start over: each command waits for the cold-start default until its first counted run
+under Robosled. Do not run coreslot and Robosled side by side for long: each keeps its own budget and
+neither sees the other's runs.
+
+### Added
+
+- `robosled setup` prints the commands that install the plugin for Claude Code and Codex, for those
+  on `PATH`, and the paragraph every other agent adds to its instructions file
+  ([docs/agent-setup.md](docs/agent-setup.md)). `robosled setup --apply` runs those commands, each with stdin
+  `/dev/null`, stops at the first that fails (exit 1), then runs `doctor`. It also prints how to undo
+  each install. It never runs `npx`, edits a
+  file or uses `sudo`.
+- A skill, `skills/robosled/SKILL.md`, for agents that load Agent Skills:
+  `npx skills add robosled/robosled`.
+- The plugin works in Codex as it does in Claude Code: one plugin, one hook, refused once per
+  session and subagent. Codex runs the hook once you trust it in `/hooks`, and again after each
+  plugin update; `setup` and `doctor` say so.
+- `doctor` has an `agents` section: per agent on `PATH`, whether the plugin is installed and enabled
+  (from the agent's own `plugin list --json`, given 10 s), and whether `python3`, which the hook runs
+  with, is there and 3.9 or newer. It never changes the exit status.
+- `doctor` has a `pool` section when `[pool]` names machines: per machine, the version it answers
+  with, or that it is unreachable, has no `robosled` on its `PATH` or speaks another format.
+- After a run that waited or was stopped, one line on stderr says what its label peaked at and what
+  its next run reserves (`robosled: <label> peaked at <size>; its next run reserves <size>`), or that
+  its need is fixed by `--mem` or a pin. A run admitted at once prints nothing new.
+- `install.sh` installs the release for this machine into `~/.local/bin` (or `--to DIR`), never with
+  `sudo`: it checks the archive against `checksums.txt` and, when `gh` 2.102.0 or newer holds a
+  token, its build provenance with `gh attestation verify`, and refuses an archive whose provenance
+  does not match.
+- Shell completions for bash, zsh and fish, in each release archive under `completions/`; the
+  Homebrew formula installs them.
 
 ### Changed
 
+- The memory-stop line says the stop is not a failure of the command's code and that Robosled runs it
+  again by itself, so an agent does not run it again.
+- `robosled --help` opens with what Robosled is and ends with the repository's address; `doctor
+  --help` explains `--clear` and `--reset`.
+- The plugin's messages name no agent, and its README drops the lines about versions before 0.5. It
+  says what happens without `python3`: the hook cannot run, the command runs unguarded, and `doctor`
+  says so.
+- `status --json`: from 1.0 a key is removed only together with a raised `"schema"`.
 - `status --docker` reads a container's pool from shuntman's `io.github.shuntman` label; the old
   `local-ci-pool` label is no longer read.
+
+### Upgrading from an older coreslot
+
+Robosled reads no coreslot state, configuration or environment, so the upgrade notes of coreslot 0.15,
+0.16 and 0.17 do not apply: a machine that moves from any coreslot starts with an empty state directory.
+Those notes stay in the coreslot entries below.
 
 ## v0.19.0 (2026-12-10)
 

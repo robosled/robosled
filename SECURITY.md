@@ -15,7 +15,7 @@ You will get a first answer within 7 days, in the advisory thread or by e-mail. 
 is fixed in a release, and an advisory is published with it, crediting you unless you ask
 otherwise.
 
-Only the latest release is supported while robosled is at `v0`.
+The latest 1.x release is supported.
 
 ## Threat model
 
