@@ -2,13 +2,14 @@
 """Refuse a heavy Bash command once, and offer it back under robosled's memory guard.
 
 A `PreToolUse` hook on the shell tool (`Bash`), one plugin for Claude Code and Codex: Codex reads
-the same `.claude-plugin/` files and sends the same payload. When a command runs one of the
-heavy shapes of the shape file (`go test ./...`, `cargo test`, `pytest -n`, ...) and `robosled`
-is on `PATH`, it denies the call with the same command offered back: `robosled run --restart=yes -- ` inserted at
-the program word of every recognised segment, every other byte unchanged. The model then runs
-the offered command, which starts when the machine has the memory for it instead of piling onto
-a machine that is already short; it goes through the user's permission rules like any other
-command. robosled names the command by itself, so the offer carries no label.
+the same `.claude-plugin/` files and sends the fields this hook reads, among others. When a command
+runs one of the heavy shapes of the shape file (`go test ./...`, `cargo test`, `pytest -n`, ...) and
+`robosled` is on `PATH`, it denies the call with the same command offered back:
+`robosled run --restart=yes -- ` inserted at the program word of every recognised segment, every
+other byte unchanged. The model then runs the offered command, which starts when the machine has the
+memory for it instead of piling onto a machine that is already short; it goes through the user's
+permission rules like any other command. robosled names the command by itself, so the offer carries
+no label.
 
 `--restart=yes` declares the command safe to kill at any moment and to run again from scratch,
 which robosled does when memory runs short. Every shape must therefore be a test suite, a build
@@ -308,7 +309,7 @@ def offer(command: str, shapes: tuple[Shape, ...]) -> str | None:
     return offered.decode("utf-8")
 
 
-# --- remembering refusals ---------------------------------------------------------------------------
+# --- remembering refusals -------------------------------------------------------------------------
 
 
 def _ledger(state: Path, session: str, agent: str) -> Path:
