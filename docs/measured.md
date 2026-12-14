@@ -16,6 +16,7 @@ and ruff), with a 600 s limit from the agent's arrival that includes its wait in
 is the largest timeout an agent's tool call allows; a shorter one, such as the 120 s default, would also
 fail some queued checks. The arm that went first alternated, a rest came before every set, and Robosled
 learned each check's need from three alone runs before the sets. Each claim needed 9 of 10 pairs.
+The records: [robosled/evidence, 1.0/air-16](https://github.com/robosled/evidence/tree/main/1.0/air-16).
 
 - **Without Robosled every set overloaded the Air** (10 of 10 pairs): swap grew by 2,239 to 4,686 MiB
   and macOS's memory pressure sat at warn or above for 256 to 525 s of each set.
@@ -74,7 +75,7 @@ On 2026-12-14 four Linux machines ran Robosled 1.0.0 through the same pre-regist
 GitHub-hosted runners, x86_64 and arm64 (4 CPUs, 16 GiB, Ubuntu 24.04), and two AWS EC2 instances,
 m7i.xlarge (x86_64) and m8g.xlarge (arm64) (4 vCPUs, 16 GiB, Ubuntu 24.04, no swap of their own).
 Admission and the watchdog ran once without swap and once with a 4 GiB swapfile the kit added. The
-kit, its pass rules and every file it collected: [{{L: Linux burn-in path}}]({{L: Linux burn-in URL}}).
+kit, its pass rules and every file it collected: [robosled/evidence, 1.0/burnin](https://github.com/robosled/evidence/tree/main/1.0/burnin).
 
 - **Smoke.** `version`, `doctor`, `status --json` and a run exited 0 on all four. A run with
   `--restart=yes` had `oom_score_adj` 500; one with `--restart=no` kept the shell's own.
@@ -112,7 +113,8 @@ kit, its pass rules and every file it collected: [{{L: Linux burn-in path}}]({{L
 
 Three memory hogs that each grow to 6 GiB start under a label that had learned 256 MiB, so all three are
 admitted and the Air runs short. {{D: "Each of 3 demos passed: the watchdog stopped hogs 2 and 3 once
-each, never hog 1, and both ran again to exit 0." or as it came out}} {{D.warn sentence, if notable}}
+each, never hog 1, and both ran again to exit 0." or as it came out}} {{D.warn sentence, if notable}} The records:
+[robosled/evidence, 1.0/demo](https://github.com/robosled/evidence/tree/main/1.0/demo).
 
 ## What Robosled itself costs
 
@@ -126,7 +128,8 @@ machine's load average was {{cost.load}}):
 | 4 | {{cost.4}} |
 | 8 | {{cost.8}} |
 
-[`calibration/cost.py`](../calibration/cost.py) measures it.
+[`calibration/cost.py`](../calibration/cost.py) measures it; the records:
+[robosled/evidence, 1.0/cost](https://github.com/robosled/evidence/tree/main/1.0/cost).
 
 ## Earlier measurements
 
