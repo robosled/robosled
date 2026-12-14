@@ -73,7 +73,7 @@ container whose id is not 64 hexadecimal characters makes the reading `no_readin
 | `name` | string | its name, without the leading slash |
 | `image` | string | the image it runs |
 | `project` | string | its Compose project; empty when it has none |
-| `pool` | string | its `local-ci-pool` label; empty when it has none |
+| `pool` | string | its `io.github.shuntman` label; empty when it has none |
 | `usage_mib` | int | its memory usage as `docker stats` shows it: inactive file pages are left out |
 | `limit_mib` | int | its memory limit |
 

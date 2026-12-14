@@ -29,13 +29,13 @@ pub const LIST_MAX: usize = 4 << 20;
 /// The one engine whose VM is read: any other is another engine.
 const DESKTOP_OS: &[u8] = b"Docker Desktop";
 const COMPOSE_KEY: &[u8] = b"com.docker.compose.project";
-const POOL_KEY: &[u8] = b"local-ci-pool";
+const POOL_KEY: &[u8] = b"io.github.shuntman";
 
 /// One running container as `docker stats` shows it. The id is the engine's full 64 hexadecimal
 /// characters; the name (without its leading slash), the image, the Compose project and the
-/// `local-ci-pool` label are the engine's bytes, each cut to 128 bytes on a character boundary.
-/// A container with no project, or an empty one, has `None`; one with no pool label an empty
-/// pool.
+/// `io.github.shuntman` label (shuntman's pool) are the engine's bytes, each cut to 128 bytes on a
+/// character boundary. A container with no project, or an empty one, has `None`; one with no pool
+/// label an empty pool.
 pub struct Container {
     pub id: String,
     pub name: Untrusted,
