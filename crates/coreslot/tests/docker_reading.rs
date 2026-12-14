@@ -61,8 +61,9 @@ fn reading_complete() {
     assert_eq!(rows(r), [db, r#"cccccccccccc cache alpine None "" 5 1024"#]);
 }
 
-/// The pool is the `local-ci-pool` label, empty without it, cut to 128 bytes. Mutations: reading
-/// the pool from another key leaves the first empty; no cut keeps the third's 200 bytes.
+/// The pool is shuntman's `io.github.shuntman` label, empty without it, cut to 128 bytes; the old
+/// `local-ci-pool` key and shuntman's other labels are not read. Mutations: reading the pool from
+/// `local-ci-pool` leaves the first empty and fills the second; no cut keeps the third's 200 bytes.
 #[test]
 fn pool_from_the_label() {
     let mut cs = vec![
@@ -70,12 +71,16 @@ fn pool_from_the_label() {
         Fake::new(&id('b')),
         Fake::new(&id('c')),
     ];
-    cs[0].labels.push(("local-ci-pool", "runner-3".into()));
-    cs[2].labels.push(("local-ci-pool", "p".repeat(200)));
+    cs[0].labels.push(("io.github.shuntman", "main".into()));
+    cs[1].labels.push(("local-ci-pool", "old".into()));
+    cs[1]
+        .labels
+        .push(("io.github.shuntman.runner", "r1".into()));
+    cs[2].labels.push(("io.github.shuntman", "p".repeat(200)));
     let rows = rows(reading(desktop(cs)));
     let pools: Vec<_> = rows.iter().map(|r| r.split(' ').nth(4).unwrap()).collect();
     let cut = format!("{:?}", "p".repeat(128));
-    assert_eq!(pools, [r#""runner-3""#, r#""""#, &cut]);
+    assert_eq!(pools, [r#""main""#, r#""""#, &cut]);
 }
 
 /// An engine's strings are kept as its bytes, escapes decoded and not checked as UTF-8, each cut

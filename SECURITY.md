@@ -113,7 +113,7 @@ configured and a run opts in: then it runs `ssh` to the machines `[pool]` names 
 optional local record (`[telemetry]`, off by default) stays in the state directory and holds labels, the names of the
 user's largest processes, whether or not coreslot runs them; it reads no Docker socket. coreslot
 connects only to unix sockets on this machine. `coreslot status --docker` reads the Docker socket
-when the user runs it with that flag: it shows the name, image, Compose project and `local-ci-pool`
+when the user runs it with that flag: it shows the name, image, Compose project and `io.github.shuntman`
 label of every running container to
 whoever runs it as that user, as any process of the user could read them from the socket itself.
 Looking up the user's home
