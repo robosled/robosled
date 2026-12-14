@@ -104,11 +104,13 @@ jobs:
           SYSTEM: ${{ matrix.system }}
         run: |
           archive="coreslot_${VERSION}_$SYSTEM.tar.gz"
-          mkdir -p "$RUNNER_TEMP/stage" dist
+          mkdir -p "$RUNNER_TEMP/stage/completions" dist
           cp "target/$TARGET/release/coreslot" LICENSE README.md PROTOCOL.md CHANGELOG.md \
             THIRD_PARTY_LICENSES.md "$RUNNER_TEMP/stage/"
+          cp completions/coreslot.bash completions/_coreslot completions/coreslot.fish \
+            "$RUNNER_TEMP/stage/completions/"
           tar -czf "dist/$archive" -C "$RUNNER_TEMP/stage" \
-            coreslot LICENSE README.md PROTOCOL.md CHANGELOG.md THIRD_PARTY_LICENSES.md
+            coreslot completions LICENSE README.md PROTOCOL.md CHANGELOG.md THIRD_PARTY_LICENSES.md
           tar -tzvf "dist/$archive"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
