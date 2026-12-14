@@ -369,6 +369,7 @@ fn agents(f: &mut Findings) {
     let env: Vec<_> = std::env::vars_os().collect();
     for a in found {
         let state = match setup::plugin_state(a, &env) {
+            PluginState::Enabled if a.0 == "codex" => format!("installed; {}", setup::CODEX_TRUST),
             PluginState::Enabled => "installed".into(),
             PluginState::Absent => "not installed (coreslot setup)".into(),
             PluginState::CouldNotTell(why) => format!("could not tell ({why})"),

@@ -73,16 +73,19 @@ fn ended(mut child: Child, within: Duration) -> (i32, String, String) {
 const SNIPPET: &str = "`coreslot run --restart=yes -- <command>`";
 const SKILL: &str = "or install the skill: npx skills add robosled/robosled\n";
 
-/// With only `codex` on `PATH`: codex's two commands, no claude line, the snippet for every other
-/// agent and the skill, exit 0, and without `--apply` nothing run (`without_apply_runs_nothing`).
-/// Mutations: print every agent's commands; run them regardless of `--apply`.
+/// With only `codex` on `PATH`: codex's two commands, how to undo them, its trust step and that
+/// `--apply` runs them, no claude line, the snippet for every other agent and the skill, exit 0, and
+/// without `--apply` nothing run (`without_apply_runs_nothing`). Mutations: print every agent's
+/// commands; run them regardless of `--apply`; leave out the line after the commands.
 #[test]
 fn prints_commands_for_found_agents_only() {
     let s = Scratch::new("codex");
     s.agent("codex", "");
     let (code, out, _) = s.run(&["setup"]);
     let want = "  codex plugin marketplace add robosled/robosled\n  \
-                codex plugin add coreslot@coreslot\n";
+                codex plugin add coreslot@coreslot\n  (undo: codex plugin remove coreslot@coreslot; \
+                then: trust it in /hooks (again after each update))\n\
+                coreslot setup --apply runs these commands.\n";
     let ok = code == 0 && out.contains(want) && !out.contains("claude");
     assert!(ok && out.contains(SNIPPET) && out.ends_with(SKILL), "{out}");
     assert!(!s.0.join("calls").exists());

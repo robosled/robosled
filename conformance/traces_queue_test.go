@@ -223,7 +223,7 @@ func TestStateDirWithSpace(t *testing.T) {
 	if len(rep.Holds) != 0 || len(live) != 0 || rep.Degraded != nil {
 		t.Errorf("state after the runs: holds %v, live tickets %v, degraded %v", rep.Holds, live, rep.Degraded)
 	}
-	d := e.Start("doctor")
+	d := e.StartCommand("/usr/bin/env", "PATH=/nonexistent", bins.coreslot, "doctor") // none of the host's agents
 	if code := d.Wait(); code != 0 {
 		t.Errorf("doctor exited %d in the directory with a space; stdout:\n%s\nstderr:\n%s", code, d.Stdout(), d.Stderr())
 	}

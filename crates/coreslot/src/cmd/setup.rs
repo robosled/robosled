@@ -28,9 +28,13 @@ a command was stopped for memory, it runs it again by itself: do not run it agai
 /// The plugin's id in both agents.
 const PLUGIN: &str = "coreslot@coreslot";
 
-/// An agent that loads the plugin's hook: its program, and the commands that install the plugin,
-/// in order, each split on its spaces.
-pub type Agent = (&'static str, [&'static str; 2]);
+/// Codex runs a plugin's hook only once the user trusts it, which its CLI cannot show.
+pub const CODEX_TRUST: &str =
+    "Codex runs its hook once you trust it in /hooks, and again after each plugin update";
+
+/// An agent that loads the plugin's hook: its program, the commands that install the plugin, in
+/// order, each split on its spaces, and what to know after them.
+pub type Agent = (&'static str, [&'static str; 2], &'static str);
 pub const AGENTS: [Agent; 2] = [
     (
         "claude",
@@ -38,6 +42,7 @@ pub const AGENTS: [Agent; 2] = [
             "claude plugin marketplace add robosled/robosled",
             "claude plugin install coreslot@coreslot",
         ],
+        "undo: claude plugin uninstall coreslot@coreslot",
     ),
     (
         "codex",
@@ -45,6 +50,7 @@ pub const AGENTS: [Agent; 2] = [
             "codex plugin marketplace add robosled/robosled",
             "codex plugin add coreslot@coreslot",
         ],
+        "undo: codex plugin remove coreslot@coreslot; then: trust it in /hooks (again after each update)",
     ),
 ];
 
@@ -150,11 +156,15 @@ pub fn run(apply: bool, io: &mut Io) -> ExitStatus {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let agents = detect_agents(&path);
     let mut text = String::new();
-    for (name, commands) in &agents {
+    for (name, commands, after) in &agents {
         text += &format!("For {name}:\n");
         for c in commands {
             text += &format!("  {c}\n");
         }
+        text += &format!("  ({after})\n");
+    }
+    if !agents.is_empty() {
+        text += "coreslot setup --apply runs these commands.\n";
     }
     text += &format!(
         "\nFor any other agent, add this to the instructions file it reads:\n\n{AGENTS_SNIPPET}\n\n\
@@ -166,7 +176,7 @@ pub fn run(apply: bool, io: &mut Io) -> ExitStatus {
     if !apply {
         return ExitStatus::Ok;
     }
-    for (name, commands) in agents {
+    for (name, commands, _) in agents {
         let program = find(name, &path).unwrap_or_default();
         for c in commands {
             let args = c.split(' ').skip(1);

@@ -511,8 +511,9 @@ fn agents_section_names_found_agents() {
 }
 
 /// The plugin is installed when an entry has exactly its id and is enabled: in Claude Code's
-/// array, or in Codex's `installed`; another marketplace's plugin of that name is not it.
-/// Mutation: match the id by its prefix (the `coreslot@other` row says installed).
+/// array, or in Codex's `installed`; another marketplace's plugin of that name is not it. Codex's
+/// line says its hook waits for trust. Mutations: match the id by its prefix (the `coreslot@other`
+/// row says installed); give Codex Claude's line.
 #[test]
 fn plugin_enabled_and_absent_named() {
     let rows = [
@@ -531,8 +532,9 @@ fn plugin_enabled_and_absent_named() {
     let list = r#"{"installed":[{"pluginId":"coreslot@coreslot","enabled":true}],"available":[]}"#;
     s.fake("codex", &format!("echo '{list}'"));
     let out = doctor(&s.state(), &[]).1;
+    let trust = "installed; Codex runs its hook once you trust it in /hooks, and again after each";
     assert!(
-        out.contains(&format!("\ncodex: {PLUGIN} installed\n")),
+        out.contains(&format!("\ncodex: {PLUGIN} {trust} plugin update\n")),
         "{out}"
     );
 }
