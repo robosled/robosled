@@ -67,7 +67,7 @@ one held in 10 of 10 pairs. The records:
 - **With Robosled (P2, P4)** swap did not grow in any set, memory stall time (PSI `some`) was at most
   0.1 s a set against a median 108 s without it (32 to 195 s), the kernel killed nothing, and the
   watchdog stopped nothing. Its queue peaked at 8 to 11 waiting checks a set.
-- **Time (P3):** the whole set finished in a median 499 s with Robosled against 537.5 s without it,
+- **Time (P3):** the whole set finished in a median 499.1 s with Robosled against 537.6 s without it,
   within the registered bound of 1.25 times in 10 of 10 pairs. The mean time from an agent's arrival to
   its verdict was a median 223 s against 278 s.
 
