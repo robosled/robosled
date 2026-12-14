@@ -79,6 +79,3 @@ allow Robosled to measure the command and its workers while denying the full pro
 It may also allow a cached Mach memory reading while denying swap counters. In that case
 admission can work even though the watchdog cannot detect memory danger. Near the limit,
 a concurrent job may wait for a fresh reading or exit 75 with `--no-wait`.
-
-A shared queue also requires write access to the same state directory. Grant that only to
-processes you trust to control other jobs (see [the security policy](../SECURITY.md)).

@@ -147,6 +147,13 @@ impl Sampler {
         Ok(alive_in(self.list()?, &root))
     }
 
+    /// Whether `pid` is below `root` on one listing of the whole process table. A denied listing
+    /// fails: the walk [`Sampler::tree`] falls back to sees only `root`'s side of a broken link.
+    pub fn below(&mut self, root: i32, pid: i32) -> Result<bool, ListingFailed> {
+        let procs = self.list()?;
+        Ok(root != pid && descendants(root, &children(procs)).contains(&pid))
+    }
+
     /// For each root, from one listing, whether it is still listed, as [`Sampler::alive`] says;
     /// with no root, nothing is listed.
     pub fn alive_each(&mut self, roots: &[ProcRoot]) -> Result<Vec<bool>, ListingFailed> {

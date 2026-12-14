@@ -124,12 +124,9 @@ impl ProcTable {
 
 /// A sandbox may deny KERN_PROC_ALL but allow reads of a command and its children.
 /// Walk parent links, not process groups: a worker can create a group of its own.
-/// A denied read fails the listing. Only a child that has left this parent is skipped.
+/// A denied read fails the listing. Only a child that is gone or left this parent is skipped.
 pub fn command_tree(root: i32) -> io::Result<Vec<ProcEntry>> {
-    let Some(first) = pid_entry(root)? else {
-        return Ok(Vec::new());
-    };
-    let mut entries = vec![first];
+    let mut entries = Vec::from_iter(walked(root)?);
     let mut seen = std::collections::HashSet::from([root]);
     let mut children = vec![0; 32];
     let mut i = 0;
@@ -138,7 +135,7 @@ pub fn command_tree(root: i32) -> io::Result<Vec<ProcEntry>> {
         i += 1;
         for &child in child_pids(pid, &mut children)? {
             if seen.insert(child)
-                && let Some(row) = pid_entry(child)?
+                && let Some(row) = walked(child)?
                 && row.ppid == pid
             {
                 entries.push(row);
@@ -148,36 +145,22 @@ pub fn command_tree(root: i32) -> io::Result<Vec<ProcEntry>> {
     Ok(entries)
 }
 
-fn pid_entry(pid: i32) -> io::Result<Option<ProcEntry>> {
-    let mut row = ProcBsdinfo::default();
-    match pidinfo(pid, libc::PROC_PIDTBSDINFO, std::slice::from_mut(&mut row)) {
+/// pid's entry from its BSD info; `None` when it is gone.
+fn walked(pid: i32) -> io::Result<Option<ProcEntry>> {
+    let raw = match bsdinfo(pid) {
         Err(e) if e.raw_os_error() == Some(libc::ESRCH) => return Ok(None),
-        Ok(0) => return Ok(None),
-        Ok(n) if n == size_of_val(&row) && row.pbi_pid.cast_signed() == pid => {}
-        Ok(_) => return Err(invalid("unexpected PROC_PIDTBSDINFO answer")),
-        Err(e) => return Err(e),
-    }
-    let mut name = [0; 32];
-    let mut name_len = 0;
-    for (to, &b) in name
-        .iter_mut()
-        .zip(row.pbi_comm.iter().take_while(|&&b| b != 0))
-    {
-        *to = b;
-        name_len += 1;
-    }
-    let start = row
-        .pbi_start_tvsec
-        .saturating_mul(1_000_000_000)
-        .saturating_add(row.pbi_start_tvusec.saturating_mul(1000));
-    Ok(Some(ProcEntry {
+        raw => raw?,
+    };
+    let at = |t: u64| i64::try_from(t).unwrap_or(i64::MAX);
+    let start = (at(raw.pbi_start_tvsec), at(raw.pbi_start_tvusec));
+    let ppid = raw.pbi_ppid.cast_signed();
+    Ok(Some(proc_entry(
         pid,
-        ppid: row.pbi_ppid.cast_signed(),
-        uid: row.pbi_uid,
-        start_ns: i64::try_from(start).map_err(|_| invalid("process start time"))?,
-        name,
-        name_len,
-    }))
+        ppid,
+        raw.pbi_uid,
+        start,
+        &raw.pbi_comm,
+    )))
 }
 
 /// libproc takes a byte count and returns a pid count. A full buffer may be truncated.
@@ -196,24 +179,26 @@ fn child_pids(pid: i32, buf: &mut Vec<i32>) -> io::Result<&[i32]> {
 }
 
 fn entry(p: &KinfoProc) -> ProcEntry {
+    let start = (p.p_starttime.tv_sec, i64::from(p.p_starttime.tv_usec));
+    proc_entry(p.p_pid, p.e_ppid, p.cr_uid, start, &p.p_comm)
+}
+
+/// An entry named by `comm` up to its first NUL, started at `(seconds, microseconds)`; a start
+/// past `i64` nanoseconds saturates.
+fn proc_entry(pid: i32, ppid: i32, uid: u32, (sec, usec): (i64, i64), comm: &[u8]) -> ProcEntry {
     let mut name = [0; 32];
     let mut name_len = 0;
-    for (to, &b) in name
-        .iter_mut()
-        .zip(p.p_comm.iter().take_while(|&&b| b != 0))
-    {
+    for (to, &b) in name.iter_mut().zip(cut(comm)) {
         *to = b;
         name_len += 1;
     }
-    let start = &p.p_starttime;
-    let start_ns = start
-        .tv_sec
+    let start_ns = sec
         .saturating_mul(1_000_000_000)
-        .saturating_add(i64::from(start.tv_usec) * 1000);
+        .saturating_add(usec.saturating_mul(1000));
     ProcEntry {
-        pid: p.p_pid,
-        ppid: p.e_ppid,
-        uid: p.cr_uid,
+        pid,
+        ppid,
+        uid,
         start_ns,
         name,
         name_len,
@@ -385,16 +370,20 @@ impl BsdInfo {
     }
 }
 
+/// pid's names, from its BSD info.
+pub fn proc_bsd_info(pid: i32) -> io::Result<BsdInfo> {
+    bsdinfo(pid).map(|raw| bsd_info(&raw))
+}
+
 /// pid's `struct proc_bsdinfo`, read whole through `proc_pidinfo(PROC_PIDTBSDINFO)`; a shorter
 /// answer is an error.
-pub fn proc_bsd_info(pid: i32) -> io::Result<BsdInfo> {
-    const PROC_PIDTBSDINFO: c_int = 3;
+fn bsdinfo(pid: i32) -> io::Result<ProcBsdinfo> {
     let mut info = [ProcBsdinfo::default()];
-    if pidinfo(pid, PROC_PIDTBSDINFO, &mut info)? != size_of::<ProcBsdinfo>() {
+    if pidinfo(pid, libc::PROC_PIDTBSDINFO, &mut info)? != size_of::<ProcBsdinfo>() {
         return Err(invalid("short BSD info answer"));
     }
     let [info] = info;
-    Ok(bsd_info(&info))
+    Ok(info)
 }
 
 fn bsd_info(raw: &ProcBsdinfo) -> BsdInfo {

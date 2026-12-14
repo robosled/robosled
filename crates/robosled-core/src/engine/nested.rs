@@ -7,8 +7,8 @@ use std::os::unix::ffi::OsStrExt;
 use robosled_sys::fs::OpenHow;
 
 use crate::engine::env::{HOLD, UNBUDGETED};
-use crate::memsample::{Reading, Sampler};
-use crate::spec::{HoldName, Pid, ProcRoot, WallNs};
+use crate::memsample::Sampler;
+use crate::spec::{HoldName, Pid};
 use crate::store::Store;
 use crate::store::holds::probe;
 use crate::store::layout::Entry;
@@ -111,25 +111,17 @@ fn held(store: &Store, name: &OsString) -> bool {
     matches!(probe(&opened.file, &path), Ok(false))
 }
 
-/// Whether `pid` is an ancestor of this process `me`, on one listing of the process table: this
-/// process is in its tree. Neither this process nor pid 1 counts. The hold's name carries the
-/// wall clock its run read, which a test hook may shift, not its process's start, so the pid
-/// alone is tested. A table that cannot be read counts as an ancestor's: the live hold the
-/// environment names is then trusted, rather than queueing behind a parent that may hold the
-/// whole budget.
+/// Whether `pid` is an ancestor of this process `me`, on one listing of the process table. Neither
+/// this process nor pid 1 counts. The hold's name carries the wall clock its run read, which a
+/// test hook may shift, not its process's start, so the pid alone is tested. A table that cannot
+/// be read, or that a sandbox denies, counts as an ancestor's: the live hold the environment names
+/// is then trusted, rather than queueing behind a parent that may hold the whole budget.
 fn is_ancestor(sampler: &mut Sampler, pid: Pid, me: Option<Pid>) -> bool {
     if pid.get() <= 1 || Some(pid) == me {
         return false;
     }
-    let tree = sampler.tree(ProcRoot {
-        pid,
-        start: WallNs(i64::MAX),
-    });
-    match tree {
-        Reading::Measured(t) => t.times.iter().any(|(p, _)| Some(*p) == me),
-        Reading::Failed => true,
-        Reading::Exited => false,
-    }
+    let me = me.map_or(0, Pid::get);
+    sampler.below(pid.get(), me).unwrap_or(true)
 }
 
 #[cfg(test)]
@@ -156,6 +148,42 @@ mod tests {
         assert_eq!(got, [true, false, false]);
         let none = Pid::new(i32::MAX.into()).unwrap();
         assert!(!is_ancestor(&mut s, none, me()));
+    }
+
+    /// In a macOS sandbox that denies the process table, a hold is trusted even where the walk
+    /// below its pid (section 20) would not find this process, as after a double fork. Rerun
+    /// under `sandbox-exec`; a child is no ancestor, and only a denied listing makes it one here.
+    /// Mutation: decide ancestry from `Sampler::tree`, which walks when the listing is denied.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_denied_listing_trusts_the_hold() {
+        const DENIED: &str = "ROBOSLED_TEST_DENIED_LISTING";
+        let name = "engine::nested::tests::a_denied_listing_trusts_the_hold";
+        if std::env::var_os(DENIED).is_none() {
+            let profile =
+                r#"(version 1)(allow default)(deny sysctl-read (sysctl-name-prefix "kern.proc."))"#;
+            let status = std::process::Command::new("/usr/bin/sandbox-exec")
+                .args(["-p", profile])
+                .arg(std::env::current_exe().unwrap())
+                .args(["--exact", name])
+                .env(DENIED, "1")
+                .status()
+                .unwrap();
+            assert!(status.success(), "{name} failed in a sandbox");
+            return;
+        }
+        let mut s = Sampler::new();
+        let mut child = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let pid = Pid::new(child.id().into()).unwrap();
+        let denied = s.below(pid.get(), me().unwrap().get());
+        let trusted = is_ancestor(&mut s, pid, me());
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(denied.is_err(), "the sandbox did not deny the listing");
+        assert!(trusted);
     }
 
     fn kind(n: Nested, parent: Pid) -> String {

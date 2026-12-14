@@ -253,13 +253,9 @@ fn parts(v: &VmStatistics64Rev1) -> io::Result<VmParts> {
 }
 
 /// The memory the kernel can hand out without paging anything anonymous out: free, speculative,
-/// purgeable and file-backed pageable pages, times the page size.
-pub fn headroom_kib() -> io::Result<u64> {
-    headroom_sample().map(|(kib, _)| kib)
-}
-
-/// A live reading needs no marker. For a possibly cached Mach answer, include the
-/// cumulative fault count from the very same snapshot so admission can detect reuse.
+/// purgeable and file-backed pageable pages, times the page size. A live reading needs no marker.
+/// For a possibly cached Mach answer, include the cumulative fault count from the very same
+/// snapshot so admission can detect reuse.
 pub fn headroom_sample() -> io::Result<(u64, Option<u64>)> {
     match sysctl_headroom_kib() {
         Ok(kib) => Ok((kib, None)),
@@ -420,7 +416,7 @@ mod tests {
     fn each_reading_is_plausible_on_this_machine() {
         let total = mem_total_kib().expect("memory size");
         assert!(total >= 1 << 20, "total {total} KiB");
-        let headroom = headroom_kib().expect("headroom");
+        let (headroom, _) = headroom_sample().expect("headroom");
         assert!(
             headroom > 0 && headroom < total,
             "headroom {headroom} KiB of {total}"
