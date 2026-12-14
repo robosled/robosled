@@ -7,7 +7,9 @@ use std::process::Command;
 /// The lines of the first fenced block of `text`, without its fences, joined by `\n`.
 fn first_fenced_block(text: &str) -> String {
     let mut lines = text.lines().skip_while(|l| !l.starts_with("```"));
-    lines.next().expect("docs/agent-setup.md has no fenced block");
+    lines
+        .next()
+        .expect("docs/agent-setup.md has no fenced block");
     let body: Vec<&str> = lines.take_while(|l| !l.starts_with("```")).collect();
     body.join("\n")
 }
