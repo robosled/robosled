@@ -1,4 +1,4 @@
-//! `coreslot move`.
+//! `robosled move`.
 
 use crate::cli::MoveOpts;
 use crate::cmd::cancel::{request, said};
@@ -12,7 +12,7 @@ pub fn run(opts: MoveOpts, io: &mut Io) -> ExitStatus {
     match request(io, "move", |e, now, bound| {
         e.move_ticket(ticket, place, now, bound)
     }) {
-        Ok((_, m)) => said(io, &format!("coreslot: moved ticket {}", m.id.format())),
+        Ok((_, m)) => said(io, &format!("robosled: moved ticket {}", m.id.format())),
         Err(status) => status,
     }
 }

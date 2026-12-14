@@ -514,8 +514,8 @@ mod tests {
         child.wait().expect("wait");
     }
 
-    const CHILD_ENV: &str = "CORESLOT_SYS_TEST_TOUCH_64_MIB";
-    const TOUCHED: &str = "coreslot-sys-touched-64-mib";
+    const CHILD_ENV: &str = "ROBOSLED_SYS_TEST_TOUCH_64_MIB";
+    const TOUCHED: &str = "robosled-sys-touched-64-mib";
 
     /// The child of `a_child_that_touches_64_mib_has_that_footprint`; a no-op in the suite.
     #[test]
@@ -586,8 +586,8 @@ mod tests {
     // far below the 64 MiB the child touched.
     #[test]
     fn a_child_named_past_16_bytes_has_its_whole_name_and_its_resident_size() {
-        const LONG: &str = "coreslot-sys-a-long-name";
-        let dir = std::env::temp_dir().join(format!("coreslot-sys-name-{}", std::process::id()));
+        const LONG: &str = "robosled-sys-a-long-name";
+        let dir = std::env::temp_dir().join(format!("robosled-sys-name-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir(&dir).expect("temp dir");
         let copy = dir.join(LONG);
@@ -673,7 +673,7 @@ mod tests {
     #[test]
     fn a_socket_connected_to_the_path_is_found_and_a_listener_is_not() {
         let me = i32::try_from(std::process::id()).expect("a pid fits i32");
-        let dir = std::env::temp_dir().join(format!("coreslot-sys-sock-{me}"));
+        let dir = std::env::temp_dir().join(format!("robosled-sys-sock-{me}"));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir(&dir).expect("temp dir");
         let path = dir.join("peer-test.sock");

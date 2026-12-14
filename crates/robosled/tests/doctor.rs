@@ -1,5 +1,5 @@
-//! `coreslot doctor`, `doctor --clear` and `doctor --reset` as the binary prints them, over state
-//! directories built with the store's own functions under a temporary `CORESLOT_STATE_DIR`, with
+//! `robosled doctor`, `doctor --clear` and `doctor --reset` as the binary prints them, over state
+//! directories built with the store's own functions under a temporary `ROBOSLED_STATE_DIR`, with
 //! `PATH` the test's directory of fake programs, `bin`.
 
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
@@ -7,10 +7,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use coreslot_core::errors::StateError;
-use coreslot_core::spec::{FORMAT, HoldName, Label, Mib, Pid, WallNs};
-use coreslot_core::store::Store;
-use coreslot_core::wire::bodies::{Hold, Ticket};
+use robosled_core::errors::StateError;
+use robosled_core::spec::{FORMAT, HoldName, Label, Mib, Pid, WallNs};
+use robosled_core::store::Store;
+use robosled_core::wire::bodies::{Hold, Ticket};
 
 /// A directory holding the state directory `state`, removed on drop.
 struct Scratch(PathBuf);
@@ -18,7 +18,7 @@ struct Scratch(PathBuf);
 impl Scratch {
     fn new(name: &str) -> Scratch {
         let dir =
-            std::env::temp_dir().join(format!("coreslot-doctor-{}-{name}", std::process::id()));
+            std::env::temp_dir().join(format!("robosled-doctor-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("bin")).unwrap();
         Scratch(dir)
@@ -48,16 +48,16 @@ impl Drop for Scratch {
     }
 }
 
-/// `coreslot doctor <args>` with `CORESLOT_STATE_DIR` set to `state`, `PATH` its sibling `bin` and
+/// `robosled doctor <args>` with `ROBOSLED_STATE_DIR` set to `state`, `PATH` its sibling `bin` and
 /// 1536 MiB of headroom: its exit code, stdout and stderr. It is killed, and the test fails, past
 /// 30 s.
 fn doctor(state: &Path, args: &[&str]) -> (i32, String, String) {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_coreslot"));
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_robosled"));
     cmd.arg("doctor")
         .args(args)
-        .env("CORESLOT_STATE_DIR", state)
+        .env("ROBOSLED_STATE_DIR", state)
         .env("PATH", state.parent().unwrap().join("bin"));
-    cmd.env("CORESLOT_TESTHOOK_HEADROOM_MIB", "1536");
+    cmd.env("ROBOSLED_TESTHOOK_HEADROOM_MIB", "1536");
     let mut child = cmd
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
@@ -105,7 +105,7 @@ fn has(out: &str, wants: &[&str]) {
     }
 }
 
-const FIX: &str = "`coreslot doctor --clear` removes the record";
+const FIX: &str = "`robosled doctor --clear` removes the record";
 
 /// Each exit status with the lines that go with it: 0 healthy; 3 for a degraded record alone, the
 /// section's holder named; 70 for a clear while another client is inside the section, as the Go
@@ -128,7 +128,7 @@ fn each_exit_status_says_why() {
     has(
         &out,
         &[
-            &format!("state directory: {dir} (CORESLOT_STATE_DIR)\nfilesystem: host-local\n"),
+            &format!("state directory: {dir} (ROBOSLED_STATE_DIR)\nfilesystem: host-local\n"),
             "\npermissions: every entry of the layout is the user's, a regular file or directory, \
          not group- or world-writable\n",
             "\nformat: FORMAT not written yet (the first client writes 8)\n",
@@ -163,7 +163,7 @@ fn each_exit_status_says_why() {
         ],
     );
     let (code, _, err) = doctor(&s.state(), &["--clear"]);
-    let held = "coreslot: doctor --clear: cannot enter the admission section: another client \
+    let held = "robosled: doctor --clear: cannot enter the admission section: another client \
                 held it for 2s\n";
     assert_eq!((code, err.as_str()), (70, held));
     drop(sec);
@@ -201,11 +201,11 @@ fn each_exit_status_says_why() {
         (
             "0",
             "format: 0, which this client does not implement; runs fail open until \
-               `coreslot doctor --reset`\n",
+               `robosled doctor --reset`\n",
         ),
         ("x", "format: FORMAT is malformed (malformed FORMAT "),
     ] {
-        s.write("FORMAT", &format!("coreslot-protocol {format}\n"));
+        s.write("FORMAT", &format!("robosled-protocol {format}\n"));
         let (code, out, _) = doctor(&s.state(), &[]);
         assert!(
             code == 1 && out.contains(&format!("\nPROBLEM: {line}")),
@@ -217,10 +217,10 @@ fn each_exit_status_says_why() {
         ("x", "refused: FORMAT is malformed (malformed FORMAT "),
         (
             "9",
-            "refused: state format 9 is not supported; run coreslot doctor --reset\n",
+            "refused: state format 9 is not supported; run robosled doctor --reset\n",
         ),
     ] {
-        s.write("FORMAT", &format!("coreslot-protocol {format}\n"));
+        s.write("FORMAT", &format!("robosled-protocol {format}\n"));
         let before = tree(&s.state());
         let (code, _, err) = doctor(&s.state(), &["--clear"]);
         assert!(
@@ -250,8 +250,8 @@ fn each_exit_status_says_why() {
     for state in [s.state(), PathBuf::from("relative/state")] {
         mode(0o750);
         for (args, want) in [
-            (&["--clear"][..], "coreslot: doctor --clear: state error: "),
-            (&["--reset"], "coreslot: doctor --reset: state error: "),
+            (&["--clear"][..], "robosled: doctor --clear: state error: "),
+            (&["--reset"], "robosled: doctor --reset: state error: "),
             (&[], ""),
         ] {
             let (code, _, err) = doctor(&state, args);
@@ -286,7 +286,7 @@ fn an_unreadable_entry_is_a_problem() {
         mode(0);
         let (code, _, err) = doctor(&s.state(), &[arg]);
         mode(0o700);
-        let want = format!("coreslot: doctor {arg}: open ");
+        let want = format!("robosled: doctor {arg}: open ");
         let read = err.starts_with(&want) && err.contains("permission denied");
         assert!(code == 1 && read, "{entry} {arg}: {code} {err}");
     }
@@ -336,7 +336,7 @@ fn a_reset_refuses_what_is_live_and_removes_nothing() {
     has(
         &err,
         &[&format!(
-            "coreslot: doctor --reset refused: 1 live hold (pid {me}, hold:three); 1 live ticket \
+            "robosled: doctor --reset refused: 1 live hold (pid {me}, hold:three); 1 live ticket \
          (pid {me}, ticket:one)\n"
         )],
     );
@@ -350,7 +350,7 @@ fn a_reset_refuses_what_is_live_and_removes_nothing() {
     has(
         &err,
         &[&format!(
-            "coreslot: doctor --reset refused: another client is inside the admission section \
+            "robosled: doctor --reset refused: another client is inside the admission section \
          (admit.lock records pid {me})\n"
         )],
     );
@@ -376,7 +376,7 @@ fn a_reset_recreates_an_older_format() {
     let s = Scratch::new("format7");
     drop(ok(Store::open(&s.state())));
     for (name, body) in [
-        ("FORMAT", "coreslot-protocol 7\n"),
+        ("FORMAT", "robosled-protocol 7\n"),
         ("config.toml", "[memory]\nreserve = \"0\"\n"),
         ("yield.json", "{}"),
         ("vmwait/00000000000000000001-0000000001-000001", "{}"),
@@ -401,7 +401,7 @@ fn a_reset_recreates_an_older_format() {
         ],
     );
     let format = std::fs::read_to_string(s.state().join("FORMAT")).unwrap();
-    assert_eq!(format, "coreslot-protocol 8\n");
+    assert_eq!(format, "robosled-protocol 8\n");
     for (name, kept) in [
         ("vmwait", false),
         ("yield.json", false),
@@ -421,7 +421,7 @@ fn a_reset_recreates_an_older_format() {
     assert_eq!((code, out.as_str()), (1, ""), "{err}");
     has(
         &err,
-        &["coreslot: doctor --reset: removed 1 entries; 1 could not be removed: "],
+        &["robosled: doctor --reset: removed 1 entries; 1 could not be removed: "],
     );
     assert!(!s.state().join("gen").exists());
 }
@@ -495,8 +495,8 @@ fn with_claude(name: &str, list: &str) -> (i32, String) {
     (code, out)
 }
 
-const PLUGIN: &str = "plugin coreslot@coreslot";
-const NOT: &str = "not installed (coreslot setup)";
+const PLUGIN: &str = "plugin robosled@robosled";
+const NOT: &str = "not installed (robosled setup)";
 const NO_PYTHON: &str =
     "python3: not found; the hook cannot run (on macOS: xcode-select --install)";
 
@@ -512,24 +512,24 @@ fn agents_section_names_found_agents() {
 
 /// The plugin is installed when an entry has exactly its id and is enabled: in Claude Code's
 /// array, or in Codex's `installed`; another marketplace's plugin of that name is not it. Codex's
-/// line says its hook waits for trust. Mutations: match the id by its prefix (the `coreslot@other`
+/// line says its hook waits for trust. Mutations: match the id by its prefix (the `robosled@other`
 /// row says installed); give Codex Claude's line.
 #[test]
 fn plugin_enabled_and_absent_named() {
     let rows = [
         (
-            r#"[{"id":"coreslot@coreslot","enabled":true}]"#,
+            r#"[{"id":"robosled@robosled","enabled":true}]"#,
             "installed",
         ),
-        (r#"[{"id":"coreslot@other","enabled":true}]"#, NOT),
-        (r#"[{"id":"coreslot@coreslot","enabled":false}]"#, NOT),
+        (r#"[{"id":"robosled@other","enabled":true}]"#, NOT),
+        (r#"[{"id":"robosled@robosled","enabled":false}]"#, NOT),
     ];
     for (list, want) in rows {
         let (out, line) = (with_claude("plugin", list).1, format!("{PLUGIN} {want}\n"));
         assert!(out.contains(&format!("\nclaude: {line}")), "{out}");
     }
     let s = Scratch::new("codex");
-    let list = r#"{"installed":[{"pluginId":"coreslot@coreslot","enabled":true}],"available":[]}"#;
+    let list = r#"{"installed":[{"pluginId":"robosled@robosled","enabled":true}],"available":[]}"#;
     s.fake("codex", &format!("echo '{list}'"));
     let out = doctor(&s.state(), &[]).1;
     let trust = "installed; Codex runs its hook once you trust it in /hooks, and again after each";
@@ -551,7 +551,7 @@ fn slow_plugin_list_could_not_tell() {
     let started = Instant::now();
     let (code, out, _) = doctor(&s.state(), &[]);
     assert!(started.elapsed() < Duration::from_secs(12), "{out}");
-    let said = "\nclaude: plugin coreslot@coreslot could not tell (no answer within 10s)\n";
+    let said = "\nclaude: plugin robosled@robosled could not tell (no answer within 10s)\n";
     assert!(code == 0 && out.contains(said), "{out}");
     let child = std::fs::read_to_string(s.0.join("bin/claude.child")).unwrap();
     let kill = |sig| {
@@ -603,14 +603,14 @@ case "$mode" in
 127) exit 127 ;;
 255) echo 'ssh: connection refused' >&2; exit 255 ;;
 other) echo 'robosled 9 (protocol formats: 99)' ;;
-*) echo 'coreslot 9 (protocol formats: {FORMAT})' ;;
+*) echo 'robosled 9 (protocol formats: {FORMAT})' ;;
 esac"#
     );
     s.fake("ssh", &ssh);
     s
 }
 
-/// Each pool peer is named with what its probe found: its coreslot, none on its `PATH` (127),
+/// Each pool peer is named with what its probe found: its robosled, none on its `PATH` (127),
 /// unreachable (255), or another format; doctor's exit status is the same in each. Mutation:
 /// take 127 for a reachable peer.
 #[test]
@@ -618,8 +618,8 @@ fn pool_peer_without_robosled_named() {
     const OTHER: &str = "not this version's format";
     let s = pooled("pool");
     let rows = [
-        ("ok", format!("coreslot 9 (protocol formats: {FORMAT})")),
-        ("127", "no coreslot on its PATH".into()),
+        ("ok", format!("robosled 9 (protocol formats: {FORMAT})")),
+        ("127", "no robosled on its PATH".into()),
         ("255", "unreachable (ssh: connection refused)".into()),
         (
             "other",
@@ -637,7 +637,7 @@ fn pool_peer_without_robosled_named() {
 }
 
 /// The probe goes over the pool's own ssh: its options, the host, and the login-shell wrapper of
-/// `pool-serve` with `version` in its place. Mutation: send a bare `coreslot version`.
+/// `pool-serve` with `version` in its place. Mutation: send a bare `robosled version`.
 #[test]
 fn pool_probe_uses_the_login_shell_wrapper() {
     let s = pooled("wrapper");
@@ -645,7 +645,7 @@ fn pool_probe_uses_the_login_shell_wrapper() {
     doctor(&s.state(), &[]);
     let argv = std::fs::read_to_string(s.0.join("bin/ssh.argv")).unwrap();
     let args: Vec<&str> = argv.lines().collect();
-    let remote = r#"exec $SHELL -lc 'PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.cargo/bin:$HOME/.local/bin" exec coreslot version'"#;
+    let remote = r#"exec $SHELL -lc 'PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.cargo/bin:$HOME/.local/bin" exec robosled version'"#;
     assert_eq!(args[args.len() - 2..], ["alpha.example", remote], "{argv}");
     assert!(args.contains(&"BatchMode=yes") && args.contains(&"ConnectTimeout=3"));
 }

@@ -18,12 +18,12 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/core-slot/coreslot/internal/config"
-	"github.com/core-slot/coreslot/internal/spec"
-	"github.com/core-slot/coreslot/internal/state"
-	"github.com/core-slot/coreslot/internal/store"
-	"github.com/core-slot/coreslot/internal/testhooks"
-	"github.com/core-slot/coreslot/internal/wire"
+	"github.com/robosled/robosled/internal/config"
+	"github.com/robosled/robosled/internal/spec"
+	"github.com/robosled/robosled/internal/state"
+	"github.com/robosled/robosled/internal/store"
+	"github.com/robosled/robosled/internal/testhooks"
+	"github.com/robosled/robosled/internal/wire"
 )
 
 // Timing of a waiter (PROTOCOL.md sections 10 and 22).

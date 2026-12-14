@@ -6,7 +6,7 @@ use crate::errors::StateError;
 use crate::spec::WallNs;
 use crate::wire::strict::{ANY_INT, MAX_BODY_BYTES, Malformed, check, malformed, read_strict};
 
-/// `$S/FORMAT`: the line `coreslot-protocol <n>` (PROTOCOL.md section 7.6).
+/// `$S/FORMAT`: the line `robosled-protocol <n>` (PROTOCOL.md section 7.6).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Format {
     pub n: u32,
@@ -47,7 +47,7 @@ impl Format {
     pub fn decode(body: &[u8]) -> Result<Format, StateError> {
         let line = body.strip_suffix(b"\n").unwrap_or(body);
         let digits = line
-            .strip_prefix(b"coreslot-protocol ")
+            .strip_prefix(b"robosled-protocol ")
             .filter(|d| d.len() <= 9);
         let n = digits.filter(|d| d.iter().all(u8::is_ascii_digit));
         let n = n.and_then(|d| std::str::from_utf8(d).ok()?.parse().ok());
@@ -58,7 +58,7 @@ impl Format {
     }
 
     pub fn encode(&self) -> Vec<u8> {
-        format!("coreslot-protocol {}\n", self.n).into_bytes()
+        format!("robosled-protocol {}\n", self.n).into_bytes()
     }
 }
 
@@ -161,11 +161,11 @@ mod tests {
     #[test]
     fn format_line() {
         let good: [(&[u8], u32); 5] = [
-            (b"coreslot-protocol 8\n", 8),
-            (b"coreslot-protocol 8", 8),
-            (b"coreslot-protocol 04\n", 4),
-            (b"coreslot-protocol 0", 0),
-            (b"coreslot-protocol 999999999\n", 999_999_999),
+            (b"robosled-protocol 8\n", 8),
+            (b"robosled-protocol 8", 8),
+            (b"robosled-protocol 04\n", 4),
+            (b"robosled-protocol 0", 0),
+            (b"robosled-protocol 999999999\n", 999_999_999),
         ];
         for (body, n) in good {
             assert_eq!(Format::decode(body).ok(), Some(Format { n }), "{body:?}");
@@ -173,24 +173,24 @@ mod tests {
         let bad: [&[u8]; 13] = [
             b"",
             b"\n",
-            b"coreslot-protocol \n",
-            b"coreslot-protocol x\n",
-            b"coreslot-protocol 1234567890\n",
-            b"coreslot-protocol +8\n",
-            b"coreslot-protocol 8\r\n",
-            b"coreslot-protocol  8\n",
-            b"coreslot-protocol 8 \n",
-            b"coreslot-protocol 8\n\n",
-            b"coreslot-protocol 8\n9\n",
-            b"coreslot-protocol 8\n9",
-            b"Coreslot-protocol 8\n",
+            b"robosled-protocol \n",
+            b"robosled-protocol x\n",
+            b"robosled-protocol 1234567890\n",
+            b"robosled-protocol +8\n",
+            b"robosled-protocol 8\r\n",
+            b"robosled-protocol  8\n",
+            b"robosled-protocol 8 \n",
+            b"robosled-protocol 8\n\n",
+            b"robosled-protocol 8\n9\n",
+            b"robosled-protocol 8\n9",
+            b"Robosled-protocol 8\n",
         ];
         for body in bad {
             let got = Format::decode(body);
             let same = matches!(&got, Err(StateError::MalformedFormat { body: b }) if b == body);
             assert!(same, "{body:?}");
         }
-        assert_eq!(Format { n: 8 }.encode(), b"coreslot-protocol 8\n");
+        assert_eq!(Format { n: 8 }.encode(), b"robosled-protocol 8\n");
     }
 
     #[test]

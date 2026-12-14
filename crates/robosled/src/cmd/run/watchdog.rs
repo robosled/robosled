@@ -3,10 +3,10 @@
 //! written in observe mode, says once per round that a red round kept it as nearly finished, and
 //! keeps its hold out of rounds while a do-not-stop mark stands.
 
-use coreslot_core::spec::{HostNs, Mib, Ns, format_mib};
-use coreslot_core::telemetry::{Event, Fields};
-use coreslot_core::watch::{Detector, Kept, share};
-use coreslot_sys::host::local_time_of_day;
+use robosled_core::spec::{HostNs, Mib, Ns, format_mib};
+use robosled_core::telemetry::{Event, Fields};
+use robosled_core::watch::{Detector, Kept, share};
+use robosled_sys::host::local_time_of_day;
 
 /// A run's do-not-stop state: the mark held it out at its last write; the round it refused while
 /// marked; the round its last tick read.
@@ -212,7 +212,7 @@ mod tests {
     const S: u64 = 1_000_000_000;
     const KEEP: &str = "(memory red, about 9 s left, 80% done, until 12:00:10)";
     /// The wall clock of the table's rows, in s, when the table runs in a zone of its own.
-    const NOON: &str = "CORESLOT_WATCHDOG_TEST_NOON";
+    const NOON: &str = "ROBOSLED_WATCHDOG_TEST_NOON";
 
     /// Go's tables, as rows acted on in turn by one run's watchdog: the flags (`n` a fresh
     /// watchdog; the round `f` a floor one, `o` observed, `l` listing the hold, `k` keeping it;

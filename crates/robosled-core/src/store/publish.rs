@@ -11,7 +11,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use coreslot_sys::fs::{Dir, OpenHow, try_lock_exclusive};
+use robosled_sys::fs::{Dir, OpenHow, try_lock_exclusive};
 
 use crate::errors::{Op, StateError};
 use crate::hooks::point;
@@ -452,7 +452,7 @@ pub(crate) mod tests {
         assert_eq!(names(&q).len(), MAX_ENTRIES, "a temporary was left");
     }
 
-    const HELPER: &str = "CORESLOT_STORE_PUBLISH_HELPER";
+    const HELPER: &str = "ROBOSLED_STORE_PUBLISH_HELPER";
 
     /// The body of the pause-point test's helper process; without `HELPER` it does nothing.
     #[test]
@@ -501,8 +501,8 @@ pub(crate) mod tests {
         let child = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "store::publish::tests::helper", "--nocapture"])
             .env(HELPER, s.state())
-            .env("CORESLOT_TESTHOOK_DIR", &hooks)
-            .env("CORESLOT_TESTHOOK_PAUSE", pause)
+            .env("ROBOSLED_TESTHOOK_DIR", &hooks)
+            .env("ROBOSLED_TESTHOOK_PAUSE", pause)
             .spawn()
             .unwrap();
         let mut child = Killed(child);

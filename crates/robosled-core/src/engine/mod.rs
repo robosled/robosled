@@ -101,7 +101,7 @@ pub(crate) mod tests {
     use crate::store::section::tests::entered;
     use crate::wire::files::Format;
 
-    const MODE: &str = "CORESLOT_ENGINE_TEST_HELPER";
+    const MODE: &str = "ROBOSLED_ENGINE_TEST_HELPER";
 
     /// Runs the helper `what` in a new process of this test executable, with `remove` taken out of
     /// its environment and `vars` set, and returns the lines it printed after `@`. A process of
@@ -168,18 +168,18 @@ pub(crate) mod tests {
         }
     }
 
-    /// `open` takes the state directory from `CORESLOT_STATE_DIR` and creates it; another format
+    /// `open` takes the state directory from `ROBOSLED_STATE_DIR` and creates it; another format
     /// is no state error, and a relative directory is one. Mutation: read nothing of `FORMAT`,
     /// and the second line opens.
     #[test]
     fn open_follows_the_override_and_refuses_another_format() {
         let s = Scratch::new();
         let dir = s.state();
-        let over = |d: &OsStr| run_helper("open", &[], &[("CORESLOT_STATE_DIR", d)]);
+        let over = |d: &OsStr| run_helper("open", &[], &[("ROBOSLED_STATE_DIR", d)]);
         assert_eq!(over(dir.as_os_str()), [format!("open {}", dir.display())]);
         std::fs::write(dir.join("FORMAT"), Format { n: 9 }.encode()).unwrap();
         assert_eq!(over(dir.as_os_str()), ["other 9"]);
-        let relative = r#"state CORESLOT_STATE_DIR="state" is not an absolute path"#;
+        let relative = r#"state ROBOSLED_STATE_DIR="state" is not an absolute path"#;
         assert_eq!(over(OsStr::new("state")), [relative]);
     }
 
@@ -191,7 +191,7 @@ pub(crate) mod tests {
     fn the_read_only_open_creates_nothing_and_opens_another_format() {
         let s = Scratch::new();
         let dir = s.state();
-        let over = |d: &OsStr| run_helper("read-only", &[], &[("CORESLOT_STATE_DIR", d)]);
+        let over = |d: &OsStr| run_helper("read-only", &[], &[("ROBOSLED_STATE_DIR", d)]);
         assert_eq!(over(dir.as_os_str()), ["nothing has run"]);
         assert!(
             !dir.exists(),

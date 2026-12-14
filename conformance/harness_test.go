@@ -1,7 +1,7 @@
-//go:build coreslot_testhooks && unix
+//go:build robosled_testhooks && unix
 
-// Package conformance drives real coreslot processes through deterministic traces: the CLI binary
-// and the helper in conformance/child, both built with the coreslot_testhooks tag, against
+// Package conformance drives real robosled processes through deterministic traces: the CLI binary
+// and the helper in conformance/child, both built with the robosled_testhooks tag, against
 // temporary state directories whose paths contain a space. A trace pauses a process at a named
 // test-hook point, stops, continues or kills it, and reads the state directory through the
 // engine's Snapshot.
@@ -28,11 +28,11 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/core-slot/coreslot/internal/config"
-	"github.com/core-slot/coreslot/internal/engine"
-	"github.com/core-slot/coreslot/internal/store"
-	"github.com/core-slot/coreslot/internal/testhooks"
-	"github.com/core-slot/coreslot/internal/wire"
+	"github.com/robosled/robosled/internal/config"
+	"github.com/robosled/robosled/internal/engine"
+	"github.com/robosled/robosled/internal/store"
+	"github.com/robosled/robosled/internal/testhooks"
+	"github.com/robosled/robosled/internal/wire"
 )
 
 // Bounds of the harness itself, generous for a heavily loaded host. The traces' own bounds are
@@ -50,12 +50,12 @@ var (
 	buildOnce sync.Once
 	buildDir  string // created by TestMain, removed after the run
 	buildErr  error
-	bins      struct{ coreslot, child string }
+	bins      struct{ robosled, child string }
 )
 
-// Build returns the path of the coreslot binary the suite runs, which CORESLOT_BIN must name: the
-// Rust binary built with its test hooks (`cargo build -p coreslot --features testhooks`). It
-// builds the helper child with the coreslot_testhooks tag, once per test binary.
+// Build returns the path of the robosled binary the suite runs, which ROBOSLED_BIN must name: the
+// Rust binary built with its test hooks (`cargo build -p robosled --features testhooks`). It
+// builds the helper child with the robosled_testhooks tag, once per test binary.
 func Build(t *testing.T) (bin string) {
 	t.Helper()
 	buildOnce.Do(func() {
@@ -64,13 +64,13 @@ func Build(t *testing.T) (bin string) {
 			buildErr = err
 			return
 		}
-		given := os.Getenv("CORESLOT_BIN")
+		given := os.Getenv("ROBOSLED_BIN")
 		if given == "" {
-			buildErr = fmt.Errorf("CORESLOT_BIN is not set: build the binary with " +
-				"`cargo build -p coreslot --features testhooks` and set CORESLOT_BIN to target/debug/coreslot")
+			buildErr = fmt.Errorf("ROBOSLED_BIN is not set: build the binary with " +
+				"`cargo build -p robosled --features testhooks` and set ROBOSLED_BIN to target/debug/robosled")
 			return
 		}
-		if bins.coreslot, buildErr = filepath.Abs(given); buildErr != nil {
+		if bins.robosled, buildErr = filepath.Abs(given); buildErr != nil {
 			return
 		}
 		builds := []struct {
@@ -81,7 +81,7 @@ func Build(t *testing.T) (bin string) {
 		}
 		for _, b := range builds {
 			out := filepath.Join(buildDir, b.name)
-			cmd := exec.Command("go", "build", "-tags", "coreslot_testhooks", "-o", out, b.pkg)
+			cmd := exec.Command("go", "build", "-tags", "robosled_testhooks", "-o", out, b.pkg)
 			cmd.Dir = root
 			if msg, err := cmd.CombinedOutput(); err != nil {
 				buildErr = fmt.Errorf("go build %s: %v\n%s", b.pkg, err, msg)
@@ -93,7 +93,7 @@ func Build(t *testing.T) (bin string) {
 	if buildErr != nil {
 		t.Fatal(buildErr)
 	}
-	return bins.coreslot
+	return bins.robosled
 }
 
 func moduleRoot() (string, error) {
@@ -156,7 +156,7 @@ func roomConfig(roomMiB int64) string {
 
 func TestMain(m *testing.M) {
 	flag.Parse()
-	if err := os.Setenv("CORESLOT_TESTHOOK_HEADROOM_MIB", strconv.Itoa(confHeadroomMiB)); err != nil {
+	if err := os.Setenv("ROBOSLED_TESTHOOK_HEADROOM_MIB", strconv.Itoa(confHeadroomMiB)); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -169,7 +169,7 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, "conformance: cannot mark the inherited descriptors close-on-exec:", err)
 		os.Exit(1)
 	}
-	dir, err := os.MkdirTemp("", "coreslot-conformance-bin-")
+	dir, err := os.MkdirTemp("", "robosled-conformance-bin-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -219,8 +219,8 @@ type Env struct {
 	OutDir  string // the processes' stdout and stderr files
 	shared  *shared
 
-	pause  []string      // CORESLOT_TESTHOOK_PAUSE of the next Start
-	offset time.Duration // CORESLOT_TESTHOOK_REALTIME_OFFSET of the next Start
+	pause  []string      // ROBOSLED_TESTHOOK_PAUSE of the next Start
+	offset time.Duration // ROBOSLED_TESTHOOK_REALTIME_OFFSET of the next Start
 	// headroomMiB replaces confHeadroomMiB for e's processes when set, for a trace whose bound
 	// (the machine's memory less the reserve) must hold a need.
 	headroomMiB int64
@@ -233,12 +233,12 @@ type shared struct {
 }
 
 // State returns a fresh environment. The state directory itself does not exist yet, as on a
-// machine coreslot never ran on; its path contains a space, as macOS's default does.
+// machine robosled never ran on; its path contains a space, as macOS's default does.
 func State(t *testing.T) Env {
 	t.Helper()
 	Build(t)
 	base := t.TempDir()
-	e := Env{t: t, Dir: filepath.Join(base, "Application Support", "coreslot"),
+	e := Env{t: t, Dir: filepath.Join(base, "Application Support", "robosled"),
 		HookDir: filepath.Join(base, "hooks"), MarkDir: filepath.Join(base, "marks"), OutDir: filepath.Join(base, "out"),
 		shared: &shared{}}
 	for _, d := range []string{e.HookDir, e.MarkDir, e.OutDir} {
@@ -382,25 +382,25 @@ func (e Env) StepClock(d time.Duration) {
 func (e Env) environ() []string {
 	var env []string
 	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "CORESLOT_") {
+		if !strings.HasPrefix(kv, "ROBOSLED_") {
 			env = append(env, kv)
 		}
 	}
-	env = append(env, "CORESLOT_STATE_DIR="+e.Dir, "CORESLOT_TESTHOOK_DIR="+e.HookDir,
-		"CORESLOT_TESTHOOK_HEADROOM_MIB="+strconv.FormatInt(cmp.Or(e.headroomMiB, confHeadroomMiB), 10))
+	env = append(env, "ROBOSLED_STATE_DIR="+e.Dir, "ROBOSLED_TESTHOOK_DIR="+e.HookDir,
+		"ROBOSLED_TESTHOOK_HEADROOM_MIB="+strconv.FormatInt(cmp.Or(e.headroomMiB, confHeadroomMiB), 10))
 	if len(e.pause) > 0 {
-		env = append(env, "CORESLOT_TESTHOOK_PAUSE="+strings.Join(e.pause, ","))
+		env = append(env, "ROBOSLED_TESTHOOK_PAUSE="+strings.Join(e.pause, ","))
 	}
 	if e.offset != 0 {
-		env = append(env, "CORESLOT_TESTHOOK_REALTIME_OFFSET="+e.offset.String())
+		env = append(env, "ROBOSLED_TESTHOOK_REALTIME_OFFSET="+e.offset.String())
 	}
 	return env
 }
 
-// Start starts the coreslot CLI with args.
+// Start starts the robosled CLI with args.
 func (e Env) Start(args ...string) *Proc {
 	e.t.Helper()
-	return e.StartCommand(append([]string{bins.coreslot}, args...)...)
+	return e.StartCommand(append([]string{bins.robosled}, args...)...)
 }
 
 // StartChild starts the helper child directly with args.
@@ -503,7 +503,7 @@ func (p *Proc) kill(target int, sig syscall.Signal) bool {
 	return true
 }
 
-// Run starts `coreslot run` of a helper child that reports and holds until ReleaseChild(name):
+// Run starts `robosled run` of a helper child that reports and holds until ReleaseChild(name):
 // the label is name and flags go before `--`.
 func (e Env) Run(name string, flags ...string) *Proc {
 	e.t.Helper()

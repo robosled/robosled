@@ -1,4 +1,4 @@
-//! `coreslot run` outside the budget and inside another run, through the built binary on a
+//! `robosled run` outside the budget and inside another run, through the built binary on a
 //! temporary state directory: a state error fails open, `--strict` refuses, another format writes
 //! nothing, a run inside a live parent hold passes through, and an inherited descriptor 3 that is
 //! not a live parent's is closed. The command is the helper, which says what it inherited; where
@@ -20,10 +20,10 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use coreslot_core::store::Store;
-use coreslot_core::store::publish::HoldLock;
-use coreslot_sys::fs::try_lock_exclusive;
-use coreslot_sys::spawn::{Child, Group, Search, SpawnSpec};
+use robosled_core::store::Store;
+use robosled_core::store::publish::HoldLock;
+use robosled_sys::fs::try_lock_exclusive;
+use robosled_sys::spawn::{Child, Group, Search, SpawnSpec};
 use support::{BIN, Killed, Scratch, until};
 
 const PAUSE: &str = "run.before-start";
@@ -34,7 +34,7 @@ fn helper() {
 }
 
 impl Scratch {
-    /// `coreslot run ARGS -- HELPER` on this state directory with no coreslot context inherited
+    /// `robosled run ARGS -- HELPER` on this state directory with no robosled context inherited
     /// but `vars`, `at3` at its descriptor 3, and its stdout and stderr in files.
     fn start(&self, args: &str, vars: &[(&str, &str)], at3: Option<BorrowedFd<'_>>) -> Run {
         static RUNS: AtomicU32 = AtomicU32::new(0);
@@ -75,7 +75,7 @@ impl Scratch {
         }
     }
 
-    /// `coreslot run ARGS -- HELPER` to its end: its exit code and stderr.
+    /// `robosled run ARGS -- HELPER` to its end: its exit code and stderr.
     fn run(&self, args: &str) -> (i32, String) {
         self.start(args, &[], None).finish()
     }
@@ -165,7 +165,7 @@ fn locked(path: &Path) -> bool {
 }
 
 /// A state directory open to others is a state error: the run fails open at once, says so, and
-/// writes nothing into it; `--strict` refuses. The command runs with `CORESLOT_UNBUDGETED` set to
+/// writes nothing into it; `--strict` refuses. The command runs with `ROBOSLED_UNBUDGETED` set to
 /// the reason and nothing at descriptor 3.
 #[test]
 fn a_loose_state_directory_fails_open_and_strict_refuses() {
@@ -182,14 +182,14 @@ fn a_loose_state_directory_fails_open_and_strict_refuses() {
     let said = ["fds 0 1 2", "hold -", &format!("unbudgeted {reason}")];
     assert_eq!(r.said(), said);
     let want = format!(
-        "coreslot: {why}; running unbudgeted with mem=64 MiB (fail-open)\n\
-         coreslot: nothing was written (hold, degraded record, run log): the state directory cannot be used\n"
+        "robosled: {why}; running unbudgeted with mem=64 MiB (fail-open)\n\
+         robosled: nothing was written (hold, degraded record, run log): the state directory cannot be used\n"
     );
     assert_eq!((code, err), (0, want));
     let (code, err) = s.run("--restart=yes --strict --mem 64M");
     assert_eq!(
         (code, err),
-        (75, format!("coreslot: {why}; refusing (--strict)\n"))
+        (75, format!("robosled: {why}; refusing (--strict)\n"))
     );
     assert_eq!(s.tree(), [], "a fail-open run wrote into the directory");
 }
@@ -197,22 +197,22 @@ fn a_loose_state_directory_fails_open_and_strict_refuses() {
 /// A directory of format 7 is another format: the run fails open with the one notice that names
 /// `doctor --reset` and leaves the directory as it found it, byte for byte; `--strict` refuses
 /// with that notice. Mutation: record `degraded` through a store opened on the directory, and
-/// the tree changes. The command runs with `CORESLOT_UNBUDGETED` set to the reason and nothing at
+/// the tree changes. The command runs with `ROBOSLED_UNBUDGETED` set to the reason and nothing at
 /// descriptor 3.
 #[test]
 fn another_format_fails_open_and_writes_nothing() {
     let s = Scratch::new("format");
     assert_eq!(s.run("--restart=yes --mem 1M").0, 0);
-    std::fs::write(s.state().join("FORMAT"), "coreslot-protocol 7\n").unwrap();
+    std::fs::write(s.state().join("FORMAT"), "robosled-protocol 7\n").unwrap();
     let before = s.tree();
-    let other = "coreslot: state format 7 is not supported; run coreslot doctor --reset";
+    let other = "robosled: state format 7 is not supported; run robosled doctor --reset";
     let r = s.start("--restart=yes --mem 64M", &[], None);
     let (code, err) = r.finish();
     assert_eq!(
         (code, err),
         (0, format!("{other}; running unbudgeted with mem=64 MiB\n"))
     );
-    let reason = other.strip_prefix("coreslot: ").unwrap_or_default();
+    let reason = other.strip_prefix("robosled: ").unwrap_or_default();
     let said = ["fds 0 1 2", "hold -", &format!("unbudgeted {reason}")];
     assert_eq!(r.said(), said);
     let (code, err) = s.run("--restart=yes --strict --mem 64M");
@@ -228,7 +228,7 @@ fn another_format_fails_open_and_writes_nothing() {
 /// An invalid configuration is a state error in a usable directory: the run publishes an
 /// unbudgeted hold that reserves nothing and records the reason in `degraded` before it would
 /// start its command, and removes the hold after. The command gets that hold at descriptor 3,
-/// read-only, with `CORESLOT_HOLD` naming it and `CORESLOT_UNBUDGETED` the reason.
+/// read-only, with `ROBOSLED_HOLD` naming it and `ROBOSLED_UNBUDGETED` the reason.
 #[cfg(feature = "testhooks")]
 #[test]
 fn a_state_error_publishes_an_unbudgeted_hold_and_records_it() {
@@ -241,7 +241,7 @@ fn a_state_error_publishes_an_unbudgeted_hold_and_records_it() {
     .unwrap();
     let r = s.start(
         "--restart=yes --mem 64M",
-        &[("CORESLOT_TESTHOOK_PAUSE", PAUSE)],
+        &[("ROBOSLED_TESTHOOK_PAUSE", PAUSE)],
         None,
     );
     r.paused();
@@ -264,7 +264,7 @@ fn a_state_error_publishes_an_unbudgeted_hold_and_records_it() {
     let (code, err) = r.finish();
     assert_eq!(code, 0, "{err}");
     assert!(
-        err.starts_with("coreslot: state error: ") && err.ends_with(" (fail-open)\n"),
+        err.starts_with("robosled: state error: ") && err.ends_with(" (fail-open)\n"),
         "{err}"
     );
     assert_eq!(err.lines().count(), 1, "{err}");
@@ -293,8 +293,8 @@ fn a_run_inside_a_live_parent_hold_passes_through() {
     let (name, lock) = s.hold(&store);
     let before = std::fs::read(s.state().join("gen")).unwrap_or_default();
     let vars = [
-        ("CORESLOT_HOLD", name.as_str()),
-        ("CORESLOT_TESTHOOK_PAUSE", PAUSE),
+        ("ROBOSLED_HOLD", name.as_str()),
+        ("ROBOSLED_TESTHOOK_PAUSE", PAUSE),
     ];
     let r = s.start("--restart=yes --mem 64M", &vars, Some(lock.as_fd()));
     drop(lock);
@@ -327,14 +327,14 @@ fn a_run_inside_a_live_parent_hold_passes_through() {
     );
 }
 
-/// A run started with a stale `CORESLOT_HOLD`, a hold of its parent that is gone, and a regular
+/// A run started with a stale `ROBOSLED_HOLD`, a hold of its parent that is gone, and a regular
 /// file at descriptor 3 is an ordinary request: it closes that file at once and would give its
 /// command its own hold at 3. Mutation: pass the inherited descriptor on, and the file stays
-/// locked. The command's descriptor 3 is the run's hold, which `CORESLOT_HOLD` names.
+/// locked. The command's descriptor 3 is the run's hold, which `ROBOSLED_HOLD` names.
 #[cfg(feature = "testhooks")]
 #[test]
 fn a_stale_hold_variable_gives_the_command_its_own_hold() {
-    use coreslot_core::spec::{HoldName, Label, Pid};
+    use robosled_core::spec::{HoldName, Label, Pid};
     let s = Scratch::new("stale");
     let store = Store::open(&s.state()).ok().unwrap();
     let me = Pid::new(std::process::id().into()).unwrap();
@@ -347,8 +347,8 @@ fn a_stale_hold_variable_gives_the_command_its_own_hold() {
     let file = File::create(&path).unwrap();
     assert!(try_lock_exclusive(file.as_fd()).unwrap());
     let vars = [
-        ("CORESLOT_HOLD", stale.as_str()),
-        ("CORESLOT_TESTHOOK_PAUSE", PAUSE),
+        ("ROBOSLED_HOLD", stale.as_str()),
+        ("ROBOSLED_TESTHOOK_PAUSE", PAUSE),
     ];
     let r = s.start("--restart=yes --mem 1M", &vars, Some(file.as_fd()));
     drop(file);

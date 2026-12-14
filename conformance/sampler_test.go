@@ -1,4 +1,4 @@
-//go:build coreslot_testhooks && unix
+//go:build robosled_testhooks && unix
 
 package conformance
 
@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/core-slot/coreslot/internal/memsample"
-	"github.com/core-slot/coreslot/internal/store"
-	"github.com/core-slot/coreslot/internal/wire"
+	"github.com/robosled/robosled/internal/memsample"
+	"github.com/robosled/robosled/internal/store"
+	"github.com/robosled/robosled/internal/wire"
 )
 
 // The sampler checks the invariants I1, I2 and I3 of a state directory, as the hold bodies

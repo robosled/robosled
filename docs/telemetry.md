@@ -1,7 +1,7 @@
 # Telemetry files
 
-With `[telemetry] enabled = true` coreslot keeps a local record of what the machine and each run
-did in `$S/telemetry/`. It is off by default. coreslot sends nothing anywhere and opens no network
+With `[telemetry] enabled = true` robosled keeps a local record of what the machine and each run
+did in `$S/telemetry/`. It is off by default. robosled sends nothing anywhere and opens no network
 connection itself, and the record reads no Docker socket.
 
 The directory is optional and its absence is normal: no admission reads it, and it is not part of
@@ -51,9 +51,9 @@ The boot clocks compare only within one boot.
 - `lost` is carried by the next line of the same process, and dies with it.
 - A run reads FORMAT before each line and writes nothing more once it has found one it cannot read,
   or after a failed release, and a fail-open run with no published hold writes nothing.
-- A gap in `memory` lines with no coreslot process alive is "nothing recorded", not "nothing happened".
+- A gap in `memory` lines with no robosled process alive is "nothing recorded", not "nothing happened".
 
-There is no daemon: only a live coreslot process records, so with none alive nothing does.
+There is no daemon: only a live robosled process records, so with none alive nothing does.
 
 ## Switching it during a run
 
@@ -85,7 +85,7 @@ One line per machine sample, written by whichever run takes the sample.
 | `headroom_mib` | the headroom admission read |
 | `headroom_ok` | whether `headroom_mib` is a reading; when false, its 0 is not one |
 | `reserve_mib` | what admission kept free: the reserve percent of the machine's memory |
-| `jobs` | the running, freshly ticked holds: `hold`, `label`, `arrival_ns`, `need_mib`, `footprint_mib`, the time deltas `d_user_ns`, `d_sys_ns`, `d_page_wait_ns`, `share` (null when the job reported no time), `normal_share`, `learned`, `victim`, `cpu_ns`, `typical_cpu_s`, `typical_s`, `stall_ewma`. A job's `need_mib` is what its hold reserves at the sample, which moves during the hold's life while its run follows what it uses or once a `coreslot trim` lowered it ([`trim`](#trim)) |
+| `jobs` | the running, freshly ticked holds: `hold`, `label`, `arrival_ns`, `need_mib`, `footprint_mib`, the time deltas `d_user_ns`, `d_sys_ns`, `d_page_wait_ns`, `share` (null when the job reported no time), `normal_share`, `learned`, `victim`, `cpu_ns`, `typical_cpu_s`, `typical_s`, `stall_ewma`. A job's `need_mib` is what its hold reserves at the sample, which moves during the hold's life while its run follows what it uses or once a `robosled trim` lowered it ([`trim`](#trim)) |
 | `stop` | present on the sample that wrote a stop round: the holds it lists |
 | `wired`, `compressor`, `internal`, `free`, `speculative`, `purgeable`, `external` | macOS, MiB, from their own read, a moment after the paging counters: wired, compressor-held, anonymous and file-backed pages, and free ones as the host reports them, speculative pages included. Absent when the read failed |
 | `pressure_level` | macOS: the kernel's memory pressure, 1 normal, 2 warning, 4 critical |
@@ -131,11 +131,11 @@ Written once the ticket is published; an enqueue that fails writes nothing.
 | `oversized` | the need is above what the machine has beyond what admission keeps free |
 | `timeout_s` | `--timeout`, 0 for none |
 | `on_timeout` | `run` or `fail` |
-| `version` | coreslot's version |
+| `version` | robosled's version |
 | `mem_mib` | the machine's memory |
-| `mode` | the watchdog's mode on this machine, `enforce` or `observe`: `[watch] mode`, or the override `coreslot watch` sets; absent when the configuration cannot be read |
+| `mode` | the watchdog's mode on this machine, `enforce` or `observe`: `[watch] mode`, or the override `robosled watch` sets; absent when the configuration cannot be read |
 | `reserve_mib` | what admission keeps free: the reserve percent of the machine's memory; absent likewise |
-| `nested_miss` | why an inherited `CORESLOT_HOLD` did not count: `malformed`, `not_ancestor`, `dead`, `unresolved`; absent without one |
+| `nested_miss` | why an inherited `ROBOSLED_HOLD` did not count: `malformed`, `not_ancestor`, `dead`, `unresolved`; absent without one |
 | `watch_config` | the watchdog's thresholds and waits, which are fixed ([`PROTOCOL.md` section 22](../PROTOCOL.md#22-timing-constants)): `yellow_points`, `red_points`, `red_samples`, `gate_pages_s`, `floor_mib`, `calm_s`, `post_kill_s`, `spacing_s`; absent likewise |
 
 ### `waiting`
@@ -168,7 +168,7 @@ snapshot that line reads. A failed snapshot leaves out the keys from `headroom_m
 | `headroom_mib`, `headroom_ok`, `reserve_mib`, `room_mib` | as on `waiting`, from the configuration, the machine's memory and the live holds, read just after the admission |
 | `watch_gate` | what the watch state could tell: `checked`, `stale`, `unknown`, `no_holds` |
 | `w_s` | the expected wait, when computed |
-| `pass` | how a run started ahead of the head: `duration` (it ends within the head's expected wait), `turn` (out of turn) or `forced` (on a `coreslot start` request, whatever the room); absent for the head |
+| `pass` | how a run started ahead of the head: `duration` (it ends within the head's expected wait), `turn` (out of turn) or `forced` (on a `robosled start` request, whatever the room); absent for the head |
 
 ### A wait that ends without a start
 
@@ -179,7 +179,7 @@ fails writes none of them.
 | event | added keys | meaning |
 |---|---|---|
 | `interrupted` | `signal`, the signal's name | a signal ended the wait, with or without a grant in hand |
-| `cancelled` | | `coreslot cancel` ended the wait |
+| `cancelled` | | `robosled cancel` ended the wait |
 | `refused` | `reason`, `no_wait` or `strict` | `--no-wait` was not admitted at once, or `--strict` met a state error; not written when FORMAT is what could not be read |
 | `timeout` | `on_timeout`, as on `enqueue` | `--timeout` ran out; a restart's wait never runs outside the budget, whatever this says |
 | `sent` | `host`, the machine's name in `[pool.hosts]` | another machine of the pool took the run ([`PROTOCOL.md` section 25](../PROTOCOL.md#25-the-pool)); the command runs there, and this machine writes no `ended` for it. When that machine does not take it after all, the run waits here again from a new `enqueue` of the same attempt |
@@ -196,7 +196,7 @@ attempt's only copy.
 | `record` | the run-log line of the attempt, with `fail_open` emptied |
 | `fail_open` | why the run was outside the budget: `timeout`, `state_error`, `parent_unbudgeted`; absent otherwise |
 | `signal` | the signal that killed the command, by name; an `exit 137` of the command's own is not one |
-| `stopped_by` | `watchdog_red` or `watchdog_floor` when a stop round killed it, `outside` when a SIGKILL did that coreslot did not send; absent otherwise |
+| `stopped_by` | `watchdog_red` or `watchdog_floor` when a stop round killed it, `outside` when a SIGKILL did that robosled did not send; absent otherwise |
 | `mean_footprint_mib` | the mean of the tree's 1 s readings, in whole MiB; absent for a run with no reading |
 | `tree_cpu_s` | the user and system time of the hold's watch ticks, summed: every tick of the run's own, including those whose sample another run took or that no sample listed, so the samples' `jobs[].d_user_ns` and `d_sys_ns` show it only in part (a sample lists a job only while its tick is fresh). It misses a process that started and ended between two ticks, which the record's `user_s` and `sys_s` count once it is reaped. Absent for a run that held no hold or never ticked |
 
@@ -257,7 +257,7 @@ no one to list).
 
 ### `trim`
 
-Written once per attempt, when the run first writes into its hold that it acted on a `coreslot trim`
+Written once per attempt, when the run first writes into its hold that it acted on a `robosled trim`
 request ([`PROTOCOL.md` section 12.5](../PROTOCOL.md#125-trim-and-the-following-reservation)). What the hold reserves after that
 is on the samples' `jobs`.
 

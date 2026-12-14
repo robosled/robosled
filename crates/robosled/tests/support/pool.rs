@@ -15,7 +15,7 @@ pub struct Scratch(pub PathBuf);
 impl Scratch {
     pub fn new(name: &str) -> Scratch {
         let pid = std::process::id();
-        let dir = std::env::temp_dir().join(format!("coreslot-pool-{name}-{pid}"));
+        let dir = std::env::temp_dir().join(format!("robosled-pool-{name}-{pid}"));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         Scratch(dir)

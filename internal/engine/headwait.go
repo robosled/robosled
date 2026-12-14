@@ -6,7 +6,7 @@ import (
 	"cmp"
 	"slices"
 
-	"github.com/core-slot/coreslot/internal/watch"
+	"github.com/robosled/robosled/internal/watch"
 )
 
 // headWait is the expected wait W of PROTOCOL.md section 10.3 for the head of the queue, as the

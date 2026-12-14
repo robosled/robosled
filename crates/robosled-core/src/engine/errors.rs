@@ -86,7 +86,7 @@ impl Stopped {
     /// That the command was stopped and not restarted, for `cause`, as the reference client said.
     fn text(&self, cause: &str) -> String {
         let ask = "; the whole machine ran out of memory (swap nearly full); free memory outside \
-                   coreslot (close something)";
+                   robosled (close something)";
         let floor = if self.floor { ask } else { "" };
         let (command, why) = (&self.command, &self.why);
         format!("{command} was stopped for memory ({why}) and not restarted{cause}{floor}")
@@ -152,8 +152,8 @@ impl Refusal {
         }
     }
 
-    /// What the refusal says, after the command's own "coreslot: <command> refused: " (a usage
-    /// error's, after "coreslot: "). A label goes through the escaper.
+    /// What the refusal says, after the command's own "robosled: <command> refused: " (a usage
+    /// error's, after "robosled: "). A label goes through the escaper.
     pub fn text(&self) -> String {
         use Refusal::*;
         let hold = |h: &HoldName| hold_id(h).map_or_else(|| "?".to_owned(), |id| id.format());
@@ -169,7 +169,7 @@ impl Refusal {
             Cancelled => "the request was cancelled".into(),
             Strict(e) | DoctorState(e) => e.error(),
             OtherFormat(n) => {
-                format!("state format {n} is not supported; run coreslot doctor --reset")
+                format!("state format {n} is not supported; run robosled doctor --reset")
             }
             GaveUp(h) => {
                 let name = h.format().unwrap_or_else(|| hold(h));

@@ -16,10 +16,10 @@ use std::fs::File;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use coreslot_core::config::Mode;
-use coreslot_core::spec::HoldName;
-use coreslot_core::store::layout::Entry;
-use coreslot_core::store::side::hold_id;
+use robosled_core::config::Mode;
+use robosled_core::spec::HoldName;
+use robosled_core::store::layout::Entry;
+use robosled_core::store::side::hold_id;
 use support::{BOUND, Run, Scratch, until};
 
 /// A command that waits for the file named by its first argument, at most 30 s.
@@ -29,7 +29,7 @@ const CALM: &str = "SwapUsedMiB 1000\n";
 const FLOOR: &str = "SwapUsedMiB 2000\nSwapFreeMiB 0\nVMVolumeFreeMiB 0\nMemAvailableMiB 0\n";
 
 impl Scratch {
-    /// `coreslot run --mem 1M --label LABEL FLAGS -- /bin/sh -c SCRIPT RELEASE` with no coreslot
+    /// `robosled run --mem 1M --label LABEL FLAGS -- /bin/sh -c SCRIPT RELEASE` with no robosled
     /// context inherited but `env`, its stderr in a file; the file `RELEASE` ends the command.
     fn start(&self, label: &str, flags: &[&str], script: &str, env: &[(&str, &str)]) -> Run {
         self.start_learned(label, &[&["--mem", "1M"], flags].concat(), script, env)
@@ -115,7 +115,7 @@ fn floor_round(
     let mut ended = false;
     if listed {
         until("B's verdict", || {
-            b.exited(Duration::ZERO).is_some() || b.stderr().contains("coreslot: would stop B (")
+            b.exited(Duration::ZERO).is_some() || b.stderr().contains("robosled: would stop B (")
         });
         let after = s.store().now_ns();
         until("B's tick after its verdict", || match s.hold_of("B") {
@@ -155,7 +155,7 @@ fn a_floor_round_spares_no_running_hold_for_a_starved_oldest() {
     const POINT: &str = "tick.before-write";
     let s = Scratch::new("starved");
     s.readings(CALM);
-    let pause = [("CORESLOT_TESTHOOK_PAUSE", POINT)];
+    let pause = [("ROBOSLED_TESTHOOK_PAUSE", POINT)];
     let a = s.start("A", &["--restart=no"], WAIT, &pause);
     let pid = a.child.borrow().id();
     let point = |end: &str| s.0.join(format!("hooks/{pid}.{POINT}.{end}"));
@@ -199,7 +199,7 @@ fn a_victim_sampled_while_a_tick_waits_is_listed() {
     const POINT: &str = "tick.before-shared";
     let s = Scratch::new("later");
     s.readings(CALM);
-    let pause = [("CORESLOT_TESTHOOK_PAUSE", POINT)];
+    let pause = [("ROBOSLED_TESTHOOK_PAUSE", POINT)];
     let a = s.start("A", &["--restart=no"], WAIT, &pause);
     until("A's hold, the oldest", || s.hold_of("A").is_some());
     let b = s.start("B", &["--restart=yes", "--no-wait"], WAIT, &pause);
@@ -288,7 +288,7 @@ fn restart_no_a_mark_and_observe_stop_nothing() {
     assert_eq!((listed, b), (true, None), "observe: {err}");
     assert!(!err.contains("was stopped"), "observe: {err}");
     assert!(
-        err.contains("coreslot: would stop B (swap room under the floor, at "),
+        err.contains("robosled: would stop B (swap room under the floor, at "),
         "{err}"
     );
 }
@@ -302,7 +302,7 @@ fn stop_floor_is_its_own() {
     let short_at = |name, pct: u8, headroom: &str| {
         let s = Scratch::new(name);
         s.readings(CALM);
-        let env = [("CORESLOT_TESTHOOK_HEADROOM_MIB", headroom)];
+        let env = [("ROBOSLED_TESTHOOK_HEADROOM_MIB", headroom)];
         let a = s.start("A", &["--restart=no"], WAIT, &env);
         s.ticked("A");
         let store = s.store();
@@ -334,7 +334,7 @@ fn a_run_at_a_terminal_is_never_a_victim() {
     s.readings(CALM);
     let mut master = None;
     let set =
-        |cmd: &mut Command| master = Some(coreslot_sys::testhook::on_new_terminal(cmd).unwrap());
+        |cmd: &mut Command| master = Some(robosled_sys::testhook::on_new_terminal(cmd).unwrap());
     let r = s.start_with("T", &["--mem", "1M", "--restart=yes"], WAIT, &[], set);
     s.ticked("T");
     let victim = s.hold_of("T").map(|h| h.1.victim);
@@ -380,13 +380,13 @@ fn a_panic_in_the_sample_leaves_the_command_its_status() {
         "P",
         &["--restart=yes"],
         script,
-        &[("CORESLOT_TESTHOOK_PANIC", "sampler")],
+        &[("ROBOSLED_TESTHOOK_PANIC", "sampler")],
     );
     let exit = r.exited(BOUND);
     let err = r.stderr();
     assert_eq!(exit, Some(7), "{err}");
     assert!(
-        err.contains("coreslot: the watchdog stopped on an internal error"),
+        err.contains("robosled: the watchdog stopped on an internal error"),
         "{err}"
     );
     assert!(s.hold_of("P").is_none(), "the hold was left");
@@ -423,8 +423,8 @@ fn the_sample_lists_the_live_holds_and_is_recorded() {
 /// make it 2 s. Mutation: ignore `TailFloorS`, and the window of 120 s keeps the need it asked.
 #[test]
 fn a_learned_run_follows_its_use_once_its_window_has_passed() {
-    use coreslot_core::spec::{Kib, Label};
-    use coreslot_core::store::runlog::RunRecord;
+    use robosled_core::spec::{Kib, Label};
+    use robosled_core::store::runlog::RunRecord;
     use std::os::unix::fs::DirBuilderExt;
     let s = Scratch::new("follow");
     let state = s.0.join("state");
@@ -454,7 +454,7 @@ fn a_learned_run_follows_its_use_once_its_window_has_passed() {
         };
         assert!(store.append_run(&r).is_ok());
     }
-    let headroom = [("CORESLOT_TESTHOOK_HEADROOM_MIB", "8024")];
+    let headroom = [("ROBOSLED_TESTHOOK_HEADROOM_MIB", "8024")];
     let r = s.start_learned("big", &["--restart=no"], WAIT, &headroom);
     until("a need below the one asked", || {
         s.hold_of("big")
@@ -485,7 +485,7 @@ fn a_kept_run_says_so_once() {
     d["kept"] = serde_json::json!({ hold: kept });
     std::fs::write(&path, w.to_string()).unwrap();
     drop(sec);
-    let said = "coreslot: kept `/bin/sh -c ";
+    let said = "robosled: kept `/bin/sh -c ";
     let why = " running (memory red, about 9 s left, 80% done, until ";
     until("the kept line", || {
         let err = r.stderr();
@@ -493,7 +493,7 @@ fn a_kept_run_says_so_once() {
     });
     assert_eq!(r.finish(), 0, "{}", r.stderr());
     assert_eq!(
-        r.stderr().matches("coreslot: kept ").count(),
+        r.stderr().matches("robosled: kept ").count(),
         1,
         "{}",
         r.stderr()

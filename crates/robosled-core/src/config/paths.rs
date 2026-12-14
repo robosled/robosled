@@ -10,7 +10,7 @@ use std::os::unix::net::UnixStream;
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use coreslot_sys::spawn::{Child, Exit, Group, Search, SpawnError, SpawnSpec};
+use robosled_sys::spawn::{Child, Exit, Group, Search, SpawnError, SpawnSpec};
 
 use crate::errors::StateError;
 use crate::hooks;
@@ -18,7 +18,7 @@ use crate::spec::Untrusted;
 use crate::wire::escape::escape_human;
 
 /// The only override of the state directory.
-pub const STATE_DIR_ENV: &str = "CORESLOT_STATE_DIR";
+pub const STATE_DIR_ENV: &str = "ROBOSLED_STATE_DIR";
 
 /// The directories getent is looked for in, in order: glibc's on merged-/usr and split-/usr
 /// systems, and NixOS's system profile, which has no `/usr/bin/getent`. Each is a root-owned
@@ -67,9 +67,9 @@ impl Paths {
     }
 }
 
-/// The state directory and the files beside it: under `CORESLOT_STATE_DIR`, which must be
+/// The state directory and the files beside it: under `ROBOSLED_STATE_DIR`, which must be
 /// absolute, that directory and its `config.toml` and `needs.toml`; otherwise the platform's
-/// directory under the home directory, with the files in `<home>/.config/coreslot/`.
+/// directory under the home directory, with the files in `<home>/.config/robosled/`.
 pub fn paths() -> Result<Paths, StateError> {
     locate(last_value(std::env::vars_os(), STATE_DIR_ENV), home)
 }
@@ -92,18 +92,18 @@ fn locate(
     let (state_dir, files) = match over.filter(|v| !v.is_empty()) {
         Some(v) if !Path::new(&v).is_absolute() => {
             let path = v.into_vec();
-            let what = "CORESLOT_STATE_DIR=";
+            let what = "ROBOSLED_STATE_DIR=";
             return Err(StateError::NotAbsolute { what, path });
         }
         Some(v) => (clean(Path::new(&v)), clean(Path::new(&v))),
         None => {
             let home = home()?;
             let state = if cfg!(target_os = "macos") {
-                home.join("Library/Application Support/coreslot")
+                home.join("Library/Application Support/robosled")
             } else {
-                home.join(".local/state/coreslot")
+                home.join(".local/state/robosled")
             };
-            (state, home.join(".config/coreslot"))
+            (state, home.join(".config/robosled"))
         }
     };
     Ok(Paths {
@@ -146,9 +146,9 @@ fn home() -> Result<PathBuf, StateError> {
         if miss {
             return Ok(None);
         }
-        coreslot_sys::fs::home_of_real_user()
+        robosled_sys::fs::home_of_real_user()
     };
-    let uid = coreslot_sys::fs::real_uid();
+    let uid = robosled_sys::fs::real_uid();
     home_of(uid, lookup, &getent, GETENT_TIMEOUT)
 }
 
@@ -352,8 +352,8 @@ mod tests {
 
     fn default_dir(home: &Path) -> PathBuf {
         match cfg!(target_os = "macos") {
-            true => home.join("Library/Application Support/coreslot"),
-            false => home.join(".local/state/coreslot"),
+            true => home.join("Library/Application Support/robosled"),
+            false => home.join(".local/state/robosled"),
         }
     }
 
@@ -486,13 +486,13 @@ mod tests {
         let unclean = run(Some("/srv//state/./x/.."));
         assert_eq!(unclean, (Ok("/srv/state".into()), 0));
         assert_eq!(run(Some("/../srv")), (Ok("/srv".into()), 0));
-        let rel = r#"CORESLOT_STATE_DIR="relative/dir" is not an absolute path"#;
+        let rel = r#"ROBOSLED_STATE_DIR="relative/dir" is not an absolute path"#;
         assert_eq!(run(Some("relative/dir")), (Err(rel.into()), 0));
-        let dot = r#"CORESLOT_STATE_DIR="." is not an absolute path"#;
+        let dot = r#"ROBOSLED_STATE_DIR="." is not an absolute path"#;
         assert_eq!(run(Some(".")), (Err(dot.into()), 0));
 
         let files = |p: Paths| (p.config_in_state_dir(), p.config_file, p.needs_file);
-        let cfg = home.join(".config/coreslot");
+        let cfg = home.join(".config/robosled");
         let p = locate(None, || Ok(home.into())).ok().unwrap();
         let want = (false, cfg.join("config.toml"), cfg.join("needs.toml"));
         assert_eq!(files(p), want);
@@ -518,11 +518,11 @@ mod tests {
     /// Mutation: reading `$HOME` puts the state directory under /nonexistent.
     #[test]
     fn paths_ignores_home_and_reads_the_override() {
-        let home = PathBuf::from(coreslot_sys::fs::home_of_real_user().unwrap().unwrap());
+        let home = PathBuf::from(robosled_sys::fs::home_of_real_user().unwrap().unwrap());
         let fake = OsStr::new("/nonexistent");
         let vars = ["HOME", "XDG_STATE_HOME", "XDG_CONFIG_HOME"].map(|k| (k, fake));
-        let got = run_helper(&[STATE_DIR_ENV, "CORESLOT_TESTHOOK_PASSWD_MISS"], &vars);
-        let cfg = home.join(".config/coreslot/config.toml");
+        let got = run_helper(&[STATE_DIR_ENV, "ROBOSLED_TESTHOOK_PASSWD_MISS"], &vars);
+        let cfg = home.join(".config/robosled/config.toml");
         assert_eq!(got[0], format!("dir={}", default_dir(&home).display()));
         assert_eq!(got[1], format!("config={}", cfg.display()));
 
@@ -530,7 +530,7 @@ mod tests {
         let got = run_helper(&[], &[(STATE_DIR_ENV, base.as_os_str())]);
         assert_eq!(got[0], format!("dir={}", base.display()));
         let got = run_helper(&[], &[(STATE_DIR_ENV, OsStr::new("relative"))]);
-        let want = r#"error=CORESLOT_STATE_DIR="relative" is not an absolute path"#;
+        let want = r#"error=ROBOSLED_STATE_DIR="relative" is not an absolute path"#;
         assert_eq!(got[0], want);
     }
 
@@ -548,19 +548,19 @@ mod tests {
     #[cfg(feature = "testhooks")]
     #[test]
     fn the_getent_hooks_reach_the_fallback() {
-        let uid = coreslot_sys::fs::real_uid();
+        let uid = robosled_sys::fs::real_uid();
         let script = format!("[ $2 = {uid} ] || exit 2; echo g:x:$2:1::/nss/g:/s");
         let getent = fake_getent(&script);
-        let miss = ("CORESLOT_TESTHOOK_PASSWD_MISS", OsStr::new("1"));
-        let vars = [miss, ("CORESLOT_TESTHOOK_GETENT", getent.as_os_str())];
+        let miss = ("ROBOSLED_TESTHOOK_PASSWD_MISS", OsStr::new("1"));
+        let vars = [miss, ("ROBOSLED_TESTHOOK_GETENT", getent.as_os_str())];
         let got = run_helper(&[STATE_DIR_ENV], &vars);
         let home = Path::new("/nss/g");
         assert_eq!(got[0], format!("dir={}", default_dir(home).display()));
-        let cfg = home.join(".config/coreslot/config.toml");
+        let cfg = home.join(".config/robosled/config.toml");
         assert_eq!(got[1], format!("config={}", cfg.display()));
 
         let none = fake_getent("exit 2");
-        let vars = [miss, ("CORESLOT_TESTHOOK_GETENT", none.as_os_str())];
+        let vars = [miss, ("ROBOSLED_TESTHOOK_GETENT", none.as_os_str())];
         let err = &run_helper(&[STATE_DIR_ENV], &vars)[0];
         assert!(
             err.starts_with("error=") && err.contains("NSS fallback"),

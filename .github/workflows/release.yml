@@ -84,18 +84,18 @@ jobs:
         # CI checks its own build of the same code; this checks the binary that is published.
         shell: bash
         run: |
-          text="$(strings -a "target/$TARGET/release/coreslot")"
-          if grep -q CORESLOT_TESTHOOK <<<"$text"; then
-            echo "::error::the release binary contains CORESLOT_TESTHOOK"
+          text="$(strings -a "target/$TARGET/release/robosled")"
+          if grep -q ROBOSLED_TESTHOOK <<<"$text"; then
+            echo "::error::the release binary contains ROBOSLED_TESTHOOK"
             exit 1
           fi
       - name: The binary runs and names the crate version and the protocol format
         run: |
           version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
-          got=$("target/$TARGET/release/coreslot" version)
-          want="coreslot $version (protocol formats: 8)"
+          got=$("target/$TARGET/release/robosled" version)
+          want="robosled $version (protocol formats: 8)"
           if [ "$got" != "$want" ]; then
-            echo "::error::coreslot version printed '$got', want '$want'"
+            echo "::error::robosled version printed '$got', want '$want'"
             exit 1
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
@@ -103,14 +103,14 @@ jobs:
         env:
           SYSTEM: ${{ matrix.system }}
         run: |
-          archive="coreslot_${VERSION}_$SYSTEM.tar.gz"
+          archive="robosled_${VERSION}_$SYSTEM.tar.gz"
           mkdir -p "$RUNNER_TEMP/stage/completions" dist
-          cp "target/$TARGET/release/coreslot" LICENSE README.md PROTOCOL.md CHANGELOG.md \
+          cp "target/$TARGET/release/robosled" LICENSE README.md PROTOCOL.md CHANGELOG.md \
             THIRD_PARTY_LICENSES.md "$RUNNER_TEMP/stage/"
-          cp completions/coreslot.bash completions/_coreslot completions/coreslot.fish \
+          cp completions/robosled.bash completions/_robosled completions/robosled.fish \
             "$RUNNER_TEMP/stage/completions/"
           tar -czf "dist/$archive" -C "$RUNNER_TEMP/stage" \
-            coreslot completions LICENSE README.md PROTOCOL.md CHANGELOG.md THIRD_PARTY_LICENSES.md
+            robosled completions LICENSE README.md PROTOCOL.md CHANGELOG.md THIRD_PARTY_LICENSES.md
           tar -tzvf "dist/$archive"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -211,6 +211,6 @@ jobs:
           case "$GITHUB_REF_NAME" in *-*) prerelease=(--prerelease) ;; esac
           notes="Changes: see CHANGELOG.md. Verify an archive with \`shasum -a 256 -c checksums.txt --ignore-missing\` and its provenance with \`gh attestation verify <archive> --repo $GITHUB_REPOSITORY --signer-workflow $GITHUB_REPOSITORY/.github/workflows/release.yml --source-ref $GITHUB_REF\`"
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            "${prerelease[@]}" --title "coreslot ${GITHUB_REF_NAME#v}" \
+            "${prerelease[@]}" --title "robosled ${GITHUB_REF_NAME#v}" \
             --notes "$notes." \
             ./*.tar.gz checksums.txt

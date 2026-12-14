@@ -9,19 +9,19 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use coreslot_core::engine::Engine;
-use coreslot_core::engine::decide::Clock;
-use coreslot_core::engine::ticket::Step;
-use coreslot_core::memsample::Sampler;
-use coreslot_core::spec::{HoldName, HostNs, Label, Mib, MonoNs, Pid, Request, TicketId, WallNs};
-use coreslot_core::store::Store;
-use coreslot_core::store::layout::Entry;
-use coreslot_core::store::publish::{HoldLock, TicketLock};
-use coreslot_core::store::side::hold_id;
-use coreslot_core::wire::bodies::{Hold, Ticket};
-use coreslot_core::wire::files::Format;
-use coreslot_core::wire::names::TicketName;
-use coreslot_sys::host;
+use robosled_core::engine::Engine;
+use robosled_core::engine::decide::Clock;
+use robosled_core::engine::ticket::Step;
+use robosled_core::memsample::Sampler;
+use robosled_core::spec::{HoldName, HostNs, Label, Mib, MonoNs, Pid, Request, TicketId, WallNs};
+use robosled_core::store::Store;
+use robosled_core::store::layout::Entry;
+use robosled_core::store::publish::{HoldLock, TicketLock};
+use robosled_core::store::side::hold_id;
+use robosled_core::wire::bodies::{Hold, Ticket};
+use robosled_core::wire::files::Format;
+use robosled_core::wire::names::TicketName;
+use robosled_sys::host;
 
 const SECOND: Duration = Duration::from_secs(1);
 
@@ -30,7 +30,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(name: &str) -> Scratch {
-        let dir = format!("coreslot-verbs-{}-{name}", std::process::id());
+        let dir = format!("robosled-verbs-{}-{name}", std::process::id());
         let dir = std::env::temp_dir().join(dir);
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir(&dir).unwrap();
@@ -70,10 +70,10 @@ fn ended(child: &mut Child, limit: Duration) -> std::process::ExitStatus {
 
 /// Runs the binary with `args` over the state directory `state` and the environment `env`:
 /// `code | stdout | stderr`, each stream's lines joined by `/`.
-fn coreslot(state: &Path, args: &[&str], env: &[(&str, &OsStr)]) -> String {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_coreslot"));
+fn robosled(state: &Path, args: &[&str], env: &[(&str, &OsStr)]) -> String {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_robosled"));
     cmd.args(args)
-        .env("CORESLOT_STATE_DIR", state)
+        .env("ROBOSLED_STATE_DIR", state)
         .envs(env.iter().copied());
     let mut child = cmd
         .stdout(Stdio::piped())
@@ -147,25 +147,25 @@ fn a_cancel_names_one_waiting_ticket() {
     let (twin2, _b) = ticket(&store, "twin", 2);
     let (solo, _c) = ticket(&store, "solo", 3);
     let (gone, sole) = (other_seq(solo).format(), solo.format());
-    let usage = "usage: coreslot cancel <ticket-id>/       coreslot cancel --label LABEL";
-    let takes = format!("64 |  | coreslot: cancel takes a ticket id or --label/{usage}");
+    let usage = "usage: robosled cancel <ticket-id>/       robosled cancel --label LABEL";
+    let takes = format!("64 |  | robosled: cancel takes a ticket id or --label/{usage}");
     let rows = [
         (
             vec!["cancel", "--label", "twin"],
             format!(
-                "75 |  | coreslot: cancel: 2 waiting tickets have the label twin; cancel one by id: {}, {}",
+                "75 |  | robosled: cancel: 2 waiting tickets have the label twin; cancel one by id: {}, {}",
                 twin1.format(),
                 twin2.format()
             ),
         ),
         (
             vec!["cancel", "--label", "nobody"],
-            "75 |  | coreslot: cancel: no waiting ticket has the label nobody".into(),
+            "75 |  | robosled: cancel: no waiting ticket has the label nobody".into(),
         ),
         (
             vec!["cancel", &gone],
             format!(
-                "75 |  | coreslot: cancel: no waiting ticket {gone} (it was admitted, withdrawn or removed)"
+                "75 |  | robosled: cancel: no waiting ticket {gone} (it was admitted, withdrawn or removed)"
             ),
         ),
         (vec!["cancel", "--label", "x", &sole], takes.clone()),
@@ -174,31 +174,31 @@ fn a_cancel_names_one_waiting_ticket() {
         (
             vec!["cancel", "not-an-id"],
             format!(
-                "64 |  | coreslot: \"not-an-id\" is not a ticket id (the id column of `coreslot status`)/{usage}"
+                "64 |  | robosled: \"not-an-id\" is not a ticket id (the id column of `robosled status`)/{usage}"
             ),
         ),
         (vec!["cancel", "--help"], format!("0 | {usage} | ")),
     ];
     for (args, want) in rows {
-        assert_eq!(coreslot(&s.state(), &args, &[]), want, "{args:?}");
+        assert_eq!(robosled(&s.state(), &args, &[]), want, "{args:?}");
     }
     assert_eq!(names(&store, Entry::Cancel), [] as [String; 0]);
     let requested = |id: TicketId| {
         format!(
-            "0 | coreslot: cancel requested for ticket {} | ",
+            "0 | robosled: cancel requested for ticket {} | ",
             id.format()
         )
     };
     assert_eq!(
-        coreslot(&s.state(), &["cancel", "--label", "solo"], &[]),
+        robosled(&s.state(), &["cancel", "--label", "solo"], &[]),
         requested(solo)
     );
     assert_eq!(
-        coreslot(&s.state(), &["cancel", "--", &sole], &[]),
+        robosled(&s.state(), &["cancel", "--", &sole], &[]),
         requested(solo)
     );
     assert_eq!(
-        coreslot(&s.state(), &["cancel", &twin1.format()], &[]),
+        robosled(&s.state(), &["cancel", &twin1.format()], &[]),
         requested(twin1)
     );
     assert_eq!(
@@ -227,13 +227,13 @@ fn a_move_puts_a_waiting_ticket_where_it_says() {
         (vec![&c, "--before", &b], &c, "cba"),
     ] {
         let args = [&["move"], args.as_slice()].concat();
-        let said = format!("0 | coreslot: moved ticket {moved} | ");
-        assert_eq!(coreslot(&s.state(), &args, &[]), said, "{args:?}");
+        let said = format!("0 | robosled: moved ticket {moved} | ");
+        assert_eq!(robosled(&s.state(), &args, &[]), said, "{args:?}");
         assert_eq!(order(&store, &q), want, "{args:?}");
     }
     let none = |id: &str| {
         format!(
-            "75 |  | coreslot: move: ticket {id} or the one it is placed by is not waiting \
+            "75 |  | robosled: move: ticket {id} or the one it is placed by is not waiting \
              (admitted, withdrawn or removed)"
         )
     };
@@ -242,12 +242,12 @@ fn a_move_puts_a_waiting_ticket_where_it_says() {
         (vec!["move", &a, "--before", &gone], none(&a)),
         (
             vec!["move", "--label", "nobody", "--last"],
-            "75 |  | coreslot: move: no waiting ticket has the label nobody".into(),
+            "75 |  | robosled: move: no waiting ticket has the label nobody".into(),
         ),
     ] {
-        assert_eq!(coreslot(&s.state(), &args, &[]), want, "{args:?}");
+        assert_eq!(robosled(&s.state(), &args, &[]), want, "{args:?}");
     }
-    let takes = "coreslot: move takes a ticket id or --label, and one of --first, --last, --before";
+    let takes = "robosled: move takes a ticket id or --label, and one of --first, --last, --before";
     for (args, head) in [
         (vec![a.as_str()], takes),
         (vec![&a, "--first", "--last"], takes),
@@ -255,15 +255,15 @@ fn a_move_puts_a_waiting_ticket_where_it_says() {
         (vec![&a, &b, "--first"], takes),
         (
             vec!["not-an-id", "--first"],
-            "coreslot: \"not-an-id\" is not a ticket id",
+            "robosled: \"not-an-id\" is not a ticket id",
         ),
         (
             vec![&a, "--before", &a],
-            "coreslot: move: a ticket cannot be moved next to itself/",
+            "robosled: move: a ticket cannot be moved next to itself/",
         ),
     ] {
-        let got = coreslot(&s.state(), &[&["move"], args.as_slice()].concat(), &[]);
-        let usage = "/usage: coreslot move <ticket-id> --first | --last";
+        let got = robosled(&s.state(), &[&["move"], args.as_slice()].concat(), &[]);
+        let usage = "/usage: robosled move <ticket-id> --first | --last";
         assert!(
             got.starts_with(&format!("64 |  | {head}")) && got.contains(usage),
             "{got}"
@@ -314,9 +314,9 @@ fn each_verb_refuses_a_fresh_machine_another_format_and_a_held_section() {
     ];
     for (verb, args, so, _) in &verbs {
         let want = format!(
-            "75 |  | coreslot: {verb}: no state directory yet (nothing has run), so no {so}"
+            "75 |  | robosled: {verb}: no state directory yet (nothing has run), so no {so}"
         );
-        assert_eq!(coreslot(&never, args, &[]), want);
+        assert_eq!(robosled(&never, args, &[]), want);
     }
     assert!(!never.exists(), "a verb created the state directory");
 
@@ -326,10 +326,10 @@ fn each_verb_refuses_a_fresh_machine_another_format_and_a_held_section() {
     let me = std::process::id();
     for (verb, args, _, tail) in verbs.iter().filter(|v| v.0 != "stop") {
         let begun = Instant::now();
-        let got = coreslot(&s.state(), args, &[]);
+        let got = robosled(&s.state(), args, &[]);
         assert!(begun.elapsed() < 5 * SECOND, "{:?}", begun.elapsed());
         let head = format!(
-            "75 |  | coreslot: {verb} refused: the admission section stayed held for 1s; it is held by pid {me} for "
+            "75 |  | robosled: {verb} refused: the admission section stayed held for 1s; it is held by pid {me} for "
         );
         assert!(
             got.starts_with(&head)
@@ -345,9 +345,9 @@ fn each_verb_refuses_a_fresh_machine_another_format_and_a_held_section() {
     std::fs::write(s.state().join("FORMAT"), Format { n: 9 }.encode()).unwrap();
     for (verb, args, _, _) in &verbs {
         let want = format!(
-            "75 |  | coreslot: {verb} refused: state format 9 is not supported; run coreslot doctor --reset"
+            "75 |  | robosled: {verb} refused: state format 9 is not supported; run robosled doctor --reset"
         );
-        assert_eq!(coreslot(&s.state(), args, &[]), want);
+        assert_eq!(robosled(&s.state(), args, &[]), want);
     }
 
     let open = s.0.join("open to the group");
@@ -355,15 +355,15 @@ fn each_verb_refuses_a_fresh_machine_another_format_and_a_held_section() {
     std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o770)).unwrap();
     for dir in [open.as_path(), Path::new("relative/state")] {
         for (verb, args, _, _) in &verbs {
-            let got = coreslot(dir, args, &[]);
-            let head = format!("75 |  | coreslot: {verb} refused: state error: ");
+            let got = robosled(dir, args, &[]);
+            let head = format!("75 |  | robosled: {verb} refused: state error: ");
             assert!(got.starts_with(&head), "{got}");
         }
     }
     assert!(!Path::new("relative").exists());
 }
 
-const HELPER: &str = "CORESLOT_VERBS_TEST_HELPER";
+const HELPER: &str = "ROBOSLED_VERBS_TEST_HELPER";
 
 /// The command's clock, as the binary reads it.
 fn clock() -> Clock {
@@ -374,7 +374,7 @@ fn clock() -> Clock {
     }
 }
 
-/// The helper's body, a ticket's run in a process of its own over `CORESLOT_STATE_DIR`; without
+/// The helper's body, a ticket's run in a process of its own over `ROBOSLED_STATE_DIR`; without
 /// `HELPER` it does nothing. It enqueues `late`, 384 MiB, steps its ticket every 20 ms until it is
 /// admitted, then keeps its hold; it ends by itself after 30 s.
 #[test]
@@ -444,7 +444,7 @@ fn a_start_says_how_the_run_answered() {
     cmd.args(["--exact", "helper", "--nocapture"])
         .env(HELPER, "1");
     let run = Reaped(
-        cmd.env("CORESLOT_STATE_DIR", s.state())
+        cmd.env("ROBOSLED_STATE_DIR", s.state())
             .stdout(Stdio::null())
             .spawn()
             .unwrap(),
@@ -452,22 +452,22 @@ fn a_start_says_how_the_run_answered() {
     let late = ticket_of(&store, run.0.id()).format();
     let gone = other_seq(TicketId::parse(late.as_bytes()).unwrap()).format();
     let none = format!(
-        "75 |  | coreslot: start: no waiting ticket {gone} (it was admitted, withdrawn or removed)"
+        "75 |  | robosled: start: no waiting ticket {gone} (it was admitted, withdrawn or removed)"
     );
-    assert_eq!(coreslot(&s.state(), &["start", &gone], &[]), none);
+    assert_eq!(robosled(&s.state(), &["start", &gone], &[]), none);
     for (args, head) in [
-        (vec!["start"], "coreslot: start takes a ticket id/"),
+        (vec!["start"], "robosled: start takes a ticket id/"),
         (
             vec!["start", "not-an-id"],
-            "coreslot: \"not-an-id\" is not a ticket id",
+            "robosled: \"not-an-id\" is not a ticket id",
         ),
         (
             vec!["start", &late, "--label", "x"],
-            "coreslot: invalid option '--label'/",
+            "robosled: invalid option '--label'/",
         ),
     ] {
-        let got = coreslot(&s.state(), &args, &[]);
-        let usage = "/usage: coreslot start <ticket-id>/";
+        let got = robosled(&s.state(), &args, &[]);
+        let usage = "/usage: robosled start <ticket-id>/";
         assert!(
             got.starts_with(&format!("64 |  | {head}")) && got.contains(usage),
             "{got}"
@@ -475,13 +475,13 @@ fn a_start_says_how_the_run_answered() {
     }
     assert_eq!(names(&store, Entry::Start), [] as [String; 0]);
     let started =
-        "0 | coreslot: late started now, out of turn; its full need (384 MiB) still counts | ";
-    assert_eq!(coreslot(&s.state(), &["start", &late], &[]), started);
+        "0 | robosled: late started now, out of turn; its full need (384 MiB) still counts | ";
+    assert_eq!(robosled(&s.state(), &["start", &late], &[]), started);
 
     let (left, lock) = ticket(&store, "left", 2);
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_coreslot"));
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_robosled"));
     cmd.args(["start", &left.format()])
-        .env("CORESLOT_STATE_DIR", s.state());
+        .env("ROBOSLED_STATE_DIR", s.state());
     let mut asking = cmd
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -496,7 +496,7 @@ fn a_start_says_how_the_run_answered() {
     let out = asking.wait_with_output().unwrap();
     let said = String::from_utf8_lossy(&out.stdout);
     let want = format!(
-        "coreslot: ticket {} left the queue and no forced hold of its run is live (cancelled, \
+        "robosled: ticket {} left the queue and no forced hold of its run is live (cancelled, \
          withdrawn, or already finished)\n",
         left.format()
     );
@@ -512,10 +512,10 @@ fn a_start_that_is_not_answered_exits_0_after_8_s() {
     let store = s.store();
     let (id, _t) = ticket(&store, "asleep", 1);
     let t0 = Instant::now();
-    let got = coreslot(&s.state(), &["start", &id.format()], &[]);
+    let got = robosled(&s.state(), &["start", &id.format()], &[]);
     let want = format!(
-        "0 | coreslot: ticket {}: asked; the run has not answered yet. A run started by an older \
-         coreslot never will; see coreslot status | ",
+        "0 | robosled: ticket {}: asked; the run has not answered yet. A run started by an older \
+         robosled never will; see robosled status | ",
         id.format()
     );
     assert_eq!(got, want);
@@ -569,7 +569,7 @@ fn a_stop_signals_only_the_run_of_a_live_hold() {
     let (exited, _x) = hold(&store, pid, now + 2, true, true);
     let gone = other_seq(TicketId::parse(ok.as_bytes()).unwrap()).format();
     let refused = |id: &str, why: &str| {
-        format!("75 |  | coreslot: stop refused: hold {id}: {why}; nothing was sent")
+        format!("75 |  | robosled: stop refused: hold {id}: {why}; nothing was sent")
     };
     let mut rows = vec![
         (
@@ -608,32 +608,32 @@ fn a_stop_signals_only_the_run_of_a_live_hold() {
         rows.push((
             ok.clone(),
             refused(&ok, why),
-            vec![("CORESLOT_TESTHOOK_DIR", hooks.as_os_str())],
+            vec![("ROBOSLED_TESTHOOK_DIR", hooks.as_os_str())],
         ));
     }
     for (id, want, env) in rows {
-        assert_eq!(coreslot(&s.state(), &["stop", &id], &env), want);
+        assert_eq!(robosled(&s.state(), &["stop", &id], &env), want);
     }
-    let takes = "coreslot: stop takes one hold id";
+    let takes = "robosled: stop takes one hold id";
     for (args, head) in [
         (vec!["stop"], takes),
         (vec!["stop", &ok, &ok], takes),
-        (vec!["stop", "x"], "coreslot: \"x\" is not a hold id"),
+        (vec!["stop", "x"], "robosled: \"x\" is not a hold id"),
         (
             vec!["stop", "--bogus", &ok],
-            "coreslot: invalid option '--bogus'",
+            "robosled: invalid option '--bogus'",
         ),
     ] {
-        let got = coreslot(&s.state(), &args, &[]);
-        let usage = "/usage: coreslot stop <hold-id>";
+        let got = robosled(&s.state(), &args, &[]);
+        let usage = "/usage: robosled stop <hold-id>";
         assert!(
             got.starts_with(&format!("64 |  | {head}")) && got.ends_with(usage),
             "{got}"
         );
     }
-    let help = coreslot(&s.state(), &["stop", "--help"], &[]);
-    assert_eq!(help, "0 | usage: coreslot stop <hold-id> | ");
-    let usage = coreslot(&s.state(), &["help"], &[]);
+    let help = robosled(&s.state(), &["stop", "--help"], &[]);
+    assert_eq!(help, "0 | usage: robosled stop <hold-id> | ");
+    let usage = robosled(&s.state(), &["help"], &[]);
     assert!(
         usage.contains("/  stop ") && usage.contains("/  trim "),
         "{usage}"
@@ -643,8 +643,8 @@ fn a_stop_signals_only_the_run_of_a_live_hold() {
         "a refused stop ended the sleep"
     );
 
-    let sent = format!("0 | coreslot: sent SIGTERM to pid {pid}, the run of hold {ok} | ");
-    assert_eq!(coreslot(&s.state(), &["stop", &ok], &[]), sent);
+    let sent = format!("0 | robosled: sent SIGTERM to pid {pid}, the run of hold {ok} | ");
+    assert_eq!(robosled(&s.state(), &["stop", &ok], &[]), sent);
     let status = ended(&mut sleep.0, Duration::from_secs(10));
     assert_eq!(status.signal(), Some(15), "{status}");
 }
@@ -658,7 +658,7 @@ fn a_cancel_by_label_on_an_empty_directory_creates_nothing() {
         .mode(0o700)
         .create(s.state())
         .unwrap();
-    let got = coreslot(&s.state(), &["cancel", "--label", "x"], &[]);
+    let got = robosled(&s.state(), &["cancel", "--label", "x"], &[]);
     assert!(got.starts_with("75 |  | "), "{got}");
     let left: Vec<_> = std::fs::read_dir(s.state()).unwrap().collect();
     assert!(left.is_empty(), "{left:?}");
@@ -673,9 +673,9 @@ fn a_state_directory_named_with_controls_is_escaped_as_the_reference_client_did(
     let bad = s.0.join("x\ny\x1b[31m");
     std::fs::write(&bad, b"").unwrap();
     let id = "00000000000000000001-0000000002-000003";
-    let out = Command::new(env!("CARGO_BIN_EXE_coreslot"))
+    let out = Command::new(env!("CARGO_BIN_EXE_robosled"))
         .args(["cancel", id])
-        .env("CORESLOT_STATE_DIR", &bad)
+        .env("ROBOSLED_STATE_DIR", &bad)
         .output()
         .unwrap();
     let (stdout, stderr) = (
@@ -697,7 +697,7 @@ fn with_unreadable(entry: &str, args: &[&str]) -> Option<String> {
     let (_, _t) = ticket(&store, "t", 1);
     let (_, _h) = hold(&store, std::process::id(), host::wall_ns(), true, false);
     store.record_degraded(b"fail-open: test").ok().unwrap();
-    let _ = coreslot(
+    let _ = robosled(
         &s.state(),
         &["cancel", "00000000000000000001-0000000002-000009"],
         &[],
@@ -706,13 +706,13 @@ fn with_unreadable(entry: &str, args: &[&str]) -> Option<String> {
     let mode = std::fs::metadata(&p).unwrap().permissions().mode();
     std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o000)).unwrap();
     let readable = std::fs::File::open(&p).is_ok();
-    let got = (!readable).then(|| coreslot(&s.state(), args, &[]));
+    let got = (!readable).then(|| robosled(&s.state(), args, &[]));
     std::fs::set_permissions(&p, std::fs::Permissions::from_mode(mode)).unwrap();
     got
 }
 
 /// The reference client refused a cancel over an unreadable `queue/`, `gen` or `degraded` with
-/// 75 and the I/O error's own text: `coreslot: cancel refused: open <path>: permission denied`.
+/// 75 and the I/O error's own text: `robosled: cancel refused: open <path>: permission denied`.
 #[test]
 fn an_unreadable_entry_is_refused_with_the_io_error() {
     let id = "00000000000000000001-0000000002-000003";
@@ -725,7 +725,7 @@ fn an_unreadable_entry_is_refused_with_the_io_error() {
         let Some(got) = with_unreadable(entry, &args) else {
             return;
         };
-        let head = "75 |  | coreslot: cancel refused: open ";
+        let head = "75 |  | robosled: cancel refused: open ";
         assert!(
             got.starts_with(head) && got.contains("permission denied"),
             "{entry}: {got}"
@@ -734,13 +734,13 @@ fn an_unreadable_entry_is_refused_with_the_io_error() {
 }
 
 /// The reference client read `holds/` for a cancel by label too: an unreadable one refused it
-/// with 75 and `coreslot: cancel refused: open <path>: permission denied`.
+/// with 75 and `robosled: cancel refused: open <path>: permission denied`.
 #[test]
 fn a_cancel_by_label_reads_the_holds() {
     let Some(got) = with_unreadable("holds", &["cancel", "--label", "x"]) else {
         return;
     };
-    let head = "75 |  | coreslot: cancel refused: open ";
+    let head = "75 |  | robosled: cancel refused: open ";
     assert!(
         got.starts_with(head) && got.contains("permission denied"),
         "{got}"

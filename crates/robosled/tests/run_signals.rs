@@ -17,8 +17,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-use coreslot_sys::fs::try_lock_exclusive;
-use coreslot_sys::spawn::{Child, Exit, Group, Search, SpawnSpec};
+use robosled_sys::fs::try_lock_exclusive;
+use robosled_sys::spawn::{Child, Exit, Group, Search, SpawnSpec};
 use support::{BIN, Killed, Scratch, until};
 
 const SIGNALS: [(i32, &str); 4] = [(2, "INT"), (3, "QUIT"), (15, "TERM"), (1, "HUP")];
@@ -36,12 +36,12 @@ impl Scratch {
         self.0.join(name)
     }
 
-    /// `coreslot run --restart=yes --mem 1M --label sig -- /bin/sh -c SCRIPT ARGS` on this
-    /// state directory, with no coreslot context inherited but `pause`, stdin from `/dev/null`
+    /// `robosled run --restart=yes --mem 1M --label sig -- /bin/sh -c SCRIPT ARGS` on this
+    /// state directory, with no robosled context inherited but `pause`, stdin from `/dev/null`
     /// and its output in files.
     fn start(&self, script: &str, args: &[&Path], pause: Option<&'static str>) -> Run {
         let mut env = self.env();
-        env.extend(pause.map(|p| ("CORESLOT_TESTHOOK_PAUSE".into(), p.into())));
+        env.extend(pause.map(|p| ("ROBOSLED_TESTHOOK_PAUSE".into(), p.into())));
         let run = [
             "run",
             "--restart=yes",
@@ -363,7 +363,7 @@ fn a_pass_through_command_stays_in_the_group_it_inherited() {
     let (name, lock) = dir.publish_hold(&dir.store(), b"parent");
     let pid = dir.path("pid");
     let mut env = dir.env();
-    env.push(("CORESLOT_HOLD".into(), name.format().unwrap().into()));
+    env.push(("ROBOSLED_HOLD".into(), name.format().unwrap().into()));
     let run = ["run", "--restart=yes", "--mem", "1M", "--", "/bin/sh", "-c"];
     let script = "echo $$ > \"$0\"; exec sleep 20";
     let argv = run.into_iter().chain([script]).map(OsString::from);

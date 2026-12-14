@@ -5,15 +5,15 @@
 use std::ffi::OsString;
 use std::time::Duration;
 
-use coreslot_core::engine::Engine;
-use coreslot_core::engine::errors::{Open, Refusal, Stopped};
-use coreslot_core::engine::nested::NestedMiss;
-use coreslot_core::engine::report::Snapshot;
-use coreslot_core::engine::ticket::Waiting;
-use coreslot_core::runstats;
-use coreslot_core::spec::{Kib, MAX_NEED_MIB, MAX_STOPS, Mib, Request, Untrusted};
-use coreslot_core::telemetry::{Event, Fields};
-use coreslot_core::wire::names::TicketName;
+use robosled_core::engine::Engine;
+use robosled_core::engine::errors::{Open, Refusal, Stopped};
+use robosled_core::engine::nested::NestedMiss;
+use robosled_core::engine::report::Snapshot;
+use robosled_core::engine::ticket::Waiting;
+use robosled_core::runstats;
+use robosled_core::spec::{Kib, MAX_NEED_MIB, MAX_STOPS, Mib, Request, Untrusted};
+use robosled_core::telemetry::{Event, Fields};
+use robosled_core::wire::names::TicketName;
 
 use super::child::Launch;
 use super::failopen::{self, Outside};
@@ -32,11 +32,11 @@ use crate::support::{self, RealClock, command_text};
 
 /// What a run stopped at the floor asks of the agent.
 const FLOOR_ASK: &str = "; the whole machine ran out of memory (swap nearly full); free memory \
-outside coreslot (close something)";
+outside robosled (close something)";
 
 /// Runs `asked` with `opts` on `engine`: waits for its grant and runs the command of `launch`
 /// with the environment `env` inside it, again after each stop round that killed it, and returns
-/// the run's status; `miss` says why an inherited `CORESLOT_HOLD` did not make it a pass-through.
+/// the run's status; `miss` says why an inherited `ROBOSLED_HOLD` did not make it a pass-through.
 /// A restart waits as any request does, under the restart's conditions, its need at least the
 /// peak its stopped command reached; it gives up after the third stop, and a `--no-wait` run does
 /// not come back, since a restart waits for calm. Under `--await` the first wait reports to
@@ -163,17 +163,17 @@ pub fn queued(
         if reasons.len() >= MAX_STOPS as usize {
             let status = support::refusal(io, "run", &Refusal::GaveUp(name), Some(engine));
             for (i, why) in reasons.iter().enumerate() {
-                let _ = io.err(&format!("coreslot: stop {}: {why}", i + 1));
+                let _ = io.err(&format!("robosled: stop {}: {why}", i + 1));
             }
-            let _ = io.err(&format!("coreslot: run {cmd} alone, or narrow it{ask}"));
+            let _ = io.err(&format!("robosled: run {cmd} alone, or narrow it{ask}"));
             return status;
         }
         let back = [ask, " before it comes back"].concat();
         let back = if ask.is_empty() { "" } else { &back };
         let n = reasons.len();
         let _ = io.err(&format!(
-            "coreslot: memory stop {n} of {MAX_STOPS}: {cmd} was stopped ({why}){back}. This is not \
-             a failure of its code: it was declared restartable (--restart=yes), so coreslot runs \
+            "robosled: memory stop {n} of {MAX_STOPS}: {cmd} was stopped ({why}){back}. This is not \
+             a failure of its code: it was declared restartable (--restart=yes), so robosled runs \
              it again by itself; do not run it again"
         ));
         if asked.source == NeedSource::Learned && n == 1 {
@@ -205,7 +205,7 @@ fn not_granted(
         Waited::Granted(_) | Waited::Sent(_) => return ExitStatus::Internal,
         Waited::Interrupted(sig) => {
             if sig == SIGINT {
-                let _ = io.err("coreslot: interrupted while waiting");
+                let _ = io.err("robosled: interrupted while waiting");
             }
             rec.wait_end(Event::Interrupted, fields.with("signal", signal_name(sig)));
             return ExitStatus::ChildSignal(sig);

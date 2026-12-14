@@ -176,7 +176,7 @@ mod tests {
         }
     }
 
-    /// The level and the reserve in MiB an older coreslot wrote are not read, and a rewrite keeps
+    /// The level and the reserve in MiB an older robosled wrote are not read, and a rewrite keeps
     /// them. Mutation: read `reserve_mib` as the reserve, and the first row reddens.
     #[test]
     fn old_keys_are_not_read() {

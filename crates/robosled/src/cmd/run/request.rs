@@ -3,15 +3,15 @@
 
 use std::path::Path;
 
-use coreslot_core::config::Paths;
-use coreslot_core::engine::Engine;
-use coreslot_core::memsample;
-use coreslot_core::needs::{self, Entry};
-use coreslot_core::runstats::{self, LabelStats};
-use coreslot_core::spec::{Label, Mib, Request, Untrusted, WallNs, cold_start_mib, format_mib};
-use coreslot_core::store::Store;
-use coreslot_core::wire::escape::escape_human;
-use coreslot_sys::spawn::stdin_is_foreground_terminal;
+use robosled_core::config::Paths;
+use robosled_core::engine::Engine;
+use robosled_core::memsample;
+use robosled_core::needs::{self, Entry};
+use robosled_core::runstats::{self, LabelStats};
+use robosled_core::spec::{Label, Mib, Request, Untrusted, WallNs, cold_start_mib, format_mib};
+use robosled_core::store::Store;
+use robosled_core::wire::escape::escape_human;
+use robosled_sys::spawn::stdin_is_foreground_terminal;
 
 use super::label;
 use crate::cli::{RUN_HELP, RunOpts, UsageError};
@@ -46,7 +46,7 @@ pub struct Asked {
 }
 
 /// What a run that could be stopped and says nothing of `--restart` is told.
-const RESTART_MISSING: &str = "--restart is required: when memory runs short, coreslot may kill \
+const RESTART_MISSING: &str = "--restart is required: when memory runs short, robosled may kill \
 this command and run it again from scratch
   --restart=yes  the command is safe to kill at any moment and to run again from scratch
                  (tests, builds, linters, type checks)
@@ -79,7 +79,7 @@ pub fn request(opts: &RunOpts, paths: Option<&Paths>, store: Option<&Store>, io:
         .argv
         .first()
         .is_some_and(|p| container_program(p.as_encoded_bytes()));
-    let total = coreslot_core::config::machine().map_or(Mib(0), |m| m.total);
+    let total = robosled_core::config::machine().map_or(Mib(0), |m| m.total);
     let (need, source) = need(opts.mem, entry.mem, learned, container, total);
     let no_restart = entry.no_restart || container;
     let request = Request {
@@ -121,8 +121,8 @@ pub fn over_text(need: Mib, total: Mib, kept: Mib) -> Option<String> {
     (need > bound).then(|| {
         let (need, bound) = (format_mib(need), format_mib(bound));
         format!(
-            "coreslot: needs {need}, more than the {bound} the machine has above its reserve; \
-             starts only when no other coreslot job runs and the reserve is free"
+            "robosled: needs {need}, more than the {bound} the machine has above its reserve; \
+             starts only when no other robosled job runs and the reserve is free"
         )
     })
 }
@@ -144,7 +144,7 @@ fn entry_of(label: &Label, path: &Path, io: &mut Io) -> Entry {
                 path.as_os_str().as_encoded_bytes().to_vec(),
             ));
             let why = escape_human(&Untrusted::new(e.0.into_bytes()));
-            let _ = io.err(&format!("coreslot: needs file {path}: {why}; ignoring it"));
+            let _ = io.err(&format!("robosled: needs file {path}: {why}; ignoring it"));
             None
         })
         .unwrap_or_default()
@@ -226,10 +226,10 @@ mod tests {
     fn a_need_above_the_machine() {
         let rows = [(2048, 8192, 7168), (1024, 8192, 7168), (1, 4096, 8192)];
         let got = rows.map(|(n, t, r)| over_text(Mib(n), Mib(t), Mib(r)));
-        let want = "coreslot: needs 2 GiB, more than the 1 GiB the machine has above its reserve; \
-                    starts only when no other coreslot job runs and the reserve is free";
-        let zero = "coreslot: needs 1 MiB, more than the 0 MiB the machine has above its reserve; \
-                    starts only when no other coreslot job runs and the reserve is free";
+        let want = "robosled: needs 2 GiB, more than the 1 GiB the machine has above its reserve; \
+                    starts only when no other robosled job runs and the reserve is free";
+        let zero = "robosled: needs 1 MiB, more than the 0 MiB the machine has above its reserve; \
+                    starts only when no other robosled job runs and the reserve is free";
         assert_eq!(got, [Some(want.into()), None, Some(zero.into())]);
     }
 

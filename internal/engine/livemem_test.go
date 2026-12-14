@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/core-slot/coreslot/internal/wire"
+	"github.com/robosled/robosled/internal/wire"
 )
 
 // TestOldestLive: the hold a round spares is the oldest parsed, budgeted hold whose command has

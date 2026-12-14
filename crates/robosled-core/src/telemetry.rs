@@ -9,8 +9,8 @@ use std::io;
 use std::os::fd::AsFd;
 use std::os::unix::fs::FileExt;
 
-use coreslot_sys::fs::{Dir, OpenHow, write_once};
-use coreslot_sys::host::{self, LinuxParts, TelemetryReadings};
+use robosled_sys::fs::{Dir, OpenHow, write_once};
+use robosled_sys::host::{self, LinuxParts, TelemetryReadings};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
@@ -444,8 +444,8 @@ fn memory_fields(mut all: Vec<ProcMem>, vm: Option<ProcMem>) -> Fields {
 /// when the table cannot be listed or no process could be read.
 #[cfg(target_os = "macos")]
 fn sweep(sampler: &mut Sampler) -> Option<(Vec<ProcMem>, Option<ProcMem>)> {
-    let uid = coreslot_sys::fs::real_uid();
-    let mut table = coreslot_sys::proc::ProcTable::new();
+    let uid = robosled_sys::fs::real_uid();
+    let mut table = robosled_sys::proc::ProcTable::new();
     let procs = table.refresh().ok()?.iter().filter(|p| p.uid == uid);
     let all: Vec<_> = procs.filter_map(|p| read_proc(p.pid, p.start_ns)).collect();
     if all.is_empty() {
@@ -462,7 +462,7 @@ fn sweep(_: &mut Sampler) -> Option<(Vec<ProcMem>, Option<ProcMem>)> {
 
 #[cfg(target_os = "macos")]
 fn read_proc(pid: i32, start_ns: i64) -> Option<ProcMem> {
-    use coreslot_sys::proc::{proc_bsd_info, proc_usage_and_resident};
+    use robosled_sys::proc::{proc_bsd_info, proc_usage_and_resident};
     let (usage, resident_kib) = proc_usage_and_resident(pid).ok()?;
     let info = proc_bsd_info(pid).ok()?;
     Some(ProcMem {
@@ -585,7 +585,7 @@ mod tests {
     /// that sets nothing; a recorder not enabled that writes.
     #[test]
     fn a_recorder_that_meets_another_format_writes_nothing_more() {
-        for body in ["coreslot-protocol 99\n", "coreslot-protocol x\n", ""] {
+        for body in ["robosled-protocol 99\n", "robosled-protocol x\n", ""] {
             let (s, store) = state();
             let mut r = rec(&store);
             r.emit(Event::Enqueue, &none()).unwrap();
@@ -615,7 +615,7 @@ mod tests {
         let (mut r, sec) = (rec(&store), entered(store.enter(WAIT)));
         let (d, round) = (Detector::default(), Err(NoRound::Calm));
         r.sample(&sec, &bare(&d, &round)).unwrap();
-        std::fs::write(s.state().join("FORMAT"), "coreslot-protocol 99\n").unwrap();
+        std::fs::write(s.state().join("FORMAT"), "robosled-protocol 99\n").unwrap();
         r.sample(&sec, &bare(&d, &round)).unwrap();
         ok(store.write_format());
         r.sample(&sec, &bare(&d, &round)).unwrap();
@@ -683,7 +683,7 @@ mod tests {
     fn the_sample_line_is_the_documented_line() {
         use crate::engine::reserve::tests::hold;
         use NoRound::{Calm, ListedAlive, PostKill};
-        use coreslot_sys::host::{CpuTicks, LinuxParts, VmParts};
+        use robosled_sys::host::{CpuTicks, LinuxParts, VmParts};
         let live = [1, 2].map(|at| {
             hold(|b| {
                 (b.start_ns, b.need, b.label) = (WallNs(at), Mib(at as u64 * 256), label());
@@ -878,7 +878,7 @@ mod tests {
     /// fails; write an over-long line anyway.
     #[test]
     fn lines_not_written_are_counted_in_the_next() {
-        if coreslot_sys::fs::real_uid() == 0 {
+        if robosled_sys::fs::real_uid() == 0 {
             return; // root writes anywhere
         }
         let (s, store) = state();
@@ -981,7 +981,7 @@ mod tests {
     fn the_sweep_finds_this_process_by_its_whole_name() {
         use std::os::unix::ffi::OsStrExt;
         let me = i32::try_from(std::process::id()).unwrap();
-        let mut table = coreslot_sys::proc::ProcTable::new();
+        let mut table = robosled_sys::proc::ProcTable::new();
         let listed = table.refresh().unwrap().iter().find(|e| e.pid == me);
         let start = listed.unwrap().start_ns;
         let exe = std::env::current_exe().unwrap();

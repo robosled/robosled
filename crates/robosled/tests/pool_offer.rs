@@ -18,9 +18,9 @@ use home::{
 };
 
 /// What a run outside git says.
-const NOT_GIT: &str = "coreslot: this run stays here: not in a git work tree";
+const NOT_GIT: &str = "robosled: this run stays here: not in a git work tree";
 /// What a run says of an invalid `[pool]`.
-const BAD_POOL: &str = "coreslot: [pool] in config.toml: [pool] is not a table";
+const BAD_POOL: &str = "robosled: [pool] in config.toml: [pool] is not a table";
 /// A command that lasts until its run is finished or dropped: `$0` is the release file.
 const HELD: &str = "while [ ! -e \"$0\" ]; do sleep 0.1; done";
 
@@ -85,7 +85,7 @@ fn never_offers() {
     // A restart: t, admitted beside an older run, is stopped at the floor and waits again.
     let config = format!("[memory]\nreserve = \"3096M\"\n{POOL}");
     let mut r = Home::new("never-restart", &config, ANYWHERE, false);
-    r.env.push(("CORESLOT_TESTHOOK_HEADROOM_MIB", "4096"));
+    r.env.push(("ROBOSLED_TESTHOOK_HEADROOM_MIB", "4096"));
     r.s.readings(&calm(0));
     let release = r.s.0.join("release");
     let release = release.to_str().unwrap();
@@ -178,7 +178,7 @@ fn missing_line_once() {
     let answer = r#"{"ev":"offer","missing":["node","x\u001b[2J"],"bases":[],"prepared":false}"#;
     h.set("alpha", "answer", answer);
     let run = h.wait("t", &[]);
-    let want = "coreslot: waiting here; alpha: missing node, x\\x1b[2J\n";
+    let want = "robosled: waiting here; alpha: missing node, x\\x1b[2J\n";
     until("the missing line", || run.stderr().contains(want));
     let err = settled(&run, 2);
     assert_eq!(h.sessions(None), 1, "{err}");

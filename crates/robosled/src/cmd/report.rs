@@ -1,12 +1,12 @@
-//! `coreslot report [--days N] [--json]`: what the run log says coreslot did in the last N days.
+//! `robosled report [--days N] [--json]`: what the run log says robosled did in the last N days.
 
 use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use coreslot_core::config::{self, Paths};
-use coreslot_core::runstats::{self, MAX_STOPS};
-use coreslot_core::spec::{Label, Mib, WallNs, format_mib};
-use coreslot_core::store::runlog::RunRecord;
+use robosled_core::config::{self, Paths};
+use robosled_core::runstats::{self, MAX_STOPS};
+use robosled_core::spec::{Label, Mib, WallNs, format_mib};
+use robosled_core::store::runlog::RunRecord;
 
 use super::stats::{Json, count, json, label, out, problem, read_run_log, utc};
 use crate::cli::ReportOpts;
@@ -25,9 +25,9 @@ const DAY_NS: i64 = 86_400_000_000_000;
 
 /// The text's fixed reminder that the report has no counterfactual.
 const NOT_MEASURED: [&str; 3] = [
-    "what these runs would have done without coreslot is not measured here;",
+    "what these runs would have done without robosled is not measured here;",
     "results measured on one 16 GB MacBook Air, with and without room, are in",
-    "https://github.com/core-slot/coreslot/blob/main/evidence/air-v04/README.md",
+    "https://github.com/robosled/robosled/blob/main/evidence/air-v04/README.md",
 ];
 
 /// What `report` prints. An attempt is a run-log line; a run is a line without stops, or a
@@ -249,7 +249,7 @@ fn human(rep: &Report) -> String {
     let mut b: String = lines.iter().map(line).collect();
     if !rep.heaviest.is_empty() {
         b += "heaviest labels: peak, ran and waited cover every attempt, stopped ones included;\n\
-              need is what coreslot learned from the whole log\n";
+              need is what robosled learned from the whole log\n";
         let mib = |m: Option<Mib>| m.map_or("-".into(), format_mib);
         let head = [
             "  label", "runs", "attempts", "peak", "need", "ran", "waited",
@@ -340,7 +340,7 @@ fn report_json(rep: &Report) -> Json {
 
 #[cfg(test)]
 pub mod tests {
-    use coreslot_core::spec::Kib;
+    use robosled_core::spec::Kib;
 
     use super::*;
     use crate::cmd::stats::tests::Scratch;
@@ -488,9 +488,9 @@ pub mod tests {
             "  label      runs  attempts  peak     need     ran     waited\n",
             "  e2e        2     6         3.9 GiB  3.7 GiB  3m00s   1s\n",
             "  build      14    14        2.9 GiB  5.7 GiB  14m00s  41m56s\n",
-            "not measured  what these runs would have done without coreslot is not measured here;\n              \
+            "not measured  what these runs would have done without robosled is not measured here;\n              \
              results measured on one 16 GB MacBook Air, with and without room, are in\n              \
-             https://github.com/core-slot/coreslot/blob/main/evidence/air-v04/README.md\n",
+             https://github.com/robosled/robosled/blob/main/evidence/air-v04/README.md\n",
             "skipped       6 run-log lines: undecodable, in the future or holding an impossible value\n",
         ] {
             assert!(out.contains(want), "{want:?} in:\n{out}");

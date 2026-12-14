@@ -1,4 +1,4 @@
-//go:build coreslot_testhooks && unix
+//go:build robosled_testhooks && unix
 
 package conformance
 
@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/core-slot/coreslot/internal/store"
+	"github.com/robosled/robosled/internal/store"
 )
 
 // stopB starts A, then B with flags, and stops B's command once from the floor at swapUsedMiB;
@@ -109,7 +109,7 @@ func TestStoppedAttemptLogged(t *testing.T) {
 }
 
 // window is the last n runs of label by time, oldest first, that say what the label needs:
-// labelled, not run without the budget, not stopped. It is the window coreslot learns a label's
+// labelled, not run without the budget, not stopped. It is the window robosled learns a label's
 // need from, 20 runs long.
 func window(runs []store.RunRecord, label string, n int) []store.RunRecord {
 	var rs []store.RunRecord
@@ -123,7 +123,7 @@ func window(runs []store.RunRecord, label string, n int) []store.RunRecord {
 }
 
 // After the third stop the run gives up with the refusal code, the marker line first, and
-// restarts nothing more; after a floor stop its last line asks for memory freed outside coreslot.
+// restarts nothing more; after a floor stop its last line asks for memory freed outside robosled.
 // Mutations: giving up after the fourth stop leaves B waiting; a give-up without the ask lacks it.
 func TestGiveUpAfterThreeStops(t *testing.T) {
 	for _, c := range []struct {
@@ -141,17 +141,17 @@ func TestGiveUpAfterThreeStops(t *testing.T) {
 			}
 			b.ExitCode(c.code)
 			out := b.Stderr()
-			marker := strings.Index(out, "coreslot: gave up after 3 memory stops (run ")
-			if marker < 0 || strings.Count(out, "so coreslot runs it again by itself; do not run it again") != 2 ||
-				strings.LastIndex(out, "so coreslot runs it again by itself; do not run it again") > marker {
+			marker := strings.Index(out, "robosled: gave up after 3 memory stops (run ")
+			if marker < 0 || strings.Count(out, "so robosled runs it again by itself; do not run it again") != 2 ||
+				strings.LastIndex(out, "so robosled runs it again by itself; do not run it again") > marker {
 				t.Errorf("stderr:\n%s\nwant two restart notices, then the marker line", out)
 			}
-			if n := strings.Count(out[:marker], "the whole machine ran out of memory (swap nearly full); free memory outside coreslot"); n != 2 {
-				t.Errorf("stderr:\n%s\nwant both floor stops to ask for memory freed outside coreslot, got %d", out, n)
+			if n := strings.Count(out[:marker], "the whole machine ran out of memory (swap nearly full); free memory outside robosled"); n != 2 {
+				t.Errorf("stderr:\n%s\nwant both floor stops to ask for memory freed outside robosled, got %d", out, n)
 			}
 			block := out[marker:]
-			for _, want := range []string{"coreslot: stop 1: swap room under the floor, at ", "coreslot: stop 3: ",
-				"coreslot: run `", "` alone, or narrow it; the whole machine ran out of memory (swap nearly full); free memory outside coreslot (close something)\n"} {
+			for _, want := range []string{"robosled: stop 1: swap room under the floor, at ", "robosled: stop 3: ",
+				"robosled: run `", "` alone, or narrow it; the whole machine ran out of memory (swap nearly full); free memory outside robosled (close something)\n"} {
 				if !strings.Contains(block, want) {
 					t.Errorf("the give-up block\n%s\nlacks %q", block, want)
 				}
@@ -162,14 +162,14 @@ func TestGiveUpAfterThreeStops(t *testing.T) {
 
 // A stopped --no-wait run does not wait for calm: it refuses at its first restart and says that
 // its command was stopped for memory and not restarted because of --no-wait, and after a floor stop
-// asks for memory freed outside coreslot. Mutation: restarting regardless leaves B waiting.
+// asks for memory freed outside robosled. Mutation: restarting regardless leaves B waiting.
 func TestNoWaitRefusesAtRestart(t *testing.T) {
 	e := State(t)
 	e.WriteConfig(watchConfig(""))
 	b := stopB(t, e, "--no-wait")
 	b.ExitCode(75)
 	if out := b.Stderr(); !strings.Contains(out, "was stopped for memory (swap room under the floor, at ") ||
-		!strings.Contains(out, ") and not restarted because of --no-wait; the whole machine ran out of memory (swap nearly full); free memory outside coreslot (close something)\n") {
+		!strings.Contains(out, ") and not restarted because of --no-wait; the whole machine ran out of memory (swap nearly full); free memory outside robosled (close something)\n") {
 		t.Errorf("stderr:\n%s\nwant the stop and the refusal's reason", out)
 	}
 	if _, restarted := e.Started("B"); restarted {
@@ -186,7 +186,7 @@ func TestRestartTimeoutRefuses(t *testing.T) {
 	b := stopB(t, e, "--timeout", "5s", "--on-timeout", "run")
 	b.ExitCode(75)
 	if out := b.Stderr(); !strings.Contains(out, "was stopped for memory (swap room under the floor, at ") ||
-		!strings.Contains(out, ") and not restarted: the run's --timeout of 5s ran out; the whole machine ran out of memory (swap nearly full); free memory outside coreslot (close something)\n") {
+		!strings.Contains(out, ") and not restarted: the run's --timeout of 5s ran out; the whole machine ran out of memory (swap nearly full); free memory outside robosled (close something)\n") {
 		t.Errorf("stderr:\n%s\nwant the stop and the timeout's refusal", out)
 	}
 	if _, restarted := e.Started("B"); restarted {

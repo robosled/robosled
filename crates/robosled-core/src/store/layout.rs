@@ -4,7 +4,7 @@
 use std::ffi::OsString;
 use std::path::Path;
 
-use coreslot_sys::fs::Dir;
+use robosled_sys::fs::Dir;
 
 use crate::errors::{Op, StateError};
 use crate::store::policy::bytes_of;

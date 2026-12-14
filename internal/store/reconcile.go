@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/core-slot/coreslot/internal/wire"
+	"github.com/robosled/robosled/internal/wire"
 )
 
 // Reconciliation period and temporary-file age (PROTOCOL.md section 10.4).

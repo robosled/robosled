@@ -10,7 +10,7 @@ use std::os::fd::AsFd;
 use std::os::unix::ffi::OsStrExt;
 use std::time::Duration;
 
-use coreslot_sys::fs::{Dir, OpenHow, try_lock_exclusive};
+use robosled_sys::fs::{Dir, OpenHow, try_lock_exclusive};
 use serde::{Deserialize, Serialize};
 
 use crate::config::{self, Config, Machine, Mode};
@@ -87,7 +87,7 @@ pub struct MemView {
     pub room: Option<i64>,
     /// The headroom less the reserve: a container request's room.
     pub real_room: Option<i64>,
-    /// What everything outside coreslot uses: the machine less the headroom and the live holds'
+    /// What everything outside robosled uses: the machine less the headroom and the live holds'
     /// footprints, never below 0; `None` with the headroom.
     pub outside: Option<Mib>,
 }

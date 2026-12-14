@@ -1,5 +1,5 @@
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-compile_error!("coreslot does not support this system: it runs on macOS and Linux only");
+compile_error!("robosled does not support this system: it runs on macOS and Linux only");
 
 pub mod event;
 pub mod fs;

@@ -158,7 +158,7 @@ mod tests {
     /// written.
     #[test]
     fn known_defect_a_move_renames_its_override_before_it_bumps_gen() {
-        if coreslot_sys::fs::real_uid() == 0 {
+        if robosled_sys::fs::real_uid() == 0 {
             return; // the superuser writes through the mode that fails the bump
         }
         let s = Scratch::new();

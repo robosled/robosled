@@ -8,32 +8,32 @@ use std::os::fd::AsFd;
 use std::os::unix::fs::FileExt;
 use std::time::Duration;
 
-use coreslot_core::config::file::STOP_FLOOR;
-use coreslot_core::config::{self, Mode};
-use coreslot_core::engine::Engine;
-use coreslot_core::engine::holder::{TickInput, next_body};
-use coreslot_core::engine::reserve::room;
-use coreslot_core::engine::tunables::{post_kill_s, trim_window_s};
-use coreslot_core::hooks;
-use coreslot_core::memsample::{self, HostSample, PERIOD_NS, Reading, Sampler, Tree, TreeTimes};
-use coreslot_core::runstats::{self, LabelStats};
-use coreslot_core::spec::{
+use robosled_core::config::file::STOP_FLOOR;
+use robosled_core::config::{self, Mode};
+use robosled_core::engine::Engine;
+use robosled_core::engine::holder::{TickInput, next_body};
+use robosled_core::engine::reserve::room;
+use robosled_core::engine::tunables::{post_kill_s, trim_window_s};
+use robosled_core::hooks;
+use robosled_core::memsample::{self, HostSample, PERIOD_NS, Reading, Sampler, Tree, TreeTimes};
+use robosled_core::runstats::{self, LabelStats};
+use robosled_core::spec::{
     HoldName, Kib, Label, Mib, Ns, Pid, ProcRoot, Untrusted, WallNs, format_mib,
 };
-use coreslot_core::state::tail::{TAIL_DEFAULT_S, TAIL_FLOOR_S};
-use coreslot_core::state::{Tail, fresh};
-use coreslot_core::store::format::FormatState;
-use coreslot_core::store::holds::LiveHold;
-use coreslot_core::store::layout::Entry;
-use coreslot_core::store::publish::HoldLock;
-use coreslot_core::store::side::hold_id;
-use coreslot_core::telemetry::{Event, Fields, Recorder, SampleInputs};
-use coreslot_core::watch::{self, Detector, Level, NoRound, RunningHold};
-use coreslot_core::wire::bodies::Hold;
-use coreslot_core::wire::escape::escape_human;
-use coreslot_core::wire::strict::MAX_BODY_BYTES;
-use coreslot_sys::host::TelemetryReadings;
-use coreslot_sys::spawn::Child;
+use robosled_core::state::tail::{TAIL_DEFAULT_S, TAIL_FLOOR_S};
+use robosled_core::state::{Tail, fresh};
+use robosled_core::store::format::FormatState;
+use robosled_core::store::holds::LiveHold;
+use robosled_core::store::layout::Entry;
+use robosled_core::store::publish::HoldLock;
+use robosled_core::store::side::hold_id;
+use robosled_core::telemetry::{Event, Fields, Recorder, SampleInputs};
+use robosled_core::watch::{self, Detector, Level, NoRound, RunningHold};
+use robosled_core::wire::bodies::Hold;
+use robosled_core::wire::escape::escape_human;
+use robosled_core::wire::strict::MAX_BODY_BYTES;
+use robosled_sys::host::TelemetryReadings;
+use robosled_sys::spawn::Child;
 
 use super::peak::Peak;
 use super::request::container_program;
@@ -290,7 +290,7 @@ impl<'a> Tick<'a> {
         let (store, name) = (self.a.engine.store(), self.a.name);
         let marked = || marked(store, name);
         let kill = || self.a.stoppable && child.signal_group(SIGKILL).unwrap_or(false);
-        let say = &mut |line: String| _ = io.err(&format!("coreslot: {line}"));
+        let say = &mut |line: String| _ = io.err(&format!("robosled: {line}"));
         let emit = &mut *self.a.emit;
         if let Some(s) = self
             .watch
@@ -334,12 +334,12 @@ impl<'a> Tick<'a> {
         }
         self.said_target = Some(b.target);
         let how = match b.target.map(format_mib) {
-            Some(t) => format!("set to {t} with coreslot trim: it keeps at least that"),
-            None => "lowered by hand with coreslot trim: it follows what the command uses".into(),
+            Some(t) => format!("set to {t} with robosled trim: it keeps at least that"),
+            None => "lowered by hand with robosled trim: it follows what the command uses".into(),
         };
         let (cmd, asked, now) = (&self.command, format_mib(b.asked), format_mib(b.need));
         let line = format!("the reservation of {cmd} was {how}, up to the {asked} it asked for");
-        let _ = io.err(&format!("coreslot: {line} ({now} now)"));
+        let _ = io.err(&format!("robosled: {line} ({now} now)"));
     }
 }
 
@@ -403,7 +403,7 @@ impl<'a> Shared<'a> {
             watch::choose(d, &self.running, &live, short, at, post_kill_s(), observe)
         });
         if cfg.telemetry {
-            let readings = coreslot_sys::host::telemetry_readings();
+            let readings = robosled_sys::host::telemetry_readings();
             let mine = |p: &&(HostSample, _)| w.sample.is_some_and(|s| s.wall_ns == p.0.wall_ns);
             let inputs = SampleInputs {
                 time: now.wall,
@@ -416,9 +416,9 @@ impl<'a> Shared<'a> {
                 headroom: m.headroom,
                 reserve: kept,
                 short,
-                ncpu: coreslot_sys::host::ncpu(),
-                load1_milli: coreslot_sys::host::load1_milli().ok(),
-                pressure_level: coreslot_sys::host::pressure_level().ok(),
+                ncpu: robosled_sys::host::ncpu(),
+                load1_milli: robosled_sys::host::load1_milli().ok(),
+                pressure_level: robosled_sys::host::pressure_level().ok(),
                 readings: &readings,
                 prev: self.last.as_ref().filter(mine).map(|(h, r)| (h, r)),
             };
@@ -450,7 +450,7 @@ fn again(r: &ProcRoot) -> ProcRoot {
 }
 
 /// Whether a do-not-stop mark of `store` names the hold `name`; one that cannot be read is none.
-fn marked(store: &coreslot_core::store::Store, name: &HoldName) -> bool {
+fn marked(store: &robosled_core::store::Store, name: &HoldName) -> bool {
     let id = hold_id(name);
     let marks = store.marks(Entry::NoStop).unwrap_or_default();
     id.is_some_and(|id| marks.contains(&id))

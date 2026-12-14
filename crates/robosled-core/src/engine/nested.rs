@@ -4,7 +4,7 @@
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStrExt;
 
-use coreslot_sys::fs::OpenHow;
+use robosled_sys::fs::OpenHow;
 
 use crate::engine::env::{HOLD, UNBUDGETED};
 use crate::memsample::{Reading, Sampler};
@@ -18,11 +18,11 @@ pub enum Nested {
     PassThrough { parent: HoldName },
     /// Under a parent that runs outside the budget, for this reason.
     Unbudgeted { reason: OsString },
-    /// An ordinary request; `miss` says why an inherited `CORESLOT_HOLD` did not count.
+    /// An ordinary request; `miss` says why an inherited `ROBOSLED_HOLD` did not count.
     Own { miss: Option<NestedMiss> },
 }
 
-/// Why an inherited `CORESLOT_HOLD` did not make the run a pass-through.
+/// Why an inherited `ROBOSLED_HOLD` did not make the run a pass-through.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NestedMiss {
     /// It is not a hold's name.
@@ -48,8 +48,8 @@ impl NestedMiss {
 }
 
 /// How a run decides its context from the environment `env` it inherited, a later duplicate
-/// winning and an empty value counting as unset. With `CORESLOT_UNBUDGETED` set it runs
-/// unbudgeted under its parent. With `CORESLOT_HOLD` naming a hold of `store` whose pid is an
+/// winning and an empty value counting as unset. With `ROBOSLED_UNBUDGETED` set it runs
+/// unbudgeted under its parent. With `ROBOSLED_HOLD` naming a hold of `store` whose pid is an
 /// ancestor of this process and whose fresh probe fails (some process holds it) it passes
 /// through. A hold that is malformed, dead, gone or not an ancestor's, or a state directory that
 /// could not be opened (`store` is `None`), makes it an ordinary request, saying which: a parent
@@ -240,7 +240,7 @@ mod tests {
                 true,
                 "own malformed",
             ),
-            ("unset", &[("CORESLOT_STATE_DIR", "/s")], true, "own "),
+            ("unset", &[("ROBOSLED_STATE_DIR", "/s")], true, "own "),
             (
                 "unbudgeted over a dead hold",
                 &[(UNBUDGETED, why), (HOLD, dead)],

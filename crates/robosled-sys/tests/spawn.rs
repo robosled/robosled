@@ -11,15 +11,15 @@ use std::os::unix::process::CommandExt;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use coreslot_sys::signal::inherited;
-use coreslot_sys::spawn::capture as capture_output;
-use coreslot_sys::spawn::{
+use robosled_sys::signal::inherited;
+use robosled_sys::spawn::capture as capture_output;
+use robosled_sys::spawn::{
     Child, Exit, Group, Input, Output, Search, SpawnError, SpawnSpec, Usage, kill_group,
     shield_inherited_hold, stdin_is_foreground_terminal,
 };
 use rustix::process::Pid;
 
-const MODE: &str = "CORESLOT_SYS_TEST_HELPER";
+const MODE: &str = "ROBOSLED_SYS_TEST_HELPER";
 const HARNESS: [&str; 5] = [
     "--exact",
     "helper",
@@ -357,10 +357,10 @@ fn the_descriptor_table_is_pass_and_0_to_2_or_the_callers_others() {
     assert_eq!(through_shell("table", "", None), ["table checked"]);
 }
 
-/// A parent that ignores SIGCHLD would have the kernel reap coreslot's child itself, with its
-/// exit status and usage, unless coreslot sets SIGCHLD back to default.
+/// A parent that ignores SIGCHLD would have the kernel reap robosled's child itself, with its
+/// exit status and usage, unless robosled sets SIGCHLD back to default.
 #[test]
-fn a_child_is_reaped_with_its_usage_when_coreslot_inherited_sigchld_ignored() {
+fn a_child_is_reaped_with_its_usage_when_robosled_inherited_sigchld_ignored() {
     let mut cmd = Command::new(std::env::current_exe().unwrap());
     cmd.args(HARNESS).env(MODE, "reap");
     // SAFETY: between fork and exec the closure makes one async-signal-safe call.
@@ -378,7 +378,7 @@ fn a_child_is_reaped_with_its_usage_when_coreslot_inherited_sigchld_ignored() {
 
 #[test]
 fn a_planted_git_under_a_relative_or_empty_entry_is_not_run() {
-    let dir = std::env::temp_dir().join(format!("coreslot-sys-spawn-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("robosled-sys-spawn-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let git = dir.join("git");
     std::fs::write(&git, "#!/bin/sh\ntouch ran\n").unwrap();
@@ -393,7 +393,7 @@ fn a_planted_git_under_a_relative_or_empty_entry_is_not_run() {
 }
 
 #[test]
-fn a_child_keeps_sigint_ignored_when_coreslot_inherited_it_ignored() {
+fn a_child_keeps_sigint_ignored_when_robosled_inherited_it_ignored() {
     let lines = through_shell("relay", "trap '' INT;", None);
     let [line] = lines.as_slice() else {
         panic!("{lines:?}")
@@ -402,7 +402,7 @@ fn a_child_keeps_sigint_ignored_when_coreslot_inherited_it_ignored() {
 }
 
 #[test]
-fn a_child_keeps_sigpipe_ignored_when_coreslot_inherited_it_ignored() {
+fn a_child_keeps_sigpipe_ignored_when_robosled_inherited_it_ignored() {
     let lines = through_shell("relay", "trap '' PIPE;", None);
     let [line] = lines.as_slice() else {
         panic!("{lines:?}")
@@ -413,7 +413,7 @@ fn a_child_keeps_sigpipe_ignored_when_coreslot_inherited_it_ignored() {
 /// `yes` writing into a closed pipe dies of SIGPIPE (status 141) when the signal is default in
 /// it, and exits 1 on the write error when it is ignored.
 #[test]
-fn yes_into_head_ends_with_sigpipe_as_coreslot_inherited_it() {
+fn yes_into_head_ends_with_sigpipe_as_robosled_inherited_it() {
     let env = system_env();
     let args = os(&["-c", "(yes; echo \"yes $?\" >&2) | head -1 >/dev/null"]);
     let (exit, lines) = capture(2, &[], |pass| Child::spawn(&spec("sh", &args, &env, pass)));
@@ -426,7 +426,7 @@ fn yes_into_head_ends_with_sigpipe_as_coreslot_inherited_it() {
     assert_eq!(lines.last().map(String::as_str), Some(want), "{lines:?}");
 }
 
-/// Started from a thread that blocks SIGUSR2, as coreslot's event loop blocks what it watches.
+/// Started from a thread that blocks SIGUSR2, as robosled's event loop blocks what it watches.
 #[test]
 fn a_child_gets_the_inherited_mask_and_the_group_it_was_given() {
     let usr2 = inherited().mask.contains(libc::SIGUSR2);
@@ -435,7 +435,7 @@ fn a_child_gets_the_inherited_mask_and_the_group_it_was_given() {
     let helper = Helper::new("report");
     let lines = std::thread::scope(|s| {
         s.spawn(|| {
-            let _events = coreslot_sys::event::EventLoop::new(&[libc::SIGUSR2]).unwrap();
+            let _events = robosled_sys::event::EventLoop::new(&[libc::SIGUSR2]).unwrap();
             let own = capture(1, &pass, |pass| {
                 Child::spawn(&helper.spec(pass, false, Group::Own))
             });
@@ -468,9 +468,9 @@ fn a_failed_fork_is_the_spawns_error() {
 #[test]
 fn spawn_errors_say_what_went_wrong() {
     let env = system_env();
-    let missing = Child::spawn(&spec("coreslot-test-no-such-program", &[], &env, &[]));
+    let missing = Child::spawn(&spec("robosled-test-no-such-program", &[], &env, &[]));
     assert!(matches!(missing, Err(SpawnError::NotFound)));
-    let missing = Child::spawn(&spec("/nonexistent/coreslot-test", &[], &env, &[]));
+    let missing = Child::spawn(&spec("/nonexistent/robosled-test", &[], &env, &[]));
     assert!(matches!(missing, Err(SpawnError::NotFound)));
     let not_executable = Child::spawn(&spec("/etc/hosts", &[], &env, &[]));
     assert!(matches!(not_executable, Err(SpawnError::NotExecutable)));
@@ -514,7 +514,7 @@ fn signals_reach_the_child_until_it_is_reaped() {
 fn a_shielded_hold_reaches_only_a_child_it_is_passed_to() {
     let file = File::open(std::env::current_exe().unwrap()).unwrap();
     let mut helper = Helper::new("shield");
-    helper.env.push(("CORESLOT_HOLD".into(), "1".into()));
+    helper.env.push(("ROBOSLED_HOLD".into(), "1".into()));
     let (exit, lines) = capture(1, &[(3, file.as_fd())], |pass| {
         Child::spawn(&helper.spec(pass, true, Group::Own))
     });
@@ -550,7 +550,7 @@ fn gone(pid: i32) -> bool {
 }
 
 fn scratch_file(name: &str) -> (std::path::PathBuf, File) {
-    let path = std::env::temp_dir().join(format!("coreslot-sys-{name}-{}", std::process::id()));
+    let path = std::env::temp_dir().join(format!("robosled-sys-{name}-{}", std::process::id()));
     let file = File::create(&path).unwrap();
     (path, file)
 }
@@ -708,8 +708,8 @@ mod reap_lock {
     use std::thread::ThreadId;
     use std::time::Duration;
 
-    use coreslot_sys::event::{Event, EventLoop};
-    use coreslot_sys::spawn::{Child, Exit};
+    use robosled_sys::event::{Event, EventLoop};
+    use robosled_sys::spawn::{Child, Exit};
 
     #[derive(PartialEq)]
     enum Gate {
@@ -742,7 +742,7 @@ mod reap_lock {
 
     #[test]
     fn a_signal_waits_for_the_reap_and_then_sends_nothing() {
-        coreslot_sys::testhook::set(pause);
+        robosled_sys::testhook::set(pause);
         let env = super::system_env();
         let child = Child::spawn(&super::spec("true", &[], &env, &[])).unwrap();
         let mut events = EventLoop::new(&[]).unwrap();

@@ -6,8 +6,8 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::process::Command;
 
-const BIN: &str = env!("CARGO_BIN_EXE_coreslot");
-const FILES: [&str; 3] = ["coreslot.bash", "_coreslot", "coreslot.fish"];
+const BIN: &str = env!("CARGO_BIN_EXE_robosled");
+const FILES: [&str; 3] = ["robosled.bash", "_robosled", "robosled.fish"];
 
 fn completions(file: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))

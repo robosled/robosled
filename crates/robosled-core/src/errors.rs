@@ -113,13 +113,13 @@ impl Op {
 impl StateError {
     /// The error as a command prints it whole, with the reference client's words before it: where
     /// the state directory could not be opened `state error: `; once it is open none before a
-    /// failed operation (`open <path>: permission denied`), and `coreslot state error: ` before
+    /// failed operation (`open <path>: permission denied`), and `robosled state error: ` before
     /// any other, the policy's and a hold's rewrite's.
     pub fn error(&self) -> String {
         match self {
             StateError::Unopened(e) => format!("state error: {}", e.text()),
             StateError::Io { .. } => self.text(),
-            _ => format!("coreslot state error: {}", self.text()),
+            _ => format!("robosled state error: {}", self.text()),
         }
     }
 
@@ -136,7 +136,7 @@ impl StateError {
             }
             RefusedFilesystem { path, kind } => {
                 format!(
-                    "{} is on a {kind} filesystem; coreslot needs a host-local filesystem",
+                    "{} is on a {kind} filesystem; robosled needs a host-local filesystem",
                     shown(path)
                 )
             }

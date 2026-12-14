@@ -9,7 +9,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::FileExt;
 use std::time::{Duration, Instant};
 
-use coreslot_sys::fs::{OpenHow, try_lock_exclusive};
+use robosled_sys::fs::{OpenHow, try_lock_exclusive};
 
 use crate::errors::{Op, StateError};
 use crate::hooks::point;
@@ -246,7 +246,7 @@ pub(crate) mod tests {
         }
     }
 
-    const ALONE: &str = "CORESLOT_STORE_ALONE";
+    const ALONE: &str = "ROBOSLED_STORE_ALONE";
 
     /// Whether to run the test `name` here. In the process this starts for it, yes; elsewhere it
     /// starts that process, which runs `name` with no other test beside it, waits for it with a
@@ -353,7 +353,7 @@ pub(crate) mod tests {
         let store = open(&s);
         let (format, lock) = (s.state().join("FORMAT"), s.state().join("admit.lock"));
         drop(entered(store.enter(WAIT)));
-        assert_eq!(std::fs::read(&format).unwrap(), b"coreslot-protocol 8\n");
+        assert_eq!(std::fs::read(&format).unwrap(), b"robosled-protocol 8\n");
         let body = String::from_utf8(std::fs::read(&lock).unwrap()).unwrap();
         let want = format!(r#"{{"pid":{},"entered_ns":"#, std::process::id());
         assert!(body.starts_with(&want), "{body}");
@@ -365,18 +365,18 @@ pub(crate) mod tests {
             all.sort();
             all
         };
-        std::fs::write(&format, "coreslot-protocol 9\n").unwrap();
+        std::fs::write(&format, "robosled-protocol 9\n").unwrap();
         std::fs::write(&lock, "").unwrap();
         let before = listing();
         assert!(matches!(store.enter(WAIT), Err(Busy::OtherFormat(9))));
         assert_eq!(listing(), before);
-        std::fs::write(&format, "coreslot-protocol x\n").unwrap();
+        std::fs::write(&format, "robosled-protocol x\n").unwrap();
         let malformed = store.enter(WAIT);
         assert!(matches!(
             malformed,
             Err(Busy::State(StateError::MalformedFormat { .. }))
         ));
-        std::fs::write(&format, "coreslot-protocol 8").unwrap();
+        std::fs::write(&format, "robosled-protocol 8").unwrap();
         std::fs::remove_file(&lock).unwrap();
         drop(entered(store.enter(WAIT)));
         assert_eq!(
@@ -480,7 +480,7 @@ pub(crate) mod tests {
         assert!(ok(store.degraded()).is_none());
     }
 
-    const HELPER: &str = "CORESLOT_STORE_SECTION_HELPER";
+    const HELPER: &str = "ROBOSLED_STORE_SECTION_HELPER";
 
     /// The body of the pause-point test's helper process; without `HELPER` it does nothing.
     #[test]
@@ -513,9 +513,9 @@ pub(crate) mod tests {
         let child = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "store::section::tests::helper", "--nocapture"])
             .env(HELPER, s.state())
-            .env("CORESLOT_TESTHOOK_DIR", &hooks)
+            .env("ROBOSLED_TESTHOOK_DIR", &hooks)
             .env(
-                "CORESLOT_TESTHOOK_PAUSE",
+                "ROBOSLED_TESTHOOK_PAUSE",
                 "admit.before-enter,section.busy,section.entered",
             )
             .spawn()

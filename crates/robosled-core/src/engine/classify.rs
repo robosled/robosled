@@ -67,7 +67,7 @@ mod tests {
         .iter()
         .map(Refusal::text)
         .collect();
-        let format = |n| format!("state format {n} is not supported; run coreslot doctor --reset");
+        let format = |n| format!("state format {n} is not supported; run robosled doctor --reset");
         let state = "mkdir /s: gone".to_owned();
         let held = "the admission section stayed held".to_owned();
         let want = [

@@ -10,12 +10,12 @@ use std::sync::{Mutex, PoisonError};
 use std::thread::Thread;
 use std::time::{Duration, Instant, SystemTime};
 
-use coreslot_core::config;
-use coreslot_core::engine::report::SentRun;
-use coreslot_core::spec::{Label, PoolName, Untrusted};
-use coreslot_core::wire::escape::escape_human;
-use coreslot_sys::event::{Event, EventLoop};
-use coreslot_sys::spawn::{Exit, Input, Output, capture, set_nonblocking};
+use robosled_core::config;
+use robosled_core::engine::report::SentRun;
+use robosled_core::spec::{Label, PoolName, Untrusted};
+use robosled_core::wire::escape::escape_human;
+use robosled_sys::event::{Event, EventLoop};
+use robosled_sys::spawn::{Exit, Input, Output, capture, set_nonblocking};
 use serde::Deserialize;
 
 use super::caller::{BEAT_EVERY, Session, drain, ssh_command};
@@ -44,11 +44,11 @@ static LEFT_SAID: Mutex<Vec<String>> = Mutex::new(Vec::new());
 const BIG_PACK: u64 = 50_000_000;
 /// The snapshot's identity and date: one tree on one `HEAD` is one commit.
 const IDENTITY: [(&str, &str); 6] = [
-    ("GIT_AUTHOR_NAME", "coreslot"),
-    ("GIT_AUTHOR_EMAIL", "coreslot@localhost"),
+    ("GIT_AUTHOR_NAME", "robosled"),
+    ("GIT_AUTHOR_EMAIL", "robosled@localhost"),
     ("GIT_AUTHOR_DATE", "2000-01-01T00:00:00Z"),
-    ("GIT_COMMITTER_NAME", "coreslot"),
-    ("GIT_COMMITTER_EMAIL", "coreslot@localhost"),
+    ("GIT_COMMITTER_NAME", "robosled"),
+    ("GIT_COMMITTER_EMAIL", "robosled@localhost"),
     ("GIT_COMMITTER_DATE", "2000-01-01T00:00:00Z"),
 ];
 
@@ -144,7 +144,7 @@ pub fn snapshot(dir: &Path, corner: &Path) -> Result<Snapshot, NotSendable> {
     let (left_out, tree) = built.ok_or(failed)?;
     let identity = IDENTITY.map(|(name, value)| (name, OsStr::new(value)));
     let args = format!(
-        "commit-tree --no-gpg-sign {} -p HEAD -m coreslot",
+        "commit-tree --no-gpg-sign {} -p HEAD -m robosled",
         tree.trim_end()
     );
     let args: Vec<_> = args.split(' ').collect();
@@ -212,7 +212,7 @@ struct Stage {
     bases: Vec<String>,
 }
 
-/// `coreslot pool-stage` (hidden): reads one line `{host, request, bases}`, takes a snapshot of
+/// `robosled pool-stage` (hidden): reads one line `{host, request, bases}`, takes a snapshot of
 /// its working directory and ships the request, `pack <commit> <n>` and the thin pack from one
 /// unlinked file in `pool/out/` as ssh's stdin, its stdout and stderr nowhere. Its status is
 /// ssh's, and after ssh's 0 its stdout names the commit; one that cannot ship exits 70. It says
@@ -305,7 +305,7 @@ pub fn go(mut t: Taken, label: &Label, corner: &Path, events: &mut EventLoop, io
     if *said != snap.left_out && !snap.left_out.is_empty() {
         said.clone_from(&snap.left_out);
         let line = format!(
-            "coreslot: left on this machine: {}",
+            "robosled: left on this machine: {}",
             snap.left_out.join(", ")
         );
         let _ = io.err(&escape_human(&Untrusted::new(line.into_bytes())));
@@ -331,7 +331,7 @@ pub fn go(mut t: Taken, label: &Label, corner: &Path, events: &mut EventLoop, io
     );
     let _ = io.err(&sent_line(host, &waited, n));
     let lost = |io: &mut Io, why: String| {
-        let _ = io.err(&format!("coreslot: {why}"));
+        let _ = io.err(&format!("robosled: {why}"));
         Sent::Exit(ExitStatus::Unavailable)
     };
     match relay(&mut t.session, &stdin, events, io) {
@@ -344,7 +344,7 @@ pub fn go(mut t: Taken, label: &Label, corner: &Path, events: &mut EventLoop, io
         ),
         Ok(Some(Verdict::LostWorker)) => lost(
             io,
-            format!("coreslot on {host} died mid-run; the command's group was ended there"),
+            format!("robosled on {host} died mid-run; the command's group was ended there"),
         ),
         Ok(Some(Verdict::LostPrepare(n))) => {
             lost(io, format!("prepare failed on {host} (exit {n})"))
@@ -410,7 +410,7 @@ fn requeue(io: &mut Io, host: &str, here: bool) -> Sent {
         true => format!("the run's snapshot or pack for {host} failed here"),
         false => format!("{host} did not take the run"),
     };
-    let _ = io.err(&format!("coreslot: {why}; back in the queue here"));
+    let _ = io.err(&format!("robosled: {why}; back in the queue here"));
     Sent::Requeue
 }
 
@@ -532,7 +532,7 @@ fn sent_line(host: &str, waited: &str, n: u64) -> String {
     } else {
         String::new()
     };
-    format!("coreslot: sent to {host} (waited {waited} here{big})")
+    format!("robosled: sent to {host} (waited {waited} here{big})")
 }
 
 #[cfg(test)]
@@ -543,11 +543,11 @@ mod tests {
         let line = |n| super::sent_line("alpha", "2m00s", n);
         assert_eq!(
             line(50_000_000),
-            "coreslot: sent to alpha (waited 2m00s here)"
+            "robosled: sent to alpha (waited 2m00s here)"
         );
         assert_eq!(
             line(124_000_000),
-            "coreslot: sent to alpha (waited 2m00s here; 124 MB sent: untracked files travel \
+            "robosled: sent to alpha (waited 2m00s here; 124 MB sent: untracked files travel \
              unless ignored)"
         );
     }

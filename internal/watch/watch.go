@@ -6,7 +6,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/core-slot/coreslot/internal/memsample"
+	"github.com/robosled/robosled/internal/memsample"
 )
 
 // The detector's defaults and what each rests on; calibration/README.md has the numbers. The points

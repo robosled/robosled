@@ -1,15 +1,15 @@
-//! `coreslot stats [--label L] [--json]`: per label, what its last runs used and the need learned
+//! `robosled stats [--label L] [--json]`: per label, what its last runs used and the need learned
 //! from them. The run log's reading, the JSON writer and the dates are shared with `report`.
 
-use coreslot_core::config::{self, Paths};
-use coreslot_core::errors::StateError;
-use coreslot_core::needs::{self, Needs};
-use coreslot_core::runstats::{self, LabelStats};
-use coreslot_core::spec::{Label, Untrusted, WallNs, format_mib, need_text};
-use coreslot_core::state::tail::{TAIL_DEFAULT_S, TAIL_FLOOR_S};
-use coreslot_core::store::Store;
-use coreslot_core::store::runlog::RunRecord;
-use coreslot_core::wire::escape::{escape_human, escape_json_line};
+use robosled_core::config::{self, Paths};
+use robosled_core::errors::StateError;
+use robosled_core::needs::{self, Needs};
+use robosled_core::runstats::{self, LabelStats};
+use robosled_core::spec::{Label, Untrusted, WallNs, format_mib, need_text};
+use robosled_core::state::tail::{TAIL_DEFAULT_S, TAIL_FLOOR_S};
+use robosled_core::store::Store;
+use robosled_core::store::runlog::RunRecord;
+use robosled_core::wire::escape::{escape_human, escape_json_line};
 
 use crate::cli::StatsOpts;
 use crate::exit::{ExitStatus, Io};
@@ -42,7 +42,7 @@ fn run_in(paths: &Paths, opts: &StatsOpts, io: &mut Io) -> ExitStatus {
         Err(e) => {
             let path = Untrusted::new(paths.needs_file.as_os_str().as_encoded_bytes().to_vec());
             let (path, why) = (escape_human(&path), escape(&e.0));
-            let notice = format!("coreslot: stats: needs file {path}: {why}; ignoring it");
+            let notice = format!("robosled: stats: needs file {path}: {why}; ignoring it");
             if let Err(s) = io.err(&notice) {
                 return s;
             }
@@ -66,7 +66,7 @@ pub fn read_run_log(paths: &Paths) -> Result<(Vec<RunRecord>, usize), StateError
 
 /// Says on stderr what `cmd` could not read; the command exits 1.
 pub fn problem(io: &mut Io, cmd: &str, text: &str) -> ExitStatus {
-    let said = io.err(&format!("coreslot: {cmd}: {text}"));
+    let said = io.err(&format!("robosled: {cmd}: {text}"));
     said.map_or_else(|s| s, |()| ExitStatus::DoctorProblem)
 }
 
@@ -318,7 +318,7 @@ pub mod tests {
         pub fn new(fixture: Option<&str>) -> Scratch {
             static N: AtomicU32 = AtomicU32::new(0);
             let n = N.fetch_add(1, Ordering::Relaxed);
-            let name = format!("coreslot-readers-{}-{n}", std::process::id());
+            let name = format!("robosled-readers-{}-{n}", std::process::id());
             let s = Scratch(std::env::temp_dir().join(name));
             let _ = std::fs::remove_dir_all(&s.0);
             DirBuilder::new().mode(0o700).create(&s.0).unwrap();

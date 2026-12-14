@@ -79,18 +79,18 @@ mod tests {
         drop(open(&s));
         assert_eq!(read(&s, None), "absent");
         for (body, want) in [
-            ("coreslot-protocol 8\n", "ours"),
-            ("coreslot-protocol 08", "ours"),
-            ("coreslot-protocol 9\n", "other 9"),
-            ("coreslot-protocol 7", "other 7"),
-            ("coreslot-protocol 0\n", "other 0"),
-            ("coreslot-protocol 8\n\n", "malformed"),
-            ("coreslot-protocol x\n", "malformed"),
-            ("coreslot-protocol -1\n", "malformed"),
-            ("coreslot-protocol \n", "malformed"),
-            ("coreslot-protocol 8 \n", "malformed"),
-            ("coreslot-protocol 8\r\n", "malformed"),
-            ("coreslot-protocol 0000000008", "malformed"),
+            ("robosled-protocol 8\n", "ours"),
+            ("robosled-protocol 08", "ours"),
+            ("robosled-protocol 9\n", "other 9"),
+            ("robosled-protocol 7", "other 7"),
+            ("robosled-protocol 0\n", "other 0"),
+            ("robosled-protocol 8\n\n", "malformed"),
+            ("robosled-protocol x\n", "malformed"),
+            ("robosled-protocol -1\n", "malformed"),
+            ("robosled-protocol \n", "malformed"),
+            ("robosled-protocol 8 \n", "malformed"),
+            ("robosled-protocol 8\r\n", "malformed"),
+            ("robosled-protocol 0000000008", "malformed"),
             ("", "malformed"),
         ] {
             assert_eq!(read(&s, Some(body)), want, "{body:?}");
@@ -108,7 +108,7 @@ mod tests {
         let store = open(&s);
         ok(store.write_format());
         let body = std::fs::read(s.state().join("FORMAT")).unwrap();
-        assert_eq!(body, b"coreslot-protocol 8\n");
+        assert_eq!(body, b"robosled-protocol 8\n");
         assert!(matches!(store.read_format(), FormatState::Ours));
     }
 }

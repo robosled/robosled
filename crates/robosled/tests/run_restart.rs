@@ -17,9 +17,9 @@ use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use coreslot_core::spec::{Label, Mib};
-use coreslot_core::store::watch::WatchState;
-use coreslot_core::wire::bodies::{Hold, Ticket};
+use robosled_core::spec::{Label, Mib};
+use robosled_core::store::watch::WatchState;
+use robosled_core::wire::bodies::{Hold, Ticket};
 use serde_json::Value;
 use support::{BOUND, Run, Scratch, calm, floor, until};
 
@@ -29,9 +29,9 @@ const WAIT: &str = "i=0; while [ ! -e \"$0\" ] && [ $i -lt 600 ]; do sleep 0.1; 
 const CONFIG: &str = "[memory]\nreserve = \"3096M\"\n[telemetry]\nenabled = true\n";
 /// What a memory stop's line ends with.
 const NOT_A_FAILURE: &str = ". This is not a failure of its code: it was declared restartable \
-(--restart=yes), so coreslot runs it again by itself; do not run it again";
+(--restart=yes), so robosled runs it again by itself; do not run it again";
 /// The ask after a floor stop.
-const ASK: &str = "the whole machine ran out of memory (swap nearly full); free memory outside coreslot (close something)\n";
+const ASK: &str = "the whole machine ran out of memory (swap nearly full); free memory outside robosled (close something)\n";
 
 /// A directory of its own for one test, its configuration `CONFIG`.
 fn scratch(name: &str) -> Scratch {
@@ -45,8 +45,8 @@ fn scratch(name: &str) -> Scratch {
 }
 
 impl Scratch {
-    /// `coreslot run --restart=yes --mem MEM --label LABEL FLAGS -- /bin/sh -c WAIT RELEASE`, with
-    /// no coreslot context inherited, its stderr in a file; the file `RELEASE` ends the command.
+    /// `robosled run --restart=yes --mem MEM --label LABEL FLAGS -- /bin/sh -c WAIT RELEASE`, with
+    /// no robosled context inherited, its stderr in a file; the file `RELEASE` ends the command.
     /// An empty `MEM` gives no `--mem`.
     fn start(&self, label: &str, mem: &str, flags: &[&str]) -> Run {
         self.start_with(label, mem, flags, &[])
@@ -55,7 +55,7 @@ impl Scratch {
     /// [`Scratch::start`], the run's environment with `vars` besides.
     fn start_with(&self, label: &str, mem: &str, flags: &[&str], vars: &[(&str, &str)]) -> Run {
         let mut cmd = self.command();
-        cmd.env("CORESLOT_TESTHOOK_HEADROOM_MIB", "4096");
+        cmd.env("ROBOSLED_TESTHOOK_HEADROOM_MIB", "4096");
         cmd.envs(vars.iter().copied());
         let (release, err) = (self.0.join(format!("{label}.release")), self.0.join(label));
         cmd.args(["run", "--restart=yes", "--label", label]);
@@ -208,7 +208,7 @@ fn waited_run_prints_learned_summary() {
     assert_eq!(l.finish(), 0, "{}", l.stderr());
     let err = l.stderr();
     let last = err.lines().last().unwrap_or_default();
-    let ok = last.starts_with("coreslot: L peaked at ");
+    let ok = last.starts_with("robosled: L peaked at ");
     assert!(
         ok && last.ends_with("; its next run reserves 276 MiB"),
         "{err}"
@@ -287,7 +287,7 @@ fn a_run_stopped_once_returns_at_its_first_arrival_and_finishes() {
 
 /// B stopped a third time gives up: two restart notices, each saying the stop is no failure of
 /// its code, then the marker line first in the give-up, each stop's reason and the ask to free
-/// memory outside coreslot, with the refusal code. Mutations: give up after the fourth stop (B
+/// memory outside robosled, with the refusal code. Mutations: give up after the fourth stop (B
 /// waits on); the notice's old text (no `not a failure`).
 #[test]
 fn a_run_stopped_three_times_gives_up() {
@@ -309,16 +309,16 @@ fn a_run_stopped_three_times_gives_up() {
     assert_eq!(b.exited(BOUND), Some(75), "{}", b.stderr());
     let err = b.stderr();
     let marker = err
-        .find("coreslot: gave up after 3 memory stops (run ")
+        .find("robosled: gave up after 3 memory stops (run ")
         .expect(&err);
     let notice = format!("{} before it comes back{NOT_A_FAILURE}\n", ASK.trim_end());
     assert_eq!(err.matches(&notice).count(), 2, "{err}");
     assert!(err.rfind(&notice) < Some(marker), "{err}");
     let block = &err[marker..];
     for want in [
-        "\ncoreslot: stop 1: swap room under the floor, at ",
-        "\ncoreslot: stop 3: ",
-        "\ncoreslot: run `",
+        "\nrobosled: stop 1: swap room under the floor, at ",
+        "\nrobosled: stop 3: ",
+        "\nrobosled: run `",
     ] {
         assert!(block.contains(want), "{block}");
     }
@@ -343,7 +343,7 @@ fn a_run_stopped_under_no_wait_is_refused() {
     let err = b.stderr();
     let line = err.lines().last().unwrap_or_default().to_owned() + "\n";
     let why = ") and not restarted because of --no-wait; ";
-    assert!(line.starts_with("coreslot: `/bin/sh -c ") && line.ends_with(&format!("{why}{ASK}")));
+    assert!(line.starts_with("robosled: `/bin/sh -c ") && line.ends_with(&format!("{why}{ASK}")));
     let events = s.events("B");
     assert_eq!(names(&events), "enqueue1 admitted1 stopped1 ended1");
     assert_eq!(a.finish(), 0, "{}", a.stderr());
@@ -446,13 +446,13 @@ fn a_waiting_run_reads_the_holds_only_for_its_line() {
         let _a = s.publish_hold(&st, b"A");
         drop(s.publish_hold(&st, b"D"));
         let point = |pid: u32, p: &str, end: &str| s.0.join(format!("hooks/{pid}.{p}.{end}"));
-        let pause = [("CORESLOT_TESTHOOK_PAUSE", "admit.before-enter")];
+        let pause = [("ROBOSLED_TESTHOOK_PAUSE", "admit.before-enter")];
         let c = s.start_with("C", "1000M", &[], &pause);
         let c_pid = c.child.borrow().id();
         until("C's pause", || {
             point(c_pid, "admit.before-enter", "reached").exists()
         });
-        let pause = [("CORESLOT_TESTHOOK_PAUSE", "probe.locked,ticket.refreshed")];
+        let pause = [("ROBOSLED_TESTHOOK_PAUSE", "probe.locked,ticket.refreshed")];
         let b = s.start_with("B", "1000M", &[], &pause);
         let pid = b.child.borrow().id();
         let mut n = [0, 0];
@@ -490,7 +490,7 @@ fn the_enqueue_line_reads_no_queue() {
     };
     let (dead, _) = st.publish_ticket(&dead, 1).ok().unwrap();
     drop(sec);
-    let pause = [("CORESLOT_TESTHOOK_PAUSE", "probe.locked")];
+    let pause = [("ROBOSLED_TESTHOOK_PAUSE", "probe.locked")];
     let b = s.start_with("B", "100M", &[], &pause);
     let pid = b.child.borrow().id();
     let point = |end: &str| s.0.join(format!("hooks/{pid}.probe.locked.{end}"));
@@ -520,13 +520,13 @@ fn the_enqueue_line_reads_no_queue() {
     assert_eq!(b.finish(), 0, "{}", b.stderr());
 }
 
-/// An ordinary run's `enqueue` says why an inherited `CORESLOT_HOLD` did not make it a
+/// An ordinary run's `enqueue` says why an inherited `ROBOSLED_HOLD` did not make it a
 /// pass-through, here a name that is not a hold's, and has no `nested_miss` without one.
 /// Mutation: leave `nested_miss` out of `enqueue` (M's line lacks it).
 #[test]
 fn enqueue_says_why_an_inherited_hold_did_not_count() {
     let s = scratch("miss");
-    let m = s.start_with("M", "100M", &[], &[("CORESLOT_HOLD", "not-a-hold")]);
+    let m = s.start_with("M", "100M", &[], &[("ROBOSLED_HOLD", "not-a-hold")]);
     let n = s.start("N", "100M", &[]);
     assert_eq!(m.finish(), 0, "{}", m.stderr());
     assert_eq!(n.finish(), 0, "{}", n.stderr());

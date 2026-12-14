@@ -1,6 +1,6 @@
 """Tests of the agent hook (Claude Code and Codex): `python3 -m unittest` in integrations/claude-code.
 
-Each invariant test names, in its docstring, the mutation of `coreslot_hook.py` that turns it red.
+Each invariant test names, in its docstring, the mutation of `robosled_hook.py` that turns it red.
 """
 
 from __future__ import annotations
@@ -18,10 +18,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-HOOK = Path(__file__).resolve().parents[1] / "hooks" / "coreslot_hook.py"
-_spec = importlib.util.spec_from_file_location("coreslot_hook", HOOK)
+HOOK = Path(__file__).resolve().parents[1] / "hooks" / "robosled_hook.py"
+_spec = importlib.util.spec_from_file_location("robosled_hook", HOOK)
 hook = importlib.util.module_from_spec(_spec)
-sys.modules["coreslot_hook"] = hook
+sys.modules["robosled_hook"] = hook
 _spec.loader.exec_module(hook)
 
 SHAPES = hook.load_shapes(hook.DEFAULT_SHAPES)
@@ -102,29 +102,29 @@ class Splitting(unittest.TestCase):
         """Offsets count UTF-8 bytes, so a multi-byte character before the segment keeps its place."""
         self.assertEqual(
             offered("echo 'é—ж' && X=1 go test ./..."),
-            "echo 'é—ж' && X=1 coreslot run --restart=yes -- go test ./...",
+            "echo 'é—ж' && X=1 robosled run --restart=yes -- go test ./...",
         )
 
 
 class Offering(unittest.TestCase):
     def test_inserts_at_the_program_word_after_assignments(self) -> None:
-        """Mutation: insert at the segment's start -> `coreslot run ... -- GOFLAGS=-race go`."""
+        """Mutation: insert at the segment's start -> `robosled run ... -- GOFLAGS=-race go`."""
         self.assertEqual(
             offered("GOFLAGS=-race CGO_ENABLED=1 go test ./..."),
-            "GOFLAGS=-race CGO_ENABLED=1 coreslot run --restart=yes -- go test ./...",
+            "GOFLAGS=-race CGO_ENABLED=1 robosled run --restart=yes -- go test ./...",
         )
 
     def test_every_matching_segment_is_offered_and_every_other_byte_kept(self) -> None:
         """Mutation: stop after the first insert -> the cargo segment is left bare."""
         self.assertEqual(
             offered("cd 'my repo' &&  go test -race ./... ;cargo test  2>&1 | tail -5"),
-            "cd 'my repo' &&  coreslot run --restart=yes -- go test -race ./... ;"
-            "coreslot run --restart=yes -- cargo test  2>&1 | tail -5",
+            "cd 'my repo' &&  robosled run --restart=yes -- go test -race ./... ;"
+            "robosled run --restart=yes -- cargo test  2>&1 | tail -5",
         )
 
     def test_requires_one_of_its_words_or_a_word_starting_with_one(self) -> None:
         """Mutation: drop the `requires` check -> `go test ./internal/x` and serial pytest match."""
-        self.assertEqual(offered("uv run pytest -n4"), "coreslot run --restart=yes -- uv run pytest -n4")
+        self.assertEqual(offered("uv run pytest -n4"), "robosled run --restart=yes -- uv run pytest -n4")
         for command in ["go test ./internal/x", "pytest tests/unit"]:
             with self.subTest(command=command):
                 self.assertIsNone(offered(command))
@@ -133,7 +133,7 @@ class Offering(unittest.TestCase):
         """Mutation: compare program words with == only -> `./.venv/bin/pytest -n 4` passes."""
         self.assertEqual(
             offered("./.venv/bin/pytest -n 4"),
-            "coreslot run --restart=yes -- ./.venv/bin/pytest -n 4",
+            "robosled run --restart=yes -- ./.venv/bin/pytest -n 4",
         )
 
     def test_no_default_shape_runs_a_command_that_may_not_be_safe_to_rerun(self) -> None:
@@ -145,7 +145,7 @@ class Offering(unittest.TestCase):
                 self.assertIsNone(offered(command))
 
     def test_a_wrapped_or_unknown_command_is_not_offered(self) -> None:
-        for command in ["coreslot run --restart=yes -- go test ./...", "coreslot run -- go test ./...", "ls -la",
+        for command in ["robosled run --restart=yes -- go test ./...", "robosled run -- go test ./...", "ls -la",
                         "ssh host go test ./...", "A=1", "echo $(go test ./...)"]:
             with self.subTest(command=command):
                 self.assertIsNone(offered(command))
@@ -172,15 +172,15 @@ class Responding(unittest.TestCase):
     def setUp(self) -> None:
         self.home = Path(tempfile.mkdtemp())
 
-    def respond(self, stdin: str, has_coreslot: bool = True) -> dict | None:
-        out = hook.respond(stdin, self.home, has_coreslot)
+    def respond(self, stdin: str, has_robosled: bool = True) -> dict | None:
+        out = hook.respond(stdin, self.home, has_robosled)
         return json.loads(out) if out else None
 
     def reason(self, command: str, **kwargs) -> str:
         return self.respond(payload(command, **kwargs))["hookSpecificOutput"]["permissionDecisionReason"]
 
     def test_reason_names_no_agent(self) -> None:
-        """Claude Code and Codex read the same reason. Mutation: put "Claude" or the older-coreslot
+        """Claude Code and Codex read the same reason. Mutation: put "Claude" or the older-robosled
         sentence back in the reason -> red."""
         reason = self.reason("go test ./...")
         self.assertNotIn("Claude", reason)
@@ -190,7 +190,7 @@ class Responding(unittest.TestCase):
         """Mutation: pass when `transcript_path` is null -> Codex is never refused."""
         decision = self.respond(codex_payload("cargo test"))["hookSpecificOutput"]
         self.assertEqual(decision["permissionDecision"], "deny")
-        self.assertIn("\ncoreslot run --restart=yes -- cargo test\n", decision["permissionDecisionReason"])
+        self.assertIn("\nrobosled run --restart=yes -- cargo test\n", decision["permissionDecisionReason"])
         self.assertIsNone(self.respond(codex_payload("cargo test")))
 
     def test_codex_subagents_refused_once_each(self) -> None:
@@ -221,7 +221,7 @@ class Responding(unittest.TestCase):
         decision = self.respond(payload("go test ./..."))["hookSpecificOutput"]
         self.assertEqual(decision["hookEventName"], "PreToolUse")
         self.assertEqual(decision["permissionDecision"], "deny")
-        self.assertIn("\ncoreslot run --restart=yes -- go test ./...\n",
+        self.assertIn("\nrobosled run --restart=yes -- go test ./...\n",
                       decision["permissionDecisionReason"])
 
     def test_the_refusal_speaks_of_memory_and_a_time_limit(self) -> None:
@@ -230,7 +230,7 @@ class Responding(unittest.TestCase):
         self.assertIn("memory", reason)
         self.assertIn("if your tool has a time limit, run it in the background or raise the limit", reason)
         for gone in ["--label", "{n", "cores", "budget"]:
-            self.assertNotIn(gone, reason.replace("coreslot", ""))
+            self.assertNotIn(gone, reason.replace("robosled", ""))
 
     def test_an_identical_retry_passes_for_that_session_and_agent_only(self) -> None:
         """Mutation: make refused_before always return False -> the retry is refused again."""
@@ -246,9 +246,9 @@ class Responding(unittest.TestCase):
         self.assertNotIn("SecretName", ledger.read_text())
         self.assertEqual(ledger.stat().st_mode & 0o777, 0o600)
 
-    def test_passes_without_coreslot_or_outside_bash(self) -> None:
-        """Mutation: drop the `has_coreslot` check -> a machine without coreslot is refused."""
-        self.assertIsNone(self.respond(payload("go test ./..."), has_coreslot=False))
+    def test_passes_without_robosled_or_outside_bash(self) -> None:
+        """Mutation: drop the `has_robosled` check -> a machine without robosled is refused."""
+        self.assertIsNone(self.respond(payload("go test ./..."), has_robosled=False))
         self.assertIsNone(self.respond(payload("go test ./...", tool="Edit")))
 
     def test_the_user_shape_file_replaces_the_defaults(self) -> None:
@@ -257,7 +257,7 @@ class Responding(unittest.TestCase):
         user.write_text(json.dumps({"shapes": [{"programs": [["./ci.sh"]]}]}))
         self.assertIsNone(self.respond(payload("go test ./...")))
         reason = self.respond(payload("./ci.sh"))["hookSpecificOutput"]["permissionDecisionReason"]
-        self.assertIn("\ncoreslot run --restart=yes -- ./ci.sh\n", reason)
+        self.assertIn("\nrobosled run --restart=yes -- ./ci.sh\n", reason)
 
     def test_its_own_failure_is_a_pass(self) -> None:
         """Mutation: re-raise in respond's handler -> a broken shape file blocks every command."""
@@ -270,10 +270,10 @@ class Responding(unittest.TestCase):
 
 
 class Process(unittest.TestCase):
-    def test_main_refuses_only_when_coreslot_is_on_path(self) -> None:
+    def test_main_refuses_only_when_robosled_is_on_path(self) -> None:
         """Mutation: invert main's `shutil.which(...) is not None` -> neither case holds."""
         home = Path(tempfile.mkdtemp())
-        for found, refused in [("/usr/local/bin/coreslot", True), (None, False)]:
+        for found, refused in [("/usr/local/bin/robosled", True), (None, False)]:
             with self.subTest(found=found):
                 out = io.StringIO()
                 with mock.patch("pwd.getpwuid", return_value=SimpleNamespace(pw_dir=str(home))), \
@@ -281,11 +281,11 @@ class Process(unittest.TestCase):
                         mock.patch("sys.stdin", io.StringIO(payload("go test ./...", session=str(found)))), \
                         contextlib.redirect_stdout(out):
                     self.assertEqual(hook.main(), 0)
-                self.assertEqual("coreslot run --restart=yes -- go test ./..." in out.getvalue(), refused)
+                self.assertEqual("robosled run --restart=yes -- go test ./..." in out.getvalue(), refused)
 
     def test_the_hook_starts_no_process(self) -> None:
-        """The `coreslot` on PATH may be a repository's own, so the hook runs nothing, not even it.
-        Mutation: run `coreslot run --help` from main -> a process is started."""
+        """The `robosled` on PATH may be a repository's own, so the hook runs nothing, not even it.
+        Mutation: run `robosled run --help` from main -> a process is started."""
         home = Path(tempfile.mkdtemp())
         started = []
         def spawn(*args, **kwargs):
@@ -293,7 +293,7 @@ class Process(unittest.TestCase):
             raise AssertionError("the hook started a process")
         out = io.StringIO()
         with mock.patch("pwd.getpwuid", return_value=SimpleNamespace(pw_dir=str(home))), \
-                mock.patch("shutil.which", return_value="/repo/bin/coreslot"), \
+                mock.patch("shutil.which", return_value="/repo/bin/robosled"), \
                 mock.patch("subprocess.Popen", side_effect=spawn), \
                 mock.patch("os.posix_spawn", side_effect=spawn), \
                 mock.patch("os.fork", side_effect=spawn), \
@@ -302,11 +302,11 @@ class Process(unittest.TestCase):
                 contextlib.redirect_stdout(out):
             self.assertEqual(hook.main(), 0)
         self.assertEqual(started, [])
-        self.assertIn("coreslot run --restart=yes -- go test ./...", out.getvalue())
+        self.assertIn("robosled run --restart=yes -- go test ./...", out.getvalue())
 
     def test_the_script_exits_0_and_prints_only_a_refusal(self) -> None:
         bin_dir = Path(tempfile.mkdtemp())
-        fake = bin_dir / "coreslot"
+        fake = bin_dir / "robosled"
         fake.write_text("#!/bin/sh\nexit 0\n")
         fake.chmod(0o755)
         env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"}

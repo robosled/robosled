@@ -4,7 +4,7 @@
 use crate::engine::errors::{Open, Refusal};
 use crate::errors::StateError;
 
-/// What a fail-open run writes. `reason` is the text of its notice, of `CORESLOT_UNBUDGETED` and
+/// What a fail-open run writes. `reason` is the text of its notice, of `ROBOSLED_UNBUDGETED` and
 /// of `degraded`; `publish_hold` is its unbudgeted hold, with a need of 0, and `record_degraded`
 /// its degraded record, each written only where the state directory is usable.
 pub struct FailOpen {
@@ -53,7 +53,7 @@ mod tests {
             let reason = String::from_utf8(f.reason).unwrap_or_default();
             (reason, f.publish_hold, f.record_degraded)
         });
-        let other = "state format 9 is not supported; run coreslot doctor --reset";
+        let other = "state format 9 is not supported; run robosled doctor --reset";
         let want = [
             (other.to_owned(), false, false),
             (r#"malformed FORMAT "x""#.to_owned(), false, false),

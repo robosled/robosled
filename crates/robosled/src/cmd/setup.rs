@@ -1,4 +1,4 @@
-//! `coreslot setup [--apply]`: the commands that install coreslot's hook for the coding agents on
+//! `robosled setup [--apply]`: the commands that install robosled's hook for the coding agents on
 //! `PATH`, and for every other agent the lines for the instructions file it reads; `--apply` runs
 //! those commands, then `doctor`. The agents, their plugin and the hook's `python3`, which `doctor` reports too.
 
@@ -8,9 +8,9 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use coreslot_core::spec::Untrusted;
-use coreslot_core::wire::escape::escape_human;
-use coreslot_sys::spawn::{Captured, Exit, Input, Output, capture, is_executable};
+use robosled_core::spec::Untrusted;
+use robosled_core::wire::escape::escape_human;
+use robosled_sys::spawn::{Captured, Exit, Input, Output, capture, is_executable};
 use serde_json::Value;
 
 use crate::cli::DoctorOpts;
@@ -20,13 +20,13 @@ type Env = (OsString, OsString);
 
 /// What an agent without the plugin adds to the instructions file it reads.
 pub const AGENTS_SNIPPET: &str = "Heavy commands (test suites, builds, type checks) run under \
-coreslot, which starts each one when the
-machine has the memory it needs: `coreslot run --restart=yes -- <command>`. Use --restart=no for a
-command that changes anything outside its own output (migrations, deploys, pushes). If coreslot says
+robosled, which starts each one when the
+machine has the memory it needs: `robosled run --restart=yes -- <command>`. Use --restart=no for a
+command that changes anything outside its own output (migrations, deploys, pushes). If robosled says
 a command was stopped for memory, it runs it again by itself: do not run it again or change code.";
 
 /// The plugin's id in both agents.
-const PLUGIN: &str = "coreslot@coreslot";
+const PLUGIN: &str = "robosled@robosled";
 
 /// Codex runs a plugin's hook only once the user trusts it, which its CLI cannot show.
 pub const CODEX_TRUST: &str =
@@ -40,17 +40,17 @@ pub const AGENTS: [Agent; 2] = [
         "claude",
         [
             "claude plugin marketplace add robosled/robosled",
-            "claude plugin install coreslot@coreslot",
+            "claude plugin install robosled@robosled",
         ],
-        "undo: claude plugin uninstall coreslot@coreslot",
+        "undo: claude plugin uninstall robosled@robosled",
     ),
     (
         "codex",
         [
             "codex plugin marketplace add robosled/robosled",
-            "codex plugin add coreslot@coreslot",
+            "codex plugin add robosled@robosled",
         ],
-        "undo: codex plugin remove coreslot@coreslot; then: trust it in /hooks (again after each update)",
+        "undo: codex plugin remove robosled@robosled; then: trust it in /hooks (again after each update)",
     ),
 ];
 
@@ -164,7 +164,7 @@ pub fn run(apply: bool, io: &mut Io) -> ExitStatus {
         text += &format!("  ({after})\n");
     }
     if !agents.is_empty() {
-        text += "coreslot setup --apply runs these commands.\n";
+        text += "robosled setup --apply runs these commands.\n";
     }
     text += &format!(
         "\nFor any other agent, add this to the instructions file it reads:\n\n{AGENTS_SNIPPET}\n\n\
@@ -191,7 +191,7 @@ pub fn run(apply: bool, io: &mut Io) -> ExitStatus {
                     .map_or("was killed by a signal".into(), |n| format!("exited {n}")),
                 Err(e) => format!("did not start: {e}"),
             };
-            let said = io.err(&format!("coreslot: setup: {c} {failed}"));
+            let said = io.err(&format!("robosled: setup: {c} {failed}"));
             return said.err().unwrap_or(ExitStatus::DoctorProblem);
         }
     }

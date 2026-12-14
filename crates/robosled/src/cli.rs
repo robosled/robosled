@@ -4,15 +4,15 @@ use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
 use std::time::Duration;
 
-use coreslot_core::engine::cancel::TicketRef;
-use coreslot_core::engine::order::Place;
-use coreslot_core::spec::{
+use lexopt::Arg::{Long, Short, Value};
+use robosled_core::engine::cancel::TicketRef;
+use robosled_core::engine::order::Place;
+use robosled_core::spec::{
     HoldName, Label, LabelError, MAX_LABEL_BYTES, Mib, PoolName, TicketId, Untrusted, WallNs,
     parse_digits, parse_size,
 };
-use coreslot_core::wire::escape::escape_human;
-use coreslot_core::wire::names::TicketName;
-use lexopt::Arg::{Long, Short, Value};
+use robosled_core::wire::escape::escape_human;
+use robosled_core::wire::names::TicketName;
 
 /// One invocation, parsed.
 pub enum Command {
@@ -155,19 +155,19 @@ pub struct UsageError {
 }
 
 impl UsageError {
-    /// What stderr shows: `coreslot: <msg>`, then the usage.
+    /// What stderr shows: `robosled: <msg>`, then the usage.
     pub fn text(&self) -> String {
         match &self.msg {
-            Some(msg) => format!("coreslot: {msg}\n{}", self.usage),
+            Some(msg) => format!("robosled: {msg}\n{}", self.usage),
             None => self.usage.to_owned(),
         }
     }
 }
 
 pub const USAGE: &str =
-    "coreslot: a memory-aware queue for the heavy commands coding agents run in parallel
+    "robosled: a memory-aware queue for the heavy commands coding agents run in parallel
 
-usage: coreslot <command> [arguments]
+usage: robosled <command> [arguments]
 
 commands:
   run      run a command inside the budget
@@ -190,20 +190,20 @@ commands:
 https://github.com/robosled/robosled";
 
 const RUN_USAGE: &str =
-    "usage: coreslot run --restart=yes|no [--mem SIZE] [--label L] [--timeout D]
+    "usage: robosled run --restart=yes|no [--mem SIZE] [--label L] [--timeout D]
        [--on-timeout run|fail] [--no-wait] [--strict] [--where local|auto]
        -- COMMAND...";
 
 /// What `run --help` prints: the synopsis, then each option with its default.
 pub const RUN_HELP: &str =
-    "usage: coreslot run --restart=yes|no [--mem SIZE] [--label L] [--timeout D]
+    "usage: robosled run --restart=yes|no [--mem SIZE] [--label L] [--timeout D]
        [--on-timeout run|fail] [--no-wait] [--strict] [--where local|auto]
        -- COMMAND...
 
 Runs COMMAND once the budget grants it the memory it needs.
 
-  --restart=yes|no      required for a command that coreslot could stop. When memory runs
-                        short, coreslot kills the newest commands and runs them again from
+  --restart=yes|no      required for a command that robosled could stop. When memory runs
+                        short, robosled kills the newest commands and runs them again from
                         scratch. yes: the command is safe to kill at any moment and to run
                         again (tests, builds, linters, type checks). no: never stop it; it
                         changes the world outside its own output (databases, migrations,
@@ -234,87 +234,87 @@ Runs COMMAND once the budget grants it the memory it needs.
                         needs.toml says; auto lets it go to any machine of the pool (default
                         the label's where)";
 
-const STATUS_USAGE: &str = "usage: coreslot status [--json] [--docker]
+const STATUS_USAGE: &str = "usage: robosled status [--json] [--docker]
 
 --docker reads Docker Desktop's VM and its running containers from the Docker socket.";
 
-const CANCEL_USAGE: &str = "usage: coreslot cancel <ticket-id>
-       coreslot cancel --label LABEL";
+const CANCEL_USAGE: &str = "usage: robosled cancel <ticket-id>
+       robosled cancel --label LABEL";
 
-const START_USAGE: &str = "usage: coreslot start <ticket-id>
+const START_USAGE: &str = "usage: robosled start <ticket-id>
 
 Starts a waiting job now, ahead of the queue, whatever memory is free. Its full
 need still counts, so other jobs wait until memory frees up; if memory runs out,
 the watchdog may stop it as it would any job that queued when it did.";
 
 pub const MOVE_USAGE: &str =
-    "usage: coreslot move <ticket-id> --first | --last | --before <ticket-id> | --after <ticket-id>
-       coreslot move --label LABEL --first | --last | --before <ticket-id> | --after <ticket-id>
+    "usage: robosled move <ticket-id> --first | --last | --before <ticket-id> | --after <ticket-id>
+       robosled move --label LABEL --first | --last | --before <ticket-id> | --after <ticket-id>
 
 Changes a waiting ticket's place in the queue without ending its run: --first and --last put it
 ahead of or behind every ticket waiting now, --before and --after next to another one. Tickets
 that arrive later queue behind it as usual.";
 
-const QUIET_USAGE: &str = "usage: coreslot quiet <id> [--off]
+const QUIET_USAGE: &str = "usage: robosled quiet <id> [--off]
 
-Marks a waiting or running job, by the id coreslot status shows: while it runs,
+Marks a waiting or running job, by the id robosled status shows: while it runs,
 no other job starts; jobs already running go on. A waiting job keeps its place
 and acts once it starts. The window ends when the job ends, however it ends, or
 with --off.";
 
-const NO_STOP_USAGE: &str = "usage: coreslot no-stop <id> [--off]
+const NO_STOP_USAGE: &str = "usage: robosled no-stop <id> [--off]
 
-Marks a waiting or running job, by the id coreslot status shows, so that the
+Marks a waiting or running job, by the id robosled status shows, so that the
 watchdog never stops it; a round stops another job instead, or none.";
 
-const TRIM_USAGE: &str = "usage: coreslot trim <hold-id> [--to SIZE]
+const TRIM_USAGE: &str = "usage: robosled trim <hold-id> [--to SIZE]
 
-Asks a running job's coreslot run to lower the job's reservation to what its
+Asks a running job's robosled run to lower the job's reservation to what its
 command uses, and to follow it from then on, up to what it asked for; with --to
 (such as 6G or 6144M, at most what it asked for), to keep at least SIZE. The id
-is the one coreslot status shows on the hold's line.";
+is the one robosled status shows on the hold's line.";
 
-const STOP_USAGE: &str = "usage: coreslot stop <hold-id>";
+const STOP_USAGE: &str = "usage: robosled stop <hold-id>";
 
-const WATCH_USAGE: &str = "usage: coreslot watch observe | enforce
-       coreslot watch config";
+const WATCH_USAGE: &str = "usage: robosled watch observe | enforce
+       robosled watch config";
 
-const MEMORY_USAGE: &str = "usage: coreslot memory [<N>%]
+const MEMORY_USAGE: &str = "usage: robosled memory [<N>%]
 
 Keeps N % of this machine's memory free for your own work, until set again: N is
-a whole number from 0 (the default: coreslot may use all of it) to 100 (nothing
-new starts). Without N, prints the reserve and what everything outside coreslot
+a whole number from 0 (the default: robosled may use all of it) to 100 (nothing
+new starts). Without N, prints the reserve and what everything outside robosled
 uses. A running job is never stopped for it; new ones wait.";
 
-const DOCTOR_USAGE: &str = "usage: coreslot doctor [--clear] [--reset]
+const DOCTOR_USAGE: &str = "usage: robosled doctor [--clear] [--reset]
 
 Checks the state directory and the configuration, then reports the coding agents and the pool.
 
   --clear  remove the degraded record, after which runs use the budget again
   --reset  recreate the state directory as this format, when nothing in it is live";
 
-const SETUP_USAGE: &str = "usage: coreslot setup [--apply]
+const SETUP_USAGE: &str = "usage: robosled setup [--apply]
 
-Prints the commands that install coreslot's hook for the coding agents on PATH (claude, codex),
+Prints the commands that install robosled's hook for the coding agents on PATH (claude, codex),
 then the lines any other agent adds to the instructions file it reads.
 
   --apply  run those commands, one at a time, stopping at the first that fails; then run
            doctor";
 
-const STATS_USAGE: &str = "usage: coreslot stats [--label LABEL] [--json]
+const STATS_USAGE: &str = "usage: robosled stats [--label LABEL] [--json]
 
 Shows, per label, the window of its last 20 counted runs in the run log, the
 need run learns from it, and the label's entry in needs.toml.";
 
-const REPORT_USAGE: &str = "usage: coreslot report [--days N] [--json]
+const REPORT_USAGE: &str = "usage: robosled report [--days N] [--json]
 
 Summarizes the run log's last N days (default 7): runs, waits, memory stops and
 the heaviest labels. It does not measure what the runs would have done without
-coreslot.";
+robosled.";
 
-const VERSION_USAGE: &str = "usage: coreslot version
+const VERSION_USAGE: &str = "usage: robosled version
 
-Prints the version and the protocol formats this coreslot implements.";
+Prints the version and the protocol formats this robosled implements.";
 
 /// What `--timeout` wants, and what `--mem` wants.
 const NEVER: &str = "want a duration of 0 or more (0 means no limit)";
@@ -349,7 +349,7 @@ fn command(a: &mut Args) -> Result<Command, Stop> {
     };
     let bad_move =
         "move takes a ticket id or --label, and one of --first, --last, --before, --after";
-    let bad_stop = "stop takes one hold id (the id coreslot status shows on a hold's line)";
+    let bad_stop = "stop takes one hold id (the id robosled status shows on a hold's line)";
     Ok(match name.to_str().unwrap_or_default() {
         "run" => {
             let spec = "restart= mem= label= timeout= on-timeout= no-wait strict where= from= \
@@ -618,11 +618,11 @@ impl Args {
     fn ticket(&self, v: &OsStr, what: &str) -> Result<TicketId, Stop> {
         let name = TicketName::parse(v.as_encoded_bytes());
         name.map(|n| n.id)
-            .ok_or_else(|| self.not_id(v, what, "the id column of `coreslot status`"))
+            .ok_or_else(|| self.not_id(v, what, "the id column of `robosled status`"))
     }
 
     fn hold(&self, v: &OsStr) -> Result<HoldName, Stop> {
-        let column = "the id coreslot status shows on a hold's line";
+        let column = "the id robosled status shows on a hold's line";
         HoldName::parse(v.as_encoded_bytes()).ok_or_else(|| self.not_id(v, "a hold id", column))
     }
 
@@ -884,9 +884,9 @@ pub mod tests {
         --version => version
         help => help None
         --help => help None
-        run --restart=yes -h => help Some("usage: coreslot run --restart=yes|no ")
-        no-stop --help => help Some("usage: coreslot no-stop <id> ")
-        version --help => help Some("usage: coreslot version")
+        run --restart=yes -h => help Some("usage: robosled run --restart=yes|no ")
+        no-stop --help => help Some("usage: robosled no-stop <id> ")
+        version --help => help Some("usage: robosled version")
     "#;
 
     /// What is refused, and the message. Every option the rewrite removed is refused like any
@@ -947,7 +947,7 @@ pub mod tests {
         quiet => quiet takes one ticket or hold id
         trim => trim takes one hold id
         trim % --to 0 => --to 0: want a size of more than 0, such as 6G or 6144M
-        stop % % => stop takes one hold id (the id coreslot status shows on a hold's line)
+        stop % % => stop takes one hold id (the id robosled status shows on a hold's line)
         watch off => watch takes observe, enforce or config
         memory 20 => memory takes a whole percent from 0% to 100%, such as 20%
         memory --reserve 4G => invalid option '--reserve'
@@ -956,8 +956,8 @@ pub mod tests {
         version extra => version takes no arguments
         pool-serve x => pool-serve takes no arguments
         pool-stage x => pool-stage takes no arguments
-        cancel xESC => "x\x1b" is not a ticket id (the id column of `coreslot status`)
-        stop @x => "00000000000000000001-0000000002-000003x" is not a hold id (the id coreslot status shows on a hold's line)
+        cancel xESC => "x\x1b" is not a ticket id (the id column of `robosled status`)
+        stop @x => "00000000000000000001-0000000002-000003x" is not a hold id (the id robosled status shows on a hold's line)
     "#;
 
     /// Mutation: accept a number with no unit, and the `90` case reddens.

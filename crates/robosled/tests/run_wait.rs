@@ -1,4 +1,4 @@
-//! `coreslot run` from its options to its grant, through the built binary on a temporary state
+//! `robosled run` from its options to its grant, through the built binary on a temporary state
 //! directory: admitted, waiting behind a holder, refused at once, out of time, interrupted, and
 //! the label and need its options give.
 
@@ -12,8 +12,8 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
-use coreslot_core::store::Store;
-use coreslot_core::store::publish::HoldLock;
+use robosled_core::store::Store;
+use robosled_core::store::publish::HoldLock;
 use support::{BOUND, Run, Scratch, until};
 
 const ADVICE: &str =
@@ -21,7 +21,7 @@ const ADVICE: &str =
 const HOLDER: &str = "x\\x1b[2J pid";
 
 impl Scratch {
-    /// `coreslot run LINE` on this state directory, in this directory, with no coreslot context
+    /// `robosled run LINE` on this state directory, in this directory, with no robosled context
     /// inherited but `env`, `path` as its `PATH` when given, and its stderr in a file.
     fn start(&self, line: &str, path: Option<&str>, stdin: Stdio, env: &[(&str, &Path)]) -> Run {
         static RUNS: AtomicU32 = AtomicU32::new(0);
@@ -44,7 +44,7 @@ impl Scratch {
         }
     }
 
-    /// `coreslot run LINE` to its end: its exit code and stderr.
+    /// `robosled run LINE` to its end: its exit code and stderr.
     fn run(&self, line: &str) -> (i32, String) {
         self.start(line, None, Stdio::null(), &[]).ended()
     }
@@ -87,8 +87,8 @@ impl Run {
 /// `err` after its first line, the notice that 999999 GiB is more than the machine has.
 fn past_over(err: &str) -> &str {
     let (over, rest) = err.split_once('\n').unwrap();
-    let starts = "coreslot: needs 999999 GiB, more than the ";
-    let ends = " the machine has above its reserve; starts only when no other coreslot job runs \
+    let starts = "robosled: needs 999999 GiB, more than the ";
+    let ends = " the machine has above its reserve; starts only when no other robosled job runs \
                 and the reserve is free";
     assert!(over.starts_with(starts) && over.ends_with(ends), "{err}");
     rest
@@ -144,7 +144,7 @@ fn one_that_does_not_fit_waits_for_the_holder() {
     let err = run.stderr();
     let line = past_over(&err);
     let (head, tail) = line.split_once("; holders: ").unwrap();
-    let want = "coreslot: waiting for mem 999999 GiB: position 1 (0s); needs 999999 GiB, ";
+    let want = "robosled: waiting for mem 999999 GiB: position 1 (0s); needs 999999 GiB, ";
     assert!(head.starts_with(want), "{line}");
     let want = format!("{HOLDER} {} mem 1 MiB (", std::process::id());
     let note = "s); stdin is a pipe: if the command writing it holds a grant, ";
@@ -155,7 +155,7 @@ fn one_that_does_not_fit_waits_for_the_holder() {
     assert_eq!((code, err.lines().count()), (0, 3), "{err}");
     let fixed = "; its need is fixed at 999999 GiB\n";
     assert!(
-        err.contains("\ncoreslot: true peaked at ") && err.ends_with(fixed),
+        err.contains("\nrobosled: true peaked at ") && err.ends_with(fixed),
         "{err}"
     );
     assert!(!s.0.join("ran").exists() && s.queue().is_empty());
@@ -167,7 +167,7 @@ fn no_wait_refuses() {
     let s = Scratch::new("no-wait");
     let holder = s.hold();
     let (code, err) = s.run("--restart=yes --no-wait --mem 999999G -- true");
-    let refusal = "coreslot: not admitted at once (--no-wait); holders:";
+    let refusal = "robosled: not admitted at once (--no-wait); holders:";
     let want = format!("{refusal} {HOLDER} {} mem 1 MiB (0s)\n", std::process::id());
     assert_eq!(
         (code, past_over(&err), s.queue()),
@@ -184,7 +184,7 @@ fn a_timeout_refuses() {
     let started = Instant::now();
     let (code, err) = s.run("--restart=yes --timeout 1s --on-timeout fail --mem 999999G -- true");
     let last = err.lines().last().unwrap_or_default();
-    let refusal = "coreslot: not admitted within 1s (--timeout); refusing";
+    let refusal = "robosled: not admitted within 1s (--timeout); refusing";
     assert_eq!((code, last, s.queue()), (75, refusal, vec![]), "{err}");
     assert!(started.elapsed() < Duration::from_secs(3));
     holder.release();
@@ -218,7 +218,7 @@ fn sigint_while_waiting_withdraws() {
     let (code, err) = run.ended();
     assert_eq!(code, 130, "{err}");
     assert!(
-        err.ends_with("coreslot: interrupted while waiting\n"),
+        err.ends_with("robosled: interrupted while waiting\n"),
         "{err}"
     );
     assert_eq!(s.queue(), Vec::<String>::new());
@@ -233,9 +233,9 @@ fn sigint_while_waiting_withdraws() {
 fn restart_is_required_where_a_stop_could_reach() {
     let s = Scratch::new("restart");
     let (code, err) = s.run("--mem 64M -- true");
-    let want = "When unsure, --restart=no.\nusage: coreslot run ";
+    let want = "When unsure, --restart=no.\nusage: robosled run ";
     assert!(
-        code == 64 && err.starts_with("coreslot: --restart is required: "),
+        code == 64 && err.starts_with("robosled: --restart is required: "),
         "{err}"
     );
     assert!(err.contains(want) && s.queue().is_empty(), "{err}");
@@ -246,7 +246,7 @@ fn restart_is_required_where_a_stop_could_reach() {
     std::fs::write(&needs, "[needs\n").unwrap();
     let (code, err) = s.run("--restart=no --label keep -- true");
     assert_eq!((code, err.lines().count()), (0, 1), "{err}");
-    let notice = err.starts_with("coreslot: needs file ") && err.ends_with("; ignoring it\n");
+    let notice = err.starts_with("robosled: needs file ") && err.ends_with("; ignoring it\n");
     assert!(notice, "{err}");
 }
 
@@ -259,8 +259,8 @@ fn restart_is_required_where_a_stop_could_reach() {
 #[cfg(feature = "testhooks")]
 #[test]
 fn a_cancel_found_after_a_busy_section_leaves_the_ticket_dead() {
-    use coreslot_core::wire::names::TicketName;
-    use coreslot_sys::fs::try_lock_exclusive;
+    use robosled_core::wire::names::TicketName;
+    use robosled_sys::fs::try_lock_exclusive;
     use std::os::fd::AsFd;
 
     let s = Scratch::new("cancel-busy");
@@ -268,8 +268,8 @@ fn a_cancel_found_after_a_busy_section_leaves_the_ticket_dead() {
     let holder = s.hold();
     let pause = Path::new("ticket.refreshed");
     let env = [
-        ("CORESLOT_TESTHOOK_DIR", &*hooks),
-        ("CORESLOT_TESTHOOK_PAUSE", pause),
+        ("ROBOSLED_TESTHOOK_DIR", &*hooks),
+        ("ROBOSLED_TESTHOOK_PAUSE", pause),
     ];
     let line = "--restart=yes --mem 999999G -- true";
     let run = s.start(line, None, Stdio::null(), &env);
@@ -284,7 +284,7 @@ fn a_cancel_found_after_a_busy_section_leaves_the_ticket_dead() {
     let id = TicketName::parse(file.as_bytes()).unwrap().id.format();
     let cancel = Command::new(support::BIN)
         .args(["cancel", &id])
-        .env("CORESLOT_STATE_DIR", s.state())
+        .env("ROBOSLED_STATE_DIR", s.state())
         .output()
         .unwrap();
     assert!(cancel.status.success(), "{cancel:?}");

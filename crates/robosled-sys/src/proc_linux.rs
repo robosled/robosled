@@ -278,7 +278,7 @@ mod tests {
     // entry is skipped, red.
     #[test]
     fn a_child_named_with_an_invalid_byte_is_listed() {
-        let dir = std::env::temp_dir().join(format!("coreslot-sys-name-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("robosled-sys-name-{}", std::process::id()));
         fs::create_dir_all(&dir).expect("makes the directory");
         let link = dir.join(OsStr::from_bytes(b"\xffsh"));
         std::os::unix::fs::symlink("/bin/sh", &link).expect("links /bin/sh");
@@ -322,7 +322,7 @@ mod tests {
     // bytes; return the buffer's length, not the bytes read, and the short one reads 4096.
     #[test]
     fn the_listing_reads_each_stat_whole() {
-        let path = std::env::temp_dir().join(format!("coreslot-sys-read-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("robosled-sys-read-{}", std::process::id()));
         let long: Vec<u8> = (0..3000u32).map(|i| b'a' + (i % 26) as u8).collect();
         let mut buf = Vec::new();
         let mut read = |text: &[u8]| {
@@ -356,7 +356,7 @@ mod tests {
         }
     }
 
-    const TOUCH: &str = "CORESLOT_SYS_TEST_TOUCH";
+    const TOUCH: &str = "ROBOSLED_SYS_TEST_TOUCH";
 
     #[test]
     #[ignore = "a helper that a_child_that_touches_64_mib_shows_it starts in a child process"]

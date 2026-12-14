@@ -7,7 +7,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::time::Duration;
 
-use coreslot_sys::fs::{Dir, Kind, OpenHow};
+use robosled_sys::fs::{Dir, Kind, OpenHow};
 
 use crate::errors::{Op, StateError};
 use crate::store::Store;
@@ -220,7 +220,7 @@ mod tests {
         let queue = s.state().join("queue");
         std::os::unix::fs::symlink(s.state().join("admit.lock"), queue.join(id(3).format()))
             .unwrap();
-        std::fs::write(s.state().join("FORMAT"), "coreslot-protocol 7\n").unwrap();
+        std::fs::write(s.state().join("FORMAT"), "robosled-protocol 7\n").unwrap();
         let lock = std::fs::metadata(s.state().join("admit.lock"))
             .unwrap()
             .ino();
@@ -240,7 +240,7 @@ mod tests {
         let got: Vec<String> = tree(&s.state()).into_iter().map(|(n, _)| n).collect();
         assert_eq!(got, want);
         let format = std::fs::read(s.state().join("FORMAT")).unwrap();
-        assert_eq!(format, b"coreslot-protocol 8\n");
+        assert_eq!(format, b"robosled-protocol 8\n");
         let after = std::fs::metadata(s.state().join("admit.lock"))
             .unwrap()
             .ino();

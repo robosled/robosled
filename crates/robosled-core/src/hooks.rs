@@ -63,9 +63,9 @@ hooks! {
 
 /// The hooks' environment, read once by the first call:
 ///
-/// - `CORESLOT_TESTHOOK_DIR`: the directory of the pause handshake files and of the two files below.
-/// - `CORESLOT_TESTHOOK_PAUSE`: comma-separated names of the points to pause at.
-/// - `CORESLOT_TESTHOOK_REALTIME_OFFSET`: a Go duration added to the wall clock.
+/// - `ROBOSLED_TESTHOOK_DIR`: the directory of the pause handshake files and of the two files below.
+/// - `ROBOSLED_TESTHOOK_PAUSE`: comma-separated names of the points to pause at.
+/// - `ROBOSLED_TESTHOOK_REALTIME_OFFSET`: a Go duration added to the wall clock.
 /// - `<dir>/realtime-offset`: while it exists, its Go duration replaces the variable's; it is
 ///   re-read whenever its size or mtime changes, so a test steps the wall clock of every running
 ///   process at once.
@@ -74,11 +74,11 @@ hooks! {
 ///   `PostKillS` and `TrimWindowS` carry what the suite once set in a configuration file,
 ///   `TailFloorS` and `TailDefaultS` the reservation window's floor and default, and
 ///   `FailListing` makes the next N listings fail.
-/// - `CORESLOT_TESTHOOK_HEADROOM_MIB`: a decimal number of MiB that replaces the kernel's headroom.
-/// - `CORESLOT_TESTHOOK_DOCKER_SOCKET`: the one Docker socket a run under a state directory
+/// - `ROBOSLED_TESTHOOK_HEADROOM_MIB`: a decimal number of MiB that replaces the kernel's headroom.
+/// - `ROBOSLED_TESTHOOK_DOCKER_SOCKET`: the one Docker socket a run under a state directory
 ///   override may read.
-/// - `CORESLOT_TESTHOOK_GETENT`, `CORESLOT_TESTHOOK_PASSWD_MISS`: the getent substitutes.
-/// - `CORESLOT_TESTHOOK_PANIC`: the site at which `panic_at` panics.
+/// - `ROBOSLED_TESTHOOK_GETENT`, `ROBOSLED_TESTHOOK_PASSWD_MISS`: the getent substitutes.
+/// - `ROBOSLED_TESTHOOK_PANIC`: the site at which `panic_at` panics.
 #[cfg(feature = "testhooks")]
 mod imp {
     use std::collections::HashMap;
@@ -104,7 +104,7 @@ mod imp {
 
     pub(super) fn install() {
         hooks();
-        coreslot_sys::testhook::set(super::point);
+        robosled_sys::testhook::set(super::point);
     }
 
     pub(super) struct Hooks {
@@ -123,19 +123,19 @@ mod imp {
         /// The hooks `var` names; an empty variable is an unset one.
         pub(super) fn from_env(var: impl Fn(&str) -> Option<OsString>) -> Hooks {
             let var = |name: &str| var(name).filter(|v| !v.is_empty());
-            let getent = var("CORESLOT_TESTHOOK_GETENT").map(PathBuf::from);
-            let passwd_miss = var("CORESLOT_TESTHOOK_PASSWD_MISS").is_some();
+            let getent = var("ROBOSLED_TESTHOOK_GETENT").map(PathBuf::from);
+            let passwd_miss = var("ROBOSLED_TESTHOOK_PASSWD_MISS").is_some();
             Hooks {
-                dir: var("CORESLOT_TESTHOOK_DIR").map(PathBuf::from),
-                pause: var("CORESLOT_TESTHOOK_PAUSE"),
-                offset: var("CORESLOT_TESTHOOK_REALTIME_OFFSET"),
-                headroom: var("CORESLOT_TESTHOOK_HEADROOM_MIB"),
-                docker_socket: var("CORESLOT_TESTHOOK_DOCKER_SOCKET").map(PathBuf::from),
+                dir: var("ROBOSLED_TESTHOOK_DIR").map(PathBuf::from),
+                pause: var("ROBOSLED_TESTHOOK_PAUSE"),
+                offset: var("ROBOSLED_TESTHOOK_REALTIME_OFFSET"),
+                headroom: var("ROBOSLED_TESTHOOK_HEADROOM_MIB"),
+                docker_socket: var("ROBOSLED_TESTHOOK_DOCKER_SOCKET").map(PathBuf::from),
                 getent: (getent.is_some() || passwd_miss).then_some(GetentHook {
                     getent,
                     passwd_miss,
                 }),
-                panic: var("CORESLOT_TESTHOOK_PANIC"),
+                panic: var("ROBOSLED_TESTHOOK_PANIC"),
                 offset_file: FileCache(Mutex::new(None)),
                 readings_file: FileCache(Mutex::new(None)),
             }
@@ -181,7 +181,7 @@ mod imp {
             self.offset.as_ref().map_or(0, |v| {
                 let d = parse_go_duration(v.as_bytes());
                 d.unwrap_or_else(|| {
-                    panic!("testhooks: CORESLOT_TESTHOOK_REALTIME_OFFSET: invalid duration {v:?}")
+                    panic!("testhooks: ROBOSLED_TESTHOOK_REALTIME_OFFSET: invalid duration {v:?}")
                 })
             })
         }
@@ -193,7 +193,7 @@ mod imp {
                 .ok()
                 .and_then(|s| s.parse().ok());
             let n = n.unwrap_or_else(|| {
-                panic!("testhooks: CORESLOT_TESTHOOK_HEADROOM_MIB: {v:?} is not a number")
+                panic!("testhooks: ROBOSLED_TESTHOOK_HEADROOM_MIB: {v:?} is not a number")
             });
             Some(Mib(u64::try_from(n).unwrap_or(0)))
         }
@@ -306,10 +306,10 @@ mod tests {
     use std::process::{Child, Command, ExitStatus};
     use std::time::{Duration, Instant};
 
-    const MODE: &str = "CORESLOT_HOOKS_TEST_HELPER";
+    const MODE: &str = "ROBOSLED_HOOKS_TEST_HELPER";
 
     fn scratch(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("coreslot-hooks-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("robosled-hooks-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
@@ -360,7 +360,7 @@ mod tests {
         }
         super::install();
         super::point("admit.after-enter");
-        coreslot_sys::testhook::point("reap.after-wait");
+        robosled_sys::testhook::point("reap.after-wait");
         #[cfg(not(feature = "testhooks"))]
         {
             super::panic_at("sampler");
@@ -383,17 +383,17 @@ mod tests {
         fs::write(dir.join("realtime-offset"), "1h").unwrap();
         fs::write(dir.join("readings"), "SwapFreeMiB 1\n").unwrap();
         let vars = [
-            ("CORESLOT_TESTHOOK_DIR", dir.as_os_str()),
-            ("CORESLOT_TESTHOOK_PAUSE", "admit.after-enter".as_ref()),
-            ("CORESLOT_TESTHOOK_REALTIME_OFFSET", "-5m".as_ref()),
-            ("CORESLOT_TESTHOOK_GETENT", "/tmp/fake-getent".as_ref()),
-            ("CORESLOT_TESTHOOK_PASSWD_MISS", "1".as_ref()),
-            ("CORESLOT_TESTHOOK_HEADROOM_MIB", "4096".as_ref()),
+            ("ROBOSLED_TESTHOOK_DIR", dir.as_os_str()),
+            ("ROBOSLED_TESTHOOK_PAUSE", "admit.after-enter".as_ref()),
+            ("ROBOSLED_TESTHOOK_REALTIME_OFFSET", "-5m".as_ref()),
+            ("ROBOSLED_TESTHOOK_GETENT", "/tmp/fake-getent".as_ref()),
+            ("ROBOSLED_TESTHOOK_PASSWD_MISS", "1".as_ref()),
+            ("ROBOSLED_TESTHOOK_HEADROOM_MIB", "4096".as_ref()),
             (
-                "CORESLOT_TESTHOOK_DOCKER_SOCKET",
+                "ROBOSLED_TESTHOOK_DOCKER_SOCKET",
                 "/tmp/docker.sock".as_ref(),
             ),
-            ("CORESLOT_TESTHOOK_PANIC", "sampler".as_ref()),
+            ("ROBOSLED_TESTHOOK_PANIC", "sampler".as_ref()),
         ];
         let status = exit(&mut start_helper(&vars));
         assert!(status.success(), "a hook acted without the feature");
@@ -453,8 +453,8 @@ mod tests {
             let dir = scratch("point");
             let pause = OsStr::new("admit.before-enter,reap.after-wait");
             let mut child = start_helper(&[
-                ("CORESLOT_TESTHOOK_DIR", dir.as_os_str()),
-                ("CORESLOT_TESTHOOK_PAUSE", pause),
+                ("ROBOSLED_TESTHOOK_DIR", dir.as_os_str()),
+                ("ROBOSLED_TESTHOOK_PAUSE", pause),
             ]);
             let pid = child.0.id();
             let [reached, go] =
@@ -487,8 +487,8 @@ mod tests {
             );
             let fake = "/tmp/fake-getent";
             let h = hooks(&[
-                ("CORESLOT_TESTHOOK_REALTIME_OFFSET", "-90s"),
-                ("CORESLOT_TESTHOOK_GETENT", fake),
+                ("ROBOSLED_TESTHOOK_REALTIME_OFFSET", "-90s"),
+                ("ROBOSLED_TESTHOOK_GETENT", fake),
             ]);
             assert_eq!(h.realtime_offset_ns(), -90 * S);
             let want = GetentHook {
@@ -496,7 +496,7 @@ mod tests {
                 passwd_miss: false,
             };
             assert_eq!(h.getent, Some(want));
-            let h = hooks(&[("CORESLOT_TESTHOOK_PASSWD_MISS", "1")]);
+            let h = hooks(&[("ROBOSLED_TESTHOOK_PASSWD_MISS", "1")]);
             assert_eq!(
                 h.getent,
                 Some(GetentHook {
@@ -513,8 +513,8 @@ mod tests {
         fn realtime_offset_file_steps() {
             let dir = scratch("offset");
             let h = hooks(&[
-                ("CORESLOT_TESTHOOK_DIR", dir.to_str().unwrap()),
-                ("CORESLOT_TESTHOOK_REALTIME_OFFSET", "-90s"),
+                ("ROBOSLED_TESTHOOK_DIR", dir.to_str().unwrap()),
+                ("ROBOSLED_TESTHOOK_REALTIME_OFFSET", "-90s"),
             ]);
             let (path, t) = (dir.join(OFFSET_FILE), SystemTime::now());
             assert_eq!(
@@ -544,7 +544,7 @@ mod tests {
         #[test]
         fn readings_file_steps() {
             let dir = scratch("readings");
-            let h = hooks(&[("CORESLOT_TESTHOOK_DIR", dir.to_str().unwrap())]);
+            let h = hooks(&[("ROBOSLED_TESTHOOK_DIR", dir.to_str().unwrap())]);
             let (path, t) = (dir.join(READINGS_FILE), SystemTime::now());
             assert_eq!(h.reading("SwapFreeMiB"), None, "without the file");
             step(&path, "SwapFreeMiB 100\nTrimWindowS -5\n", t);

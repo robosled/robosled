@@ -1,4 +1,4 @@
-//! `coreslot run`: the options made into a request, the wait for its grant, then the command
+//! `robosled run`: the options made into a request, the wait for its grant, then the command
 //! inside it.
 
 pub mod child;
@@ -23,21 +23,21 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use coreslot_core::config;
-use coreslot_core::engine::Engine;
-use coreslot_core::engine::decide::How;
-use coreslot_core::engine::env::child_env;
-use coreslot_core::engine::errors::{Open, Refusal};
-use coreslot_core::engine::grant::Grant;
-use coreslot_core::engine::nested::{Nested, NestedMiss, decide_nested};
-use coreslot_core::errors::StateError;
-use coreslot_core::hooks;
-use coreslot_core::memsample::{Reading, Sampler};
-use coreslot_core::spec::{Pid, ProcRoot, Request, WallNs};
-use coreslot_core::store::Store;
-use coreslot_core::telemetry::{Event, Fields};
-use coreslot_sys::event::{Event as Woke, EventLoop};
-use coreslot_sys::spawn::{
+use robosled_core::config;
+use robosled_core::engine::Engine;
+use robosled_core::engine::decide::How;
+use robosled_core::engine::env::child_env;
+use robosled_core::engine::errors::{Open, Refusal};
+use robosled_core::engine::grant::Grant;
+use robosled_core::engine::nested::{Nested, NestedMiss, decide_nested};
+use robosled_core::errors::StateError;
+use robosled_core::hooks;
+use robosled_core::memsample::{Reading, Sampler};
+use robosled_core::spec::{Pid, ProcRoot, Request, WallNs};
+use robosled_core::store::Store;
+use robosled_core::telemetry::{Event, Fields};
+use robosled_sys::event::{Event as Woke, EventLoop};
+use robosled_sys::spawn::{
     Child, shield_inherited_hold, stdin_is_foreground_terminal, take_inherited,
 };
 use serde::Deserialize;
@@ -73,7 +73,7 @@ pub fn run(opts: &RunOpts, io: &mut Io) -> ExitStatus {
     let asked = request::request(opts, paths.as_ref(), seen.as_ref(), io);
     let events = match EventLoop::new(&signals::watched()) {
         Ok(events) => events,
-        Err(e) => return said(io, &format!("coreslot: run: cannot watch signals: {e}")),
+        Err(e) => return said(io, &format!("robosled: run: cannot watch signals: {e}")),
     };
     let nested = decide_nested(&env, &mut Sampler::new(), seen.as_ref());
     if let Nested::Own { .. } = nested {
@@ -248,10 +248,10 @@ pub fn or_dash(n: Option<u64>) -> String {
     n.map_or_else(|| "-".to_owned(), |n| n.to_string())
 }
 
-/// Says `coreslot: run: <what>`, an internal error before the command's start.
+/// Says `robosled: run: <what>`, an internal error before the command's start.
 fn internal(io: &mut Io, launch: &mut Launch<'_>, what: &str) -> ExitStatus {
     launch.why = Some("internal");
-    said(io, &format!("coreslot: run: {what}"))
+    said(io, &format!("robosled: run: {what}"))
 }
 
 /// A state error or another format `e` of the run of `req`: under `--strict` a refusal,
@@ -325,14 +325,14 @@ pub(super) fn run_granted(
     );
     let stopped = e.measured.as_ref().is_some_and(|m| m.stopped.is_some());
     if e.killed() && !stopped {
-        let _ = io.err("coreslot: ended by SIGKILL from outside coreslot; not restarted");
+        let _ = io.err("robosled: ended by SIGKILL from outside robosled; not restarted");
     }
     let (name, need) = (grant.name.clone(), grant.need);
     if let Err(err @ (StateError::NotLinked { .. } | StateError::OtherInode { .. })) =
         grant.release()
     {
         let line = format!(
-            "coreslot: state error at release: {}; nothing more was written into the state \
+            "robosled: state error at release: {}; nothing more was written into the state \
              directory, not even the run log",
             err.text()
         );
@@ -376,7 +376,7 @@ pub(super) fn start_ticking(
     }
     let terminal = launch.same_group || stdin_is_foreground_terminal();
     // The kernel's clock, unshifted: the tree is found by the start time the kernel lists.
-    let (started, at) = (WallNs(coreslot_sys::host::wall_ns()), RealClock.now().mono);
+    let (started, at) = (WallNs(robosled_sys::host::wall_ns()), RealClock.now().mono);
     let child = match child::start(launch, env, hold.or(launch.kept), terminal) {
         Ok(child) => child,
         Err(e) => {
@@ -422,7 +422,7 @@ fn second(tick: &mut Option<Tick<'_>>, child: &Child, io: &mut Io) {
     if catch_unwind(AssertUnwindSafe(|| t.second(child, io))).is_err() {
         *tick = None;
         let line =
-            "coreslot: the watchdog stopped on an internal error; the command runs on unwatched";
+            "robosled: the watchdog stopped on an internal error; the command runs on unwatched";
         let _ = io.err(line);
     }
 }

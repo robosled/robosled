@@ -1,4 +1,4 @@
-//! `coreslot pool-serve`: the peer's end of an offer or stage session. An offer it can take
+//! `robosled pool-serve`: the peer's end of an offer or stage session. An offer it can take
 //! starts the run's proxy, which waits in this machine's queue, and what the proxy reports goes
 //! back as marked lines until it ends, the home's lease does, or the home sends `go`. After `go`
 //! the session carries the command's output, then the end mark and the trailer with the verdict.
@@ -12,9 +12,9 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::time::{Duration, Instant, SystemTime};
 
-use coreslot_core::config;
-use coreslot_sys::event::{Event, EventLoop};
-use coreslot_sys::spawn::{Child, Exit, Group, Search, SpawnSpec, kill_group};
+use robosled_core::config;
+use robosled_sys::event::{Event, EventLoop};
+use robosled_sys::spawn::{Child, Exit, Group, Search, SpawnSpec, kill_group};
 use serde_json::{Value, json};
 
 use super::corner::{Corner, RunDir, Want, Workspace, class};
@@ -31,11 +31,11 @@ const SILENCE: Duration = Duration::from_secs(30);
 const GRACE: Duration = Duration::from_secs(5);
 const SIGKILL: i32 = 9;
 /// The argv before the command of a label with `prepare`, fixed when the offer is answered. It
-/// reads what `go` wrote in the run directory, named by `CORESLOT_POOL_RUN_DIR`, which is set for
+/// reads what `go` wrote in the run directory, named by `ROBOSLED_POOL_RUN_DIR`, which is set for
 /// it alone and unset before anything runs. Unless the workspace's stamp has the key, it removes
 /// the stamp, runs `prepare` (a failure is written to `prepare-failed` and is its exit) and
 /// stamps after exit 0; then it `exec`s the command.
-const GO_WRAPPER: &str = r#"r=$CORESLOT_POOL_RUN_DIR; unset CORESLOT_POOL_RUN_DIR
+const GO_WRAPPER: &str = r#"r=$ROBOSLED_POOL_RUN_DIR; unset ROBOSLED_POOL_RUN_DIR
 k=$(cat "$r/key") s=$(cat "$r/stamp")
 if [ -z "$k" ] || [ "$(cat "$s" 2>/dev/null)" != "$k" ]; then
   rm -f "$s"
@@ -44,9 +44,9 @@ if [ -z "$k" ] || [ "$(cat "$s" 2>/dev/null)" != "$k" ]; then
 fi
 exec "$@""#;
 /// The command of a stage's `prepare`, given the key, the stamp's path and `prepare`, in the tree
-/// staged at `CORESLOT_POOL_TREE`. Unless a `go` has since moved the tree or stamped it, it
+/// staged at `ROBOSLED_POOL_TREE`. Unless a `go` has since moved the tree or stamped it, it
 /// removes the stamp, runs `prepare` and stamps after exit 0. It runs no command.
-const STAGE_WRAPPER: &str = r#"t=$CORESLOT_POOL_TREE; unset CORESLOT_POOL_TREE
+const STAGE_WRAPPER: &str = r#"t=$ROBOSLED_POOL_TREE; unset ROBOSLED_POOL_TREE
 [ "$(git rev-parse -q --verify 'HEAD^{tree}')" = "$t" ] && [ "$(cat "$2" 2>/dev/null)" != "$1" ] || exit 0
 rm -f "$2"
 "${SHELL:-/bin/sh}" -c "$3" && echo "$1" > "$2""#;
@@ -70,14 +70,14 @@ pub fn run(io: &mut Io) -> ExitStatus {
     };
     let corner = Corner::new(&paths.state_dir);
     if let Err(e) = corner.evict(SystemTime::now()) {
-        let _ = io.err(&format!("coreslot: pool-serve: eviction: {e}"));
+        let _ = io.err(&format!("robosled: pool-serve: eviction: {e}"));
     }
     let (event, req) = answer(value, &corner);
     if let Some(req) = req.as_ref().filter(|req| req.stage) {
         let Err(e) = stage((req, &corner), &event, &mut input) else {
             return ExitStatus::Ok;
         };
-        let said = io.err(&format!("coreslot: pool-serve: stage: {e}"));
+        let said = io.err(&format!("robosled: pool-serve: stage: {e}"));
         return said.map_or_else(|s| s, |()| ExitStatus::Internal);
     }
     match (say(io, &nonce, &event), event, req) {
@@ -90,7 +90,7 @@ pub fn run(io: &mut Io) -> ExitStatus {
 
 /// A request that cannot be answered, said on stderr: 64.
 fn usage(io: &mut Io, why: &str) -> ExitStatus {
-    let said = io.err(&format!("coreslot: pool-serve: {why}"));
+    let said = io.err(&format!("robosled: pool-serve: {why}"));
     said.map_or_else(|s| s, |()| ExitStatus::Usage)
 }
 
@@ -255,7 +255,7 @@ fn stage(
     args.extend(["/bin/sh", "-c", STAGE_WRAPPER, "sh", key].map(OsString::from));
     args.extend([stamp.into_os_string(), prepare.into()]);
     let mut env: Vec<(OsString, OsString)> = std::env::vars_os().collect();
-    env.push(("CORESLOT_POOL_TREE".into(), tree.into()));
+    env.push(("ROBOSLED_POOL_TREE".into(), tree.into()));
     std::env::set_current_dir(&dir)?;
     // Written to as well: a `prepare` that prints would fail at its first line.
     let null = File::options().read(true).write(true).open("/dev/null")?;
@@ -313,7 +313,7 @@ fn went(
     ExitStatus::Ok
 }
 
-/// Starts `coreslot run` as the proxy of `req`, waiting here at the home's arrival, in a group of
+/// Starts `robosled run` as the proxy of `req`, waiting here at the home's arrival, in a group of
 /// its own, with stdin `/dev/null`, the session's stdout and stderr, and this environment: the
 /// pipe from its 3, what it reports, and the pipe to its 4, the start line's.
 fn proxy(req: &OfferRequest, run: &Path) -> io::Result<(Child, PipeReader, PipeWriter)> {
@@ -328,7 +328,7 @@ fn proxy(req: &OfferRequest, run: &Path) -> io::Result<(Child, PipeReader, PipeW
     let mut env: Vec<(OsString, OsString)> = std::env::vars_os().collect();
     if req.prepare.is_some() {
         args.extend(["/bin/sh", "-c", GO_WRAPPER, "sh"].map(OsString::from));
-        env.push(("CORESLOT_POOL_RUN_DIR".into(), run.into()));
+        env.push(("ROBOSLED_POOL_RUN_DIR".into(), run.into()));
     }
     args.extend(req.argv.iter().map(OsString::from));
     let ((from, to_3), (from_4, to)) = (io::pipe()?, io::pipe()?);

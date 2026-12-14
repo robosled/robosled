@@ -8,8 +8,8 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use coreslot_sys::fs::try_lock_exclusive;
-use coreslot_sys::spawn::{Input, Output};
+use robosled_sys::fs::try_lock_exclusive;
+use robosled_sys::spawn::{Input, Output};
 
 use super::send::unlinked;
 use super::wire::{nonce, valid_id};
@@ -132,7 +132,7 @@ impl Corner {
         })
     }
 
-    /// The tips of `refs/coreslot/last/*` in the store of `repo`, none when there is no store;
+    /// The tips of `refs/robosled/last/*` in the store of `repo`, none when there is no store;
     /// it makes nothing.
     pub fn bases(&self, repo: &str) -> io::Result<Vec<String>> {
         let git_dir = self.repos().join(format!("{repo}.git"));
@@ -142,7 +142,7 @@ impl Corner {
         let each = [
             "for-each-ref",
             "--format=%(objectname)",
-            "refs/coreslot/last/",
+            "refs/robosled/last/",
         ];
         let out = git(("--git-dir", &git_dir), &each)?;
         let mut tips: Vec<String> = String::from_utf8_lossy(&out)
@@ -234,7 +234,7 @@ impl Drop for RunDir {
 
 impl Store {
     /// Indexes a thin pack of exactly `n` bytes read from `input`, then points
-    /// `refs/coreslot/last/<caller>` at `commit`; above 50 packs, repacks. With `n` 0 there is no
+    /// `refs/robosled/last/<caller>` at `commit`; above 50 packs, repacks. With `n` 0 there is no
     /// pack: `commit` is one the store has, and `update-ref` refuses one it lacks.
     pub fn add_pack(&self, input: impl Read, n: u64, caller: &str, commit: &str) -> io::Result<()> {
         let at = ("--git-dir", self.git_dir.as_path());
@@ -249,7 +249,7 @@ impl Store {
             let input = (Input::Fd(pack.as_fd()), Output::Captured);
             support::git(at, &index, &[], input, GIT_DEADLINE)?;
         }
-        let name = format!("refs/coreslot/last/{caller}");
+        let name = format!("refs/robosled/last/{caller}");
         git(at, &["update-ref", &name, commit])?;
         self.repack()
     }
@@ -400,7 +400,7 @@ fn each(path: &Path, evict: impl FnOnce() -> io::Result<()>) {
 }
 
 fn said(path: &Path, e: &io::Error) {
-    eprintln!("coreslot: pool: cannot evict {}: {e}", path.display());
+    eprintln!("robosled: pool: cannot evict {}: {e}", path.display());
 }
 
 /// A removal of what is already gone succeeds.

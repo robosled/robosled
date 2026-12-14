@@ -1,4 +1,4 @@
-//! One thread's event loop: a periodic timer, the signals coreslot relays, the exit of its
+//! One thread's event loop: a periodic timer, the signals robosled relays, the exit of its
 //! command and descriptors to read. kqueue on macOS; epoll with a signalfd, a timerfd and a pidfd
 //! on Linux. The loop starts no thread.
 
@@ -21,7 +21,7 @@ pub struct EventLoop(imp::Loop);
 impl EventLoop {
     /// Watches `signals` and blocks them in the calling thread, which is the process's only one,
     /// so that they arrive here instead of acting. They stay blocked when the loop is dropped;
-    /// the spawn primitive gives a child the mask coreslot inherited. A signal coreslot inherited
+    /// the spawn primitive gives a child the mask robosled inherited. A signal robosled inherited
     /// as ignored is the caller's to leave out.
     pub fn new(signals: &[i32]) -> io::Result<Self> {
         let mut set = SigSet::empty();

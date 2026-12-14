@@ -15,7 +15,7 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-use coreslot_core::store::publish::HoldLock;
+use robosled_core::store::publish::HoldLock;
 pub use run::{BOUND, Run, Scratch, until, within};
 
 /// A peer's answers that it is eligible, and that its proxy was admitted there.
@@ -29,7 +29,7 @@ pub const ALPHA: &str = "[pool]\nname = \"examplemac\"\n[pool.hosts]\nalpha = \"
 /// The label `t` may be offered to every peer.
 pub const ANYWHERE: &str = "[needs.\"t\"]\nwhere = \"anywhere\"\n";
 /// What a run's waiting line starts with: one comes every 30 s.
-pub const LINE: &str = "coreslot: waiting for mem";
+pub const LINE: &str = "robosled: waiting for mem";
 /// Long enough for a run to have stepped a few times past what a test waited for.
 pub const SETTLE: Duration = Duration::from_millis(1500);
 /// The canned `ssh`: a `/bin/sh` script that plays the peer named by the argument before the
@@ -55,7 +55,7 @@ printf '%s\n' "$req" > "$r.req"
 nonce=$(printf '%s\n' "$req" | sed -n 's/.*"nonce":"\([0-9a-f]*\)".*/\1/p')
 answer='{"ev":"offer","missing":[],"bases":[],"prepared":false}'
 [ -f "$d/$host.answer" ] && answer=$(cat "$d/$host.answer")
-m="$(printf '\036')coreslot-pool $nonce"
+m="$(printf '\036')robosled-pool $nonce"
 printf '%s\n' "$answer" | while IFS= read -r l; do
   [ "$l" != sync ] && printf '%s %s\n' "$m" "$l" | tee -a "$r.said"
   while [ "$l" = sync ] && [ ! -e "$d/$host.sync" ]; do sleep 0.01; done
@@ -138,7 +138,7 @@ impl Home {
         self.s.0.join("repo")
     }
 
-    /// `coreslot run --restart=yes --mem 999999G --label LABEL FLAGS -- true` in `dir`, with the
+    /// `robosled run --restart=yes --mem 999999G --label LABEL FLAGS -- true` in `dir`, with the
     /// shim first on `PATH` and `env` besides: it waits as long as the hold lives. FLAGS that end
     /// in `-- CMD` run CMD instead of `true`, and an option in FLAGS overrides the same one here,
     /// as the last given wins. Every run of the home ends its command when one is dropped.
@@ -152,7 +152,7 @@ impl Home {
         self.spawn_in(dir, &[&args[..], flags, true_].concat())
     }
 
-    /// `coreslot ARGS` in `dir`, as [`Home::wait_in`] starts a run; its stdout is read with
+    /// `robosled ARGS` in `dir`, as [`Home::wait_in`] starts a run; its stdout is read with
     /// [`stdout`].
     pub fn spawn_in(&self, dir: &Path, args: &[&str]) -> Run {
         static RUNS: AtomicU32 = AtomicU32::new(0);

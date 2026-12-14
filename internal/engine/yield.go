@@ -6,10 +6,10 @@ import (
 	"context"
 	"time"
 
-	"github.com/core-slot/coreslot/internal/config"
-	"github.com/core-slot/coreslot/internal/state"
-	"github.com/core-slot/coreslot/internal/store"
-	"github.com/core-slot/coreslot/internal/wire"
+	"github.com/robosled/robosled/internal/config"
+	"github.com/robosled/robosled/internal/state"
+	"github.com/robosled/robosled/internal/store"
+	"github.com/robosled/robosled/internal/wire"
 )
 
 // The yield of a long head to short jobs (PROTOCOL.md section 10.3).

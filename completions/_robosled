@@ -1,5 +1,5 @@
-#compdef coreslot
-# zsh completion for coreslot: put this file in a directory of $fpath, such as
+#compdef robosled
+# zsh completion for robosled: put this file in a directory of $fpath, such as
 # ~/.zsh/completions with fpath=(~/.zsh/completions $fpath) before compinit.
 
 local -a commands
@@ -23,14 +23,14 @@ commands=(
 )
 
 if (( CURRENT == 2 )); then
-  _describe -t commands 'coreslot command' commands
+  _describe -t commands 'robosled command' commands
   return
 fi
 
 local cmd=$words[2]
 shift words
 (( CURRENT-- ))
-curcontext="${curcontext%:*:*}:coreslot-$cmd:"
+curcontext="${curcontext%:*:*}:robosled-$cmd:"
 
 case $cmd in
   run)

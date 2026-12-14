@@ -1,5 +1,5 @@
 //! The line a waiting run prints at the start of its wait and every 30 s after, such as
-//! `coreslot: waiting for mem 3 GiB: position 2 (1m00s); needs 3 GiB, 1 GiB free; holders: gate
+//! `robosled: waiting for mem 3 GiB: position 2 (1m00s); needs 3 GiB, 1 GiB free; holders: gate
 //! pid 4711 mem 1 GiB (3m12s)`, and the line a run that waited or was stopped ends with.
 
 use std::fs::File;
@@ -7,18 +7,18 @@ use std::os::fd::AsFd;
 use std::os::unix::fs::FileTypeExt;
 use std::time::Duration;
 
-use coreslot_core::engine::report::Snapshot;
-use coreslot_core::engine::ticket::Waiting;
-use coreslot_core::spec::{Mib, Request, Untrusted, WallNs, format_mib};
+use robosled_core::engine::report::Snapshot;
+use robosled_core::engine::ticket::Waiting;
+use robosled_core::spec::{Mib, Request, Untrusted, WallNs, format_mib};
 
 use crate::exit::Io;
 use crate::support::{holders_text, reason_text};
 use crate::text::{duration_text, label_text};
 
 /// What the first line adds when stdin is a pipe: the command writing it may hold the memory this
-/// run waits for and block until this run reads, and coreslot cannot see the pipe's other end.
+/// run waits for and block until this run reads, and robosled cannot see the pipe's other end.
 const PIPE_NOTE: &str = "; stdin is a pipe: if the command writing it holds a grant, it may be \
-waiting for this run to read; run the whole pipeline under one coreslot run";
+waiting for this run to read; run the whole pipeline under one robosled run";
 /// What the first line alone adds.
 const ADVICE: &str =
     "; if your tool has a time limit, run this in the background or raise the limit";
@@ -65,7 +65,7 @@ impl WaitingLine {
         let first = std::mem::replace(&mut self.first, false);
         let pipe = if first && self.pipe { PIPE_NOTE } else { "" };
         format!(
-            "coreslot: waiting for mem {}{place} ({}){}{}{pipe}{}",
+            "robosled: waiting for mem {}{place} ({}){}{}{pipe}{}",
             format_mib(req.need),
             duration_text(waited),
             why.unwrap_or_default(),
@@ -85,7 +85,7 @@ pub enum Next {
 /// The line a run that waited or was stopped ends with: the run's `peak`, and `next`.
 pub fn summary_line(label: &Untrusted, peak: Mib, next: Next) -> String {
     let head = format!(
-        "coreslot: {} peaked at {}",
+        "robosled: {} peaked at {}",
         label_text(label),
         format_mib(peak)
     );

@@ -6,8 +6,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/core-slot/coreslot/internal/state"
-	"github.com/core-slot/coreslot/internal/store"
+	"github.com/robosled/robosled/internal/state"
+	"github.com/robosled/robosled/internal/store"
 )
 
 // A gated ticket is judged by two tests: the Mac test, which is what any

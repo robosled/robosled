@@ -5,16 +5,16 @@ use std::ffi::OsString;
 use std::os::fd::AsFd;
 use std::time::Duration;
 
-use coreslot_core::engine::Engine;
-use coreslot_core::engine::env::child_env;
-use coreslot_core::engine::errors::{Open, Refusal};
-use coreslot_core::engine::failopen::fail_open_for;
-use coreslot_core::spec::{HoldName, Mib, Ns, Pid, Request, WallNs, format_mib};
-use coreslot_core::store::Store;
-use coreslot_core::store::publish::HoldLock;
-use coreslot_core::store::section::Busy;
-use coreslot_core::telemetry::Fields;
-use coreslot_core::wire::bodies::Hold;
+use robosled_core::engine::Engine;
+use robosled_core::engine::env::child_env;
+use robosled_core::engine::errors::{Open, Refusal};
+use robosled_core::engine::failopen::fail_open_for;
+use robosled_core::spec::{HoldName, Mib, Ns, Pid, Request, WallNs, format_mib};
+use robosled_core::store::Store;
+use robosled_core::store::publish::HoldLock;
+use robosled_core::store::section::Busy;
+use robosled_core::telemetry::Fields;
+use robosled_core::wire::bodies::Hold;
 
 use super::child::Launch;
 use super::record::{Of, Record};
@@ -42,7 +42,7 @@ pub enum Outside {
 /// Runs the command of `req` outside the budget, for `why`, saying so at once. Where `engine`'s
 /// directory is usable and its format understood, it publishes an unbudgeted hold that reserves
 /// nothing, so that `status` shows the run, and after a state error records the reason in
-/// `degraded`; it says what it could not write. The command gets `CORESLOT_UNBUDGETED` with the
+/// `degraded`; it says what it could not write. The command gets `ROBOSLED_UNBUDGETED` with the
 /// reason, and the hold at 3 when there is one. The hold is removed after the command of `launch`,
 /// and `rec` appends its run-log line and its events where the hold, or for a timeout a section
 /// that stayed held, shows the format understood; otherwise it writes no line.
@@ -76,7 +76,7 @@ pub fn run_outside(
             (line, b"timeout".to_vec(), true, false)
         }
     };
-    if let Err(status) = io.err(&format!("coreslot: {line}")) {
+    if let Err(status) = io.err(&format!("robosled: {line}")) {
         return status;
     }
     let store = engine.map(Engine::store).filter(|_| writes);
@@ -95,7 +95,7 @@ pub fn run_outside(
         }
         (Outside::TimedOut(_), _) => None,
     };
-    if let Some(Err(status)) = unwritten.map(|u| io.err(&format!("coreslot: {u}"))) {
+    if let Some(Err(status)) = unwritten.map(|u| io.err(&format!("robosled: {u}"))) {
         return status;
     }
     let busy = matches!(written, Some(Err((_, true))));

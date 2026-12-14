@@ -5,16 +5,16 @@ package engine
 import (
 	"time"
 
-	"github.com/core-slot/coreslot/internal/config"
+	"github.com/robosled/robosled/internal/config"
 )
 
 // The idle wait (PROTOCOL.md section 12.1, step 4): a head that would start by the idle rule over
-// the room waits while memory outside coreslot grows, at most IdleWaitMax.
+// the room waits while memory outside robosled grows, at most IdleWaitMax.
 const (
 	idleWindow  = 60 * time.Second // the headroom readings a head judges the trend over
 	idleFallMiB = 1024             // a fall of the headroom within idleWindow above this is growth
 	// IdleWaitMax bounds the wait from the head's first attempt over the room with no hold live. It is
-	// 0, the wait off: the headroom's fall also counts the growth of coreslot's own containers in
+	// 0, the wait off: the headroom's fall also counts the growth of robosled's own containers in
 	// Docker's VM, so a head waited for jobs that had just ended.
 	IdleWaitMax = 0 * time.Second
 )

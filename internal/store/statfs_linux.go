@@ -14,7 +14,7 @@ func CheckFilesystem(dir string) error {
 	// f_type is int32, int64 or uint32 depending on the architecture; every magic is 32 bits.
 	magic := int64(uint32(st.Type))
 	if refusedMagic(magic) {
-		return stateErrorf("%s is on a filesystem of type %#x; coreslot needs a host-local filesystem", dir, magic)
+		return stateErrorf("%s is on a filesystem of type %#x; robosled needs a host-local filesystem", dir, magic)
 	}
 	return nil
 }

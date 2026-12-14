@@ -1,38 +1,38 @@
 #!/usr/bin/env python3
-"""Refuse a heavy Bash command once, and offer it back under coreslot's memory guard.
+"""Refuse a heavy Bash command once, and offer it back under robosled's memory guard.
 
 A `PreToolUse` hook on the shell tool (`Bash`), one plugin for Claude Code and Codex: Codex reads
 the same `.claude-plugin/` files and sends the same payload. When a command runs one of the
-heavy shapes of the shape file (`go test ./...`, `cargo test`, `pytest -n`, ...) and `coreslot`
-is on `PATH`, it denies the call with the same command offered back: `coreslot run --restart=yes -- ` inserted at
+heavy shapes of the shape file (`go test ./...`, `cargo test`, `pytest -n`, ...) and `robosled`
+is on `PATH`, it denies the call with the same command offered back: `robosled run --restart=yes -- ` inserted at
 the program word of every recognised segment, every other byte unchanged. The model then runs
 the offered command, which starts when the machine has the memory for it instead of piling onto
 a machine that is already short; it goes through the user's permission rules like any other
-command. coreslot names the command by itself, so the offer carries no label.
+command. robosled names the command by itself, so the offer carries no label.
 
 `--restart=yes` declares the command safe to kill at any moment and to run again from scratch,
-which coreslot does when memory runs short. Every shape must therefore be a test suite, a build
+which robosled does when memory runs short. Every shape must therefore be a test suite, a build
 or a check that writes nothing outside its own output: a shape that can deploy, migrate or push
 (`make -j`, Gradle, `xcodebuild`, whose targets can do anything) does not belong in the file.
 
 It is a nudge, not containment: a rephrased command escapes it. So it passes, silently, whenever
 it is not sure:
 
-- `coreslot` is not on `PATH`;
+- `robosled` is not on `PATH`;
 - the command cannot be split with certainty (`$(`, backticks, heredocs, subshells, `{` or `}`
   even quoted, `[[`, unbalanced quotes, line continuations, `#` comments), or no segment
-  matches a shape (a command that already starts with `coreslot` matches none);
+  matches a shape (a command that already starts with `robosled` matches none);
 - the same command was refused before for the same session and agent: from then on it passes
-  every time that session and agent send it, outside coreslot, for as long as the record is
+  every time that session and agent send it, outside robosled, for as long as the record is
   kept (below), so a user who asks for a bare run gets one;
 - anything of its own goes wrong.
 
-The shapes come from `~/.config/coreslot/claude-code-shapes.json` when that file exists, else
+The shapes come from `~/.config/robosled/claude-code-shapes.json` when that file exists, else
 from `shapes.json` beside this file. The refusals are remembered in
-`~/.local/state/coreslot-claude-code/`, one file per session and agent holding the SHA-256 of
+`~/.local/state/robosled-claude-code/`, one file per session and agent holding the SHA-256 of
 each refused command, never the command; the next refusal deletes every file whose last
 refusal is more than seven days old. The home directory comes from the password database, as
-coreslot's own does. The exit status is always 0, and the hook prints nothing but a refusal.
+robosled's own does. The exit status is always 0, and the hook prints nothing but a refusal.
 Python 3.9 or newer, standard library only.
 """
 
@@ -51,10 +51,10 @@ from typing import NamedTuple
 
 HERE = Path(__file__).resolve().parent
 DEFAULT_SHAPES = HERE / "shapes.json"
-USER_SHAPES = Path(".config", "coreslot", "claude-code-shapes.json")
-STATE = Path(".local", "state", "coreslot-claude-code")
+USER_SHAPES = Path(".config", "robosled", "claude-code-shapes.json")
+STATE = Path(".local", "state", "robosled-claude-code")
 KEEP_SECONDS = 7 * 24 * 3600
-PREFIX = b"coreslot run --restart=yes -- "
+PREFIX = b"robosled run --restart=yes -- "
 
 _ASSIGNMENT = re.compile(rb"[A-Za-z_][A-Za-z0-9_]*=")
 _BLANK = b" \t"
@@ -346,12 +346,12 @@ def refused_before(state: Path, session: str, agent: str, command: str) -> bool:
 # --- the hook -------------------------------------------------------------------------------------
 
 
-def respond(stdin: str, home: Path, has_coreslot: bool) -> str:
+def respond(stdin: str, home: Path, has_robosled: bool) -> str:
     """The hook's stdout for one input: the deny JSON for a refusal, "" for everything else. It
-    executes nothing: the `coreslot` on PATH may be a repository's own."""
+    executes nothing: the `robosled` on PATH may be a repository's own."""
     try:
         payload = json.loads(stdin)
-        if payload.get("tool_name") != "Bash" or not has_coreslot:
+        if payload.get("tool_name") != "Bash" or not has_robosled:
             return ""
         command = payload["tool_input"]["command"]
         session, agent = payload.get("session_id") or "", payload.get("agent_id") or ""
@@ -368,7 +368,7 @@ def respond(stdin: str, home: Path, has_coreslot: bool) -> str:
     except Exception:  # noqa: BLE001 -- a nudge never blocks a command on its own failure
         return ""
     how = (
-        "Run it with the `coreslot run --restart=yes --` prefix inserted, which starts it when "
+        "Run it with the `robosled run --restart=yes --` prefix inserted, which starts it when "
         "enough memory is free and, if memory runs short, may kill it and run it again from "
         "scratch by itself:\n"
         f"{offered}\n"
@@ -378,14 +378,14 @@ def respond(stdin: str, home: Path, has_coreslot: bool) -> str:
     )
     if unvetted:
         how += (
-            "This command matched a shape of your own shape file, not one of coreslot's "
+            "This command matched a shape of your own shape file, not one of robosled's "
             "defaults: check that it is safe to run twice before you keep `--restart=yes`.\n"
         )
     reason = (
-        "coreslot: several agents share this machine's memory, and this command is one of the "
+        "robosled: several agents share this machine's memory, and this command is one of the "
         f"heavy ones. {how}"
         "It may wait for free memory first: if your tool has a time limit, run it in the "
-        "background or raise the limit. Sent again unchanged, the command runs outside coreslot."
+        "background or raise the limit. Sent again unchanged, the command runs outside robosled."
     )
     return json.dumps(
         {
@@ -401,7 +401,7 @@ def respond(stdin: str, home: Path, has_coreslot: bool) -> str:
 def main() -> int:
     try:
         home = Path(pwd.getpwuid(os.getuid()).pw_dir)
-        out = respond(sys.stdin.read(), home, shutil.which("coreslot") is not None)
+        out = respond(sys.stdin.read(), home, shutil.which("robosled") is not None)
         if out:
             sys.stdout.write(out)
     except Exception:  # noqa: BLE001

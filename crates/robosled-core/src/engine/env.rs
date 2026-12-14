@@ -6,13 +6,13 @@ use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use crate::spec::HoldName;
 
 /// The hold the command inherits at descriptor 3.
-pub const HOLD: &str = "CORESLOT_HOLD";
+pub const HOLD: &str = "ROBOSLED_HOLD";
 /// Why the command runs outside the budget.
-pub const UNBUDGETED: &str = "CORESLOT_UNBUDGETED";
+pub const UNBUDGETED: &str = "ROBOSLED_UNBUDGETED";
 /// Telemetry is on for the run the command runs under.
-pub const TELEMETRY: &str = "CORESLOT_TELEMETRY";
+pub const TELEMETRY: &str = "ROBOSLED_TELEMETRY";
 /// The prefix of every grant variable an older client set.
-const GRANTED: &str = "CORESLOT_GRANTED_";
+const GRANTED: &str = "ROBOSLED_GRANTED_";
 
 /// Whether `key` is grant context, which a command gets only from its own run; the state
 /// directory's override is not.
@@ -22,8 +22,8 @@ fn is_context(key: &OsStr) -> bool {
 }
 
 /// The command's environment: `inherited` without its grant context, each duplicated key at its
-/// last value, then in section 17's order `CORESLOT_HOLD` naming `hold`, `CORESLOT_UNBUDGETED`
-/// with the reason `unbudgeted` when it is not empty, and `CORESLOT_TELEMETRY=1` when the run
+/// last value, then in section 17's order `ROBOSLED_HOLD` naming `hold`, `ROBOSLED_UNBUDGETED`
+/// with the reason `unbudgeted` when it is not empty, and `ROBOSLED_TELEMETRY=1` when the run
 /// records telemetry. Bytes pass through as they came, valid UTF-8 or not.
 pub fn child_env(
     hold: Option<&HoldName>,
@@ -55,7 +55,7 @@ mod tests {
 
     /// Each case of the command's environment, byte for byte: the inherited context goes, a
     /// duplicated key keeps its last value, a value that is not UTF-8 passes intact, and the run's own
-    /// variables follow in section 17's order. Mutation: keep an inherited `CORESLOT_HOLD`, and
+    /// variables follow in section 17's order. Mutation: keep an inherited `ROBOSLED_HOLD`, and
     /// every row reddens.
     #[test]
     fn the_environment_order_table() {
@@ -64,12 +64,12 @@ mod tests {
         let inherited: Vec<(OsString, OsString)> = [
             ("PATH", &b"/bin"[..]),
             ("A", b"1"),
-            ("CORESLOT_HOLD", b"01791720000000000000-0000000007-000001"),
-            ("CORESLOT_GRANTED_MEM", b"4096"),
-            ("CORESLOT_GRANTED_CPU", b"2"),
-            ("CORESLOT_UNBUDGETED", b"the parent's"),
-            ("CORESLOT_TELEMETRY", b"1"),
-            ("CORESLOT_STATE_DIR", b"/s"),
+            ("ROBOSLED_HOLD", b"01791720000000000000-0000000007-000001"),
+            ("ROBOSLED_GRANTED_MEM", b"4096"),
+            ("ROBOSLED_GRANTED_CPU", b"2"),
+            ("ROBOSLED_UNBUDGETED", b"the parent's"),
+            ("ROBOSLED_TELEMETRY", b"1"),
+            ("ROBOSLED_STATE_DIR", b"/s"),
             ("A", b"2"),
             ("BIN", b"\xff\xfe"),
         ]
@@ -83,29 +83,29 @@ mod tests {
             });
             kv.collect::<Vec<_>>().join(" ")
         };
-        let base = r"PATH=/bin CORESLOT_STATE_DIR=/s A=2 BIN=\xff\xfe";
+        let base = r"PATH=/bin ROBOSLED_STATE_DIR=/s A=2 BIN=\xff\xfe";
         let rows = [
-            ("admitted", true, None, false, " CORESLOT_HOLD=$H"),
+            ("admitted", true, None, false, " ROBOSLED_HOLD=$H"),
             (
                 "fail-open with its hold, recording",
                 true,
                 Some("state dir gone"),
                 true,
-                " CORESLOT_HOLD=$H CORESLOT_UNBUDGETED=state dir gone CORESLOT_TELEMETRY=1",
+                " ROBOSLED_HOLD=$H ROBOSLED_UNBUDGETED=state dir gone ROBOSLED_TELEMETRY=1",
             ),
             (
                 "fail-open without a hold",
                 false,
                 Some("timeout"),
                 false,
-                " CORESLOT_UNBUDGETED=timeout",
+                " ROBOSLED_UNBUDGETED=timeout",
             ),
             (
                 "an empty reason is none",
                 false,
                 Some(""),
                 true,
-                " CORESLOT_TELEMETRY=1",
+                " ROBOSLED_TELEMETRY=1",
             ),
             ("nothing of its own", false, None, false, ""),
         ];

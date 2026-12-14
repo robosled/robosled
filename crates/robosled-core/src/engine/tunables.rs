@@ -53,7 +53,7 @@ mod tests {
         let dir = crate::config::tests::scratch("tunables");
         let readings = "CalmS 3\nPostKillS 0\nTrimWindowS 2\n";
         std::fs::write(dir.join("readings"), readings).unwrap_or_default();
-        let hook = [("CORESLOT_TESTHOOK_DIR", dir.as_os_str())];
+        let hook = [("ROBOSLED_TESTHOOK_DIR", dir.as_os_str())];
         assert_eq!(run_helper("tunables", &[], &hook), ["3 0 2"]);
         let refused = "CalmS -1\nPostKillS -2\nTrimWindowS 3601\n";
         std::fs::write(dir.join("readings"), refused).unwrap_or_default();

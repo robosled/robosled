@@ -1,25 +1,25 @@
-//! `coreslot status`: the budget, its holds and its queue, read without writing, as text or as the
+//! `robosled status`: the budget, its holds and its queue, read without writing, as text or as the
 //! `status --json` document, and with `--docker` Docker Desktop's VM and its containers. Every
 //! figure and predicate comes from the engine's snapshot and view model; this file only renders.
 
 use std::time::Duration;
 
-use coreslot_core::config::{self, Mode, Paths};
-use coreslot_core::engine::decide::{Clock, admits};
-use coreslot_core::engine::report::{
+use robosled_core::config::{self, Mode, Paths};
+use robosled_core::engine::decide::{Clock, admits};
+use robosled_core::engine::report::{
     HoldView, SectionInfo, SentRun, Snapshot, TicketView, WatchView, format_pair, format_size,
     mem_view,
 };
-use coreslot_core::memsample::Sampler;
-use coreslot_core::spec::{FORMAT, HoldName, Mib, PoolName, Untrusted, WallNs};
-use coreslot_core::store::Ignored;
-use coreslot_core::store::degraded::DegradedRecord;
-use coreslot_core::store::format::FormatState;
-use coreslot_core::store::r#gen::Gen;
-use coreslot_core::store::side::hold_id;
-use coreslot_core::watch::Level;
-use coreslot_core::wire::escape::{escape_human, escape_json_line};
-use coreslot_core::wire::files::Degraded;
+use robosled_core::memsample::Sampler;
+use robosled_core::spec::{FORMAT, HoldName, Mib, PoolName, Untrusted, WallNs};
+use robosled_core::store::Ignored;
+use robosled_core::store::degraded::DegradedRecord;
+use robosled_core::store::format::FormatState;
+use robosled_core::store::r#gen::Gen;
+use robosled_core::store::side::hold_id;
+use robosled_core::watch::Level;
+use robosled_core::wire::escape::{escape_human, escape_json_line};
+use robosled_core::wire::files::Degraded;
 use serde::Serialize;
 
 use crate::cli::StatusOpts;
@@ -39,7 +39,7 @@ const SCHEMA: u32 = 1;
 /// at its next poll.
 const START_ANSWER_AGE: Duration = Duration::from_secs(10);
 
-const FAILS_OPEN: &str = "runs fail open until it is fixed (`coreslot doctor` checks it)";
+const FAILS_OPEN: &str = "runs fail open until it is fixed (`robosled doctor` checks it)";
 
 /// What one `status` renders: one snapshot, where it was read, and the Docker view when asked.
 struct View {
@@ -65,7 +65,7 @@ pub fn run(opts: &StatusOpts, io: &mut Io) -> ExitStatus {
     let (snap, paths) = match read {
         Ok(read) => read,
         Err(e) => {
-            let said = io.err(&format!("coreslot: status: {}; {FAILS_OPEN}", e.error()));
+            let said = io.err(&format!("robosled: status: {}; {FAILS_OPEN}", e.error()));
             return said.err().unwrap_or(ExitStatus::Degraded);
         }
     };
@@ -212,7 +212,7 @@ fn text(v: &View) -> String {
     match &v.docker {
         Some(d) => out.push(docker_text(d).trim_end_matches('\n').to_owned()),
         None if cfg!(target_os = "macos") => out.push(
-            "docker: not read; `coreslot status --docker` reads Docker Desktop's VM and its \
+            "docker: not read; `robosled status --docker` reads Docker Desktop's VM and its \
              containers"
                 .into(),
         ),
@@ -226,7 +226,7 @@ fn text(v: &View) -> String {
         let mut line = format!("pending start requests: {}", starts.len());
         if let n @ 1.. = starts.iter().filter(|s| s.unanswered).count() {
             line += &format!(
-                ", {n} unanswered (a stopped run, or one an older coreslot started, never answers)"
+                ", {n} unanswered (a stopped run, or one an older robosled started, never answers)"
             );
         }
         out.push(line);
@@ -259,7 +259,7 @@ fn learning_line(n: usize) -> Option<String> {
 
 /// The degraded-mode record, or that none is recorded.
 fn degraded_text(d: Option<&DegradedRecord>) -> String {
-    let fix = "`coreslot doctor --clear` removes";
+    let fix = "`robosled doctor --clear` removes";
     match d {
         None => "degraded: no".into(),
         Some(DegradedRecord::Malformed) => format!("DEGRADED: the record is unreadable; {fix} it"),
@@ -286,7 +286,7 @@ pub(crate) fn degraded_since(d: &Degraded) -> String {
 /// Whether the watchdog `w` protects the machine now, and if not, why; `idle` with no hold live.
 fn protection(w: &WatchView, idle: bool) -> Result<(), &'static str> {
     match () {
-        () if idle => Err("no coreslot job is running"),
+        () if idle => Err("no robosled job is running"),
         () if w.mode == Mode::Observe => {
             Err("observe mode logs what it would stop and stops nothing")
         }
@@ -713,8 +713,8 @@ fn ticket_doc(t: &TicketView, now: WallNs) -> TicketDoc {
 
 #[cfg(test)]
 mod tests {
-    use coreslot_core::spec::{Label, Pid, TicketId};
-    use coreslot_core::wire::names::TicketName;
+    use robosled_core::spec::{Label, Pid, TicketId};
+    use robosled_core::wire::names::TicketName;
 
     use super::*;
 
@@ -776,8 +776,8 @@ watch: floor, E 41.0 points; not protecting: a round can stop no running command
 watch: green, E 41.0 points; not protecting: observe mode logs what it would stop and stops nothing
 watch: unknown, E 41.0 points; not protecting: the last sample is a gap (the machine slept, or a reading is missing)
 watch: no fresh sample; not protecting: no run has sampled the machine in the last 6 s
-watch: green, E 41.0 points; not protecting: no coreslot job is running
-watch: green, E 41.0 points; not protecting: observe mode logs what it would stop and stops nothing; observe mode switched by hand until switched back, the configuration says enforce (`coreslot watch config` returns to it); a stop round written before the switch still stops the jobs it listed
+watch: green, E 41.0 points; not protecting: no robosled job is running
+watch: green, E 41.0 points; not protecting: observe mode logs what it would stop and stops nothing; observe mode switched by hand until switched back, the configuration says enforce (`robosled watch config` returns to it); a stop round written before the switch still stops the jobs it listed
 learning: 1 running command has no normal share yet; the watchdog does not count such a command, and only the floor can stop it, until a run of its label has measured one
 learning: 2 running commands have no normal share yet; the watchdog does not count such a command, and only the floor can stop it, until a run of its label has measured one
   go test@repo  pid 4711  mem 2 GiB  held 3m12s  footprint 1.5 GiB  arrived 3m20s ago  stops 1
@@ -786,8 +786,8 @@ learning: 2 running commands have no normal share yet; the watchdog does not cou
   x\\x1b[2J  pid 9  mem 4059 MiB (asked 4096 MiB)  held 0s  footprint 0 MiB  no CPU for 1h00m  owner exited, held by a descendant  quiet window  do not stop
   -. gone\\x1b]0;t\\x07  pid 7  need mem 64 MiB  waiting 5s  dead (withdrawn, or its owner exited)
 degraded: no
-DEGRADED: the record is unreadable; `coreslot doctor --clear` removes it
-DEGRADED: the budget broke\\nbadly (2 fail-open runs since 2001-09-09T01:46:40Z); `coreslot doctor --clear` removes the record
+DEGRADED: the record is unreadable; `robosled doctor --clear` removes it
+DEGRADED: the budget broke\\nbadly (2 fail-open runs since 2001-09-09T01:46:40Z); `robosled doctor --clear` removes the record
 ";
 
     /// Each line says what the Go client said: the watchdog's protection and why not, in Go's

@@ -1,4 +1,4 @@
-//! What coreslot inherited from the process that started it: the signal mask, and which
+//! What robosled inherited from the process that started it: the signal mask, and which
 //! signals were ignored. The spawn primitive gives a child back exactly this.
 
 use std::io;
@@ -80,9 +80,9 @@ extern "C" fn record() {
     });
 }
 
-/// It stops a parent that starts coreslot with SIGCHLD ignored from having the kernel reap
-/// coreslot's children: their exit status and usage would be lost, and their pids freed while
-/// coreslot can still signal them. A command coreslot starts then gets SIGCHLD at its default.
+/// It stops a parent that starts robosled with SIGCHLD ignored from having the kernel reap
+/// robosled's children: their exit status and usage would be lost, and their pids freed while
+/// robosled can still signal them. A command robosled starts then gets SIGCHLD at its default.
 fn reset_sigchld() {
     // SAFETY: a zeroed sigaction is a valid value: integers, a handler address and a mask.
     let mut act: libc::sigaction = unsafe { std::mem::zeroed() };
@@ -107,7 +107,7 @@ fn is_ignored(sig: i32) -> bool {
     rc == 0 && old.sa_sigaction == libc::SIG_IGN
 }
 
-/// Stops this process with SIGSTOP, which nothing can catch, block or ignore; coreslot runs on
+/// Stops this process with SIGSTOP, which nothing can catch, block or ignore; robosled runs on
 /// one thread, so the stop takes effect before the call returns, and it returns once the process
 /// is continued.
 pub fn stop_self() -> io::Result<()> {

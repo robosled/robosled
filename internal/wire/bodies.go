@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"regexp"
 
-	"github.com/core-slot/coreslot/internal/spec"
+	"github.com/robosled/robosled/internal/spec"
 )
 
 // MaxBodyBytes is the largest body: 8 KiB (PROTOCOL.md section 7.2).

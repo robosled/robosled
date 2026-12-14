@@ -1,4 +1,4 @@
-//! A command for `coreslot run` to start: the test executable that includes this file, started
+//! A command for `robosled run` to start: the test executable that includes this file, started
 //! again with `MODE` set and running only its test `helper`, which calls [`serve`]. It prints
 //! what it inherited and exits.
 
@@ -6,9 +6,9 @@ use std::ffi::OsString;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
-use coreslot_sys::signal::inherited;
+use robosled_sys::signal::inherited;
 
-pub const MODE: &str = "CORESLOT_TEST_HELPER";
+pub const MODE: &str = "ROBOSLED_TEST_HELPER";
 
 #[cfg(target_os = "macos")]
 const FDS: &str = "/dev/fd";
@@ -38,9 +38,9 @@ pub fn said(out: &[u8]) -> Vec<String> {
 }
 
 /// With `MODE` set, prints one `helper: ` line for each of: its open descriptors (`fds 0 1 2`);
-/// when 3 is open, whether it is the file `CORESLOT_HOLD` names in the state directory's `holds`
-/// and whether it is open for reading only (`fd3 hold true readonly true`); `CORESLOT_HOLD` and
-/// `CORESLOT_UNBUDGETED` (`hold -` when unset); and whether SIGINT and SIGPIPE were ignored.
+/// when 3 is open, whether it is the file `ROBOSLED_HOLD` names in the state directory's `holds`
+/// and whether it is open for reading only (`fd3 hold true readonly true`); `ROBOSLED_HOLD` and
+/// `ROBOSLED_UNBUDGETED` (`hold -` when unset); and whether SIGINT and SIGPIPE were ignored.
 /// Without `MODE` it does nothing.
 pub fn serve() {
     if std::env::var_os(MODE).is_none() {
@@ -55,7 +55,7 @@ pub fn serve() {
         // Opened, not stat'ed: macOS gives `/dev/fd/3` itself the device of `/dev`.
         let fd3 = std::fs::File::open(format!("{FDS}/3")).and_then(|f| f.metadata());
         let fd3 = fd3.map(id).ok();
-        let hold = match (var("CORESLOT_STATE_DIR"), var("CORESLOT_HOLD")) {
+        let hold = match (var("ROBOSLED_STATE_DIR"), var("ROBOSLED_HOLD")) {
             (Some(dir), Some(name)) => {
                 let path = Path::new(&dir).join("holds").join(name);
                 std::fs::metadata(path).map(id).ok()
@@ -66,8 +66,8 @@ pub fn serve() {
         println!("helper: fd3 hold {is_hold} readonly {}", read_only());
     }
     for (word, name) in [
-        ("hold", "CORESLOT_HOLD"),
-        ("unbudgeted", "CORESLOT_UNBUDGETED"),
+        ("hold", "ROBOSLED_HOLD"),
+        ("unbudgeted", "ROBOSLED_UNBUDGETED"),
     ] {
         let value = var(name).map(|v| v.to_string_lossy().into_owned());
         println!("helper: {word} {}", value.as_deref().unwrap_or("-"));

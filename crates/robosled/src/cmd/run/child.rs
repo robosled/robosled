@@ -7,10 +7,10 @@ use std::os::fd::BorrowedFd;
 use std::path::Path;
 use std::time::Duration;
 
-use coreslot_core::spec::Untrusted;
-use coreslot_core::wire::escape::escape_human;
-use coreslot_sys::event::{Event, EventLoop};
-use coreslot_sys::spawn::{Child, Exit, Group, Search, SpawnError, SpawnSpec};
+use robosled_core::spec::Untrusted;
+use robosled_core::wire::escape::escape_human;
+use robosled_sys::event::{Event, EventLoop};
+use robosled_sys::spawn::{Child, Exit, Group, Search, SpawnError, SpawnSpec};
 
 use super::signals;
 use crate::exit::ExitStatus;
@@ -60,7 +60,7 @@ pub fn start(
     terminal: bool,
 ) -> Result<Child, NotStarted> {
     let Some((program, args)) = launch.argv.split_first() else {
-        let notice = "coreslot: cannot run the command: there is none".to_owned();
+        let notice = "robosled: cannot run the command: there is none".to_owned();
         let status = ExitStatus::Internal;
         return Err(NotStarted { status, notice });
     };
@@ -109,7 +109,7 @@ fn not_started(program: &OsStr, e: SpawnError) -> NotStarted {
         ),
         SpawnError::Other(e) => (ExitStatus::Internal, format!("fork/exec {name}: {e}")),
     };
-    let notice = format!("coreslot: cannot run {name}: {why}");
+    let notice = format!("robosled: cannot run {name}: {why}");
     NotStarted { status, notice }
 }
 
@@ -145,7 +145,7 @@ pub fn supervise(
 }
 
 /// Raises this process's `oom_score_adj` to 500, never lowering a higher one, before the command
-/// starts and inherits it: the kernel's out-of-memory kill then takes a coreslot job rather than
+/// starts and inherits it: the kernel's out-of-memory kill then takes a robosled job rather than
 /// the desktop. A score it cannot read or write stays as it is.
 #[cfg(target_os = "linux")]
 fn raise_oom_score() {

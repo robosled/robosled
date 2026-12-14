@@ -1,12 +1,12 @@
-//! `coreslot cancel`, and the path every verb that names a waiting ticket or a live hold shares:
+//! `robosled cancel`, and the path every verb that names a waiting ticket or a live hold shares:
 //! the engine opened read only, or the reason it was not, and the verb's refusal printed once.
 
 use std::time::Duration;
 
-use coreslot_core::engine::Engine;
-use coreslot_core::engine::cancel::TicketRef;
-use coreslot_core::engine::decide::Clock;
-use coreslot_core::engine::errors::Refusal;
+use robosled_core::engine::Engine;
+use robosled_core::engine::cancel::TicketRef;
+use robosled_core::engine::decide::Clock;
+use robosled_core::engine::errors::Refusal;
 
 use crate::exit::{ExitStatus, Io};
 use crate::support::{CANCEL_WAIT, RealClock, open_engine, refusal};
@@ -18,7 +18,7 @@ pub fn run(target: TicketRef, io: &mut Io) -> ExitStatus {
     match request(io, "cancel", |e, now, bound| e.cancel(target, now, bound)) {
         Ok((_, c)) => said(
             io,
-            &format!("coreslot: cancel requested for ticket {}", c.id.format()),
+            &format!("robosled: cancel requested for ticket {}", c.id.format()),
         ),
         Err(status) => status,
     }
@@ -32,7 +32,7 @@ pub fn opened(io: &mut Io, command: &str, so: &str) -> Result<Engine, ExitStatus
         Some(engine) => Ok(engine),
         None => {
             let line =
-                format!("coreslot: {command}: no state directory yet (nothing has run), {so}");
+                format!("robosled: {command}: no state directory yet (nothing has run), {so}");
             Err(io.err(&line).err().unwrap_or(ExitStatus::Refusal))
         }
     }

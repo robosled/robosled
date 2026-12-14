@@ -18,9 +18,9 @@ use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use coreslot_core::spec::PoolName;
-use coreslot_core::wire::bodies::Ticket;
-use coreslot_sys::spawn::{Child, Group, Search, SpawnSpec};
+use robosled_core::spec::PoolName;
+use robosled_core::wire::bodies::Ticket;
+use robosled_sys::spawn::{Child, Group, Search, SpawnSpec};
 use serde_json::{Value, json};
 use support::{BIN, Killed, Scratch, calm, floor, until};
 
@@ -89,8 +89,8 @@ impl Drop for Proxy {
 }
 
 impl Scratch {
-    /// `coreslot run --restart=yes --mem MEM --label LABEL FLAGS -- ARGV`, by default `/bin/sh -c
-    /// WAIT RELEASE`, with no coreslot context inherited, its stdout and stderr in files, and
+    /// `robosled run --restart=yes --mem MEM --label LABEL FLAGS -- ARGV`, by default `/bin/sh -c
+    /// WAIT RELEASE`, with no robosled context inherited, its stdout and stderr in files, and
     /// pipes at 3 and 4.
     fn proxy(&self, label: &str, mem: &str, flags: &[&str], argv: &[&OsStr]) -> Proxy {
         let release = self.0.join(format!("{label}.release"));
@@ -107,7 +107,7 @@ impl Scratch {
             .chain(argv.iter().map(|a| a.to_os_string()))
             .collect();
         let mut env = self.env();
-        env.push(("CORESLOT_TESTHOOK_HEADROOM_MIB".into(), "4096".into()));
+        env.push(("ROBOSLED_TESTHOOK_HEADROOM_MIB".into(), "4096".into()));
         let ((r3, w3), (r4, w4)) = (std::io::pipe().unwrap(), std::io::pipe().unwrap());
         let err = self.0.join(label);
         let (null, out) = (

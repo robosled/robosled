@@ -1,8 +1,8 @@
-//! The escaping of text chosen outside coreslot, for a terminal and for a JSON line.
+//! The escaping of text chosen outside robosled, for a terminal and for a JSON line.
 
 use crate::spec::Untrusted;
 
-/// Text chosen outside coreslot reaches a terminal only through this function. It stops a
+/// Text chosen outside robosled reaches a terminal only through this function. It stops a
 /// repository-chosen name (a label, a container name, an image) from acting on the terminal that
 /// shows it; its anchor is this escaper, which the name cannot move because the type that carries
 /// such text has no other way to be printed.

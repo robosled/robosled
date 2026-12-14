@@ -7,7 +7,7 @@ use std::ffi::OsString;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
-use coreslot_sys::fs::{Dir, OpenHow};
+use robosled_sys::fs::{Dir, OpenHow};
 
 use crate::errors::{Op, StateError};
 use crate::spec::{HoldName, TicketId};

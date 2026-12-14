@@ -6,7 +6,7 @@ use std::process::ExitCode;
 /// How an invocation ends; `code` gives each one's number. `Degraded` is `status` and `doctor`
 /// saying that runs fail open, `DoctorProblem` is `doctor`, `stats` or `report` finding a problem,
 /// `Child` the command's own exit code and `ChildSignal` the signal that killed it. `Unavailable`
-/// is a run lost with the machine it was sent to, which coreslot never runs again.
+/// is a run lost with the machine it was sent to, which robosled never runs again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExitStatus {
     Ok,
@@ -78,14 +78,14 @@ impl Io {
     }
 
     /// Prints `text` and a newline on stdout. When stdout's reader has gone (a closed pipe), the
-    /// command ends quietly with the status a shell saw from the Go coreslot, which SIGPIPE
+    /// command ends quietly with the status a shell saw from the Go robosled, which SIGPIPE
     /// killed; another failure is said on stderr and ends it as an internal error.
     pub fn out(&mut self, text: &str) -> Result<(), ExitStatus> {
         match line(&mut self.stdout, text) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == ErrorKind::BrokenPipe => Err(ExitStatus::ChildSignal(SIGPIPE)),
             Err(e) => {
-                self.err(&format!("coreslot: cannot write the output: {e}"))?;
+                self.err(&format!("robosled: cannot write the output: {e}"))?;
                 Err(ExitStatus::Internal)
             }
         }
@@ -190,7 +190,7 @@ pub mod tests {
         assert_eq!(io.out("x"), Err(ExitStatus::Internal));
         let said = err.text();
         assert!(
-            said.starts_with("coreslot: cannot write the output: "),
+            said.starts_with("robosled: cannot write the output: "),
             "{said}"
         );
         assert_eq!(said.lines().count(), 1);

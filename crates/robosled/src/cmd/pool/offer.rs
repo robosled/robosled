@@ -3,8 +3,8 @@
 
 use std::ffi::OsStr;
 
-use coreslot_core::spec::{Label, PoolName};
-use coreslot_sys::spawn::{Search, is_executable, resolve};
+use robosled_core::spec::{Label, PoolName};
+use robosled_sys::spawn::{Search, is_executable, resolve};
 
 use super::corner::{Corner, class};
 use super::wire::{OfferRequest, PeerEvent, valid_id, valid_relative};
@@ -14,7 +14,7 @@ use super::wire::{OfferRequest, PeerEvent, valid_id, valid_relative};
 /// when there is one; `prepared` says a free workspace is stamped with the key.
 pub fn answer_offer(req: &OfferRequest, corner: &Corner) -> PeerEvent {
     // Checks against a caller bug, not an adversary: names and paths that stay in the corner, a
-    // key that is an object id or none, and the label as `coreslot run` takes it.
+    // key that is an object id or none, and the label as `robosled run` takes it.
     let valid = PoolName::new(&req.caller).is_some()
         && PoolName::new(&req.repo).is_some()
         && valid_relative(&req.subdir)
@@ -132,7 +132,7 @@ mod tests {
         assert!(!read(&other, &corner).2);
     }
 
-    /// A caller, subdir, key or label that `coreslot run` would not take is `invalid`. Mutation:
+    /// A caller, subdir, key or label that `robosled run` would not take is `invalid`. Mutation:
     /// take a key unchecked.
     #[test]
     fn offer_answers_its_protocol() {

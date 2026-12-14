@@ -214,7 +214,7 @@ func binaryLocalPaths(data []byte) []string {
 func TestLocalPathMatcher(t *testing.T) {
 	unbar := func(s string) string { return strings.ReplaceAll(s, "|", "") }
 	mustCatch := []string{
-		"/Use|rs/somebody/Dev/coreslot/main.go",
+		"/Use|rs/somebody/Dev/robosled/main.go",
 		"/Use|rs/somebody",
 		"cd /hom|e/somebody/src",
 		"HOME=/hom|e/somebody",
@@ -222,8 +222,8 @@ func TestLocalPathMatcher(t *testing.T) {
 		"/priva|te/tmp/x/bin/waiters",
 		"/priva|te/var/folde|rs/ab/T/go-build1",
 		"/var/folde|rs/ab/T/",
-		"-Use|rs-somebody-Dev-coreslot",
-		"/tmp/x/coreslot-tas|k18/bin/waiters",
+		"-Use|rs-somebody-Dev-robosled",
+		"/tmp/x/robosled-tas|k18/bin/waiters",
 		"tas|k-7",
 	}
 	for _, c := range mustCatch {
@@ -235,10 +235,10 @@ func TestLocalPathMatcher(t *testing.T) {
 		}
 	}
 	mustPass := []string{
-		"/hom|e/ana/.local/state/coreslot",
+		"/hom|e/ana/.local/state/robosled",
 		"HOME=/hom|e/tester GOPATH=/hom|e/tester/go",
-		"/tmp/b/waiters -coreslot /tmp/b/coreslot",
-		"github.com/core-slot/coreslot/internal/engine/wait.go",
+		"/tmp/b/waiters -robosled /tmp/b/robosled",
+		"github.com/robosled/robosled/internal/engine/wait.go",
 		"golang.org/x/sys@v0.49.0/unix/syscall_bsd.go",
 		"runtime/proc.go",
 		"macOS keeps home directories under /Use|rs/.",

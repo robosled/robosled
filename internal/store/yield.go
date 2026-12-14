@@ -7,7 +7,7 @@ import (
 	"errors"
 	"io/fs"
 
-	"github.com/core-slot/coreslot/internal/wire"
+	"github.com/robosled/robosled/internal/wire"
 )
 
 const maxYieldBytes = 4 << 10

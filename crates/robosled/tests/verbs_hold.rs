@@ -6,15 +6,15 @@ use std::process::{Child, Command, Stdio};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use coreslot_core::config::Mode;
-use coreslot_core::spec::{HoldName, Label, Mib, Pid, TicketId, WallNs};
-use coreslot_core::store::Store;
-use coreslot_core::store::layout::Entry;
-use coreslot_core::store::publish::{HoldLock, TicketLock};
-use coreslot_core::store::side::hold_id;
-use coreslot_core::wire::bodies::{Hold, Ticket};
-use coreslot_core::wire::files::Format;
-use coreslot_sys::host;
+use robosled_core::config::Mode;
+use robosled_core::spec::{HoldName, Label, Mib, Pid, TicketId, WallNs};
+use robosled_core::store::Store;
+use robosled_core::store::layout::Entry;
+use robosled_core::store::publish::{HoldLock, TicketLock};
+use robosled_core::store::side::hold_id;
+use robosled_core::wire::bodies::{Hold, Ticket};
+use robosled_core::wire::files::Format;
+use robosled_sys::host;
 
 const SECOND: Duration = Duration::from_secs(1);
 
@@ -26,7 +26,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(name: &str) -> Scratch {
-        let dir = format!("coreslot-hold-{}-{name}", std::process::id());
+        let dir = format!("robosled-hold-{}-{name}", std::process::id());
         let dir = std::env::temp_dir().join(dir);
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir(&dir).unwrap();
@@ -55,8 +55,8 @@ impl Drop for Scratch {
 
 /// Starts the binary with `args` over the state directory `state`.
 fn spawn(state: &Path, args: &[&str]) -> Child {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_coreslot"));
-    cmd.args(args).env("CORESLOT_STATE_DIR", state);
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_robosled"));
+    cmd.args(args).env("ROBOSLED_STATE_DIR", state);
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
     cmd.spawn().unwrap()
 }
@@ -79,7 +79,7 @@ fn output(mut child: Child) -> String {
     format!("{code} | {} | {}", text(&out.stdout), text(&out.stderr))
 }
 
-fn coreslot(state: &Path, args: &[&str]) -> String {
+fn robosled(state: &Path, args: &[&str]) -> String {
     output(spawn(state, args))
 }
 
@@ -163,12 +163,12 @@ fn a_mark_is_set_on_a_live_job_and_removed() {
             "do-not-stop removed from ID",
         ),
     ] {
-        let line = |text: &str, id: &str| format!("coreslot: {}", text.replace("ID", id));
+        let line = |text: &str, id: &str| format!("robosled: {}", text.replace("ID", id));
         for id in [&t, &h] {
             let set = said("0", &line(set, id));
-            assert_eq!(coreslot(&s.state(), &[verb, id]), set, "{verb} {id}");
+            assert_eq!(robosled(&s.state(), &[verb, id]), set, "{verb} {id}");
             let again = said("0", &line("ID was already marked", id));
-            assert_eq!(coreslot(&s.state(), &[verb, id]), again, "{verb} {id}");
+            assert_eq!(robosled(&s.state(), &[verb, id]), again, "{verb} {id}");
         }
         assert_eq!(names(&store, e), {
             let mut both = [t.clone(), h.clone()];
@@ -176,24 +176,24 @@ fn a_mark_is_set_on_a_live_job_and_removed() {
             both
         });
         let off = |id: &str| said("0", &line(removed, id));
-        assert_eq!(coreslot(&s.state(), &[verb, "--off", &t]), off(&t));
-        assert_eq!(coreslot(&s.state(), &[verb, &h, "--off"]), off(&h));
+        assert_eq!(robosled(&s.state(), &[verb, "--off", &t]), off(&t));
+        assert_eq!(robosled(&s.state(), &[verb, &h, "--off"]), off(&h));
         let none = format!(
-            "75 |  | coreslot: {verb} --off: {h} carries no such mark, and no live hold of its \
+            "75 |  | robosled: {verb} --off: {h} carries no such mark, and no live hold of its \
              run does"
         );
-        assert_eq!(coreslot(&s.state(), &[verb, "--off", &h]), none);
+        assert_eq!(robosled(&s.state(), &[verb, "--off", &h]), none);
         let dead = format!(
-            "75 |  | coreslot: {verb}: no live ticket or hold {gone} (it ended, or was cancelled \
+            "75 |  | robosled: {verb}: no live ticket or hold {gone} (it ended, or was cancelled \
              or removed)"
         );
-        assert_eq!(coreslot(&s.state(), &[verb, &gone]), dead);
+        assert_eq!(robosled(&s.state(), &[verb, &gone]), dead);
         // `gone` is also the id of the ticket `h`'s run was admitted from: `--off` follows it.
-        assert_eq!(coreslot(&s.state(), &[verb, &h]), said("0", &line(set, &h)));
-        assert_eq!(coreslot(&s.state(), &[verb, "--off", &gone]), off(&gone));
+        assert_eq!(robosled(&s.state(), &[verb, &h]), said("0", &line(set, &h)));
+        assert_eq!(robosled(&s.state(), &[verb, "--off", &gone]), off(&gone));
         assert_eq!(names(&store, e), [] as [String; 0]);
     }
-    let bad = coreslot(&s.state(), &["no-stop", "not-an-id"]);
+    let bad = robosled(&s.state(), &["no-stop", "not-an-id"]);
     assert!(bad.starts_with("64 |  | "), "{bad}");
 }
 
@@ -211,18 +211,18 @@ fn watch_sets_and_removes_the_override() {
     .unwrap();
     let switched = |m: &str| {
         format!(
-            "0 | coreslot: the watchdog is in {m} mode on this machine, switched by hand until \
-             switched back (`coreslot watch config` returns to the configuration) | "
+            "0 | robosled: the watchdog is in {m} mode on this machine, switched by hand until \
+             switched back (`robosled watch config` returns to the configuration) | "
         )
     };
-    let follows = "0 | coreslot: the watchdog follows the configuration's mode on this machine | ";
+    let follows = "0 | robosled: the watchdog follows the configuration's mode on this machine | ";
     for (to, want, mode) in [
         ("enforce", switched("enforce"), Some(Mode::Enforce)),
         ("config", follows.into(), None),
         ("observe", switched("observe"), Some(Mode::Observe)),
         ("config", follows.into(), None),
     ] {
-        assert_eq!(coreslot(&s.state(), &["watch", to]), want, "{to}");
+        assert_eq!(robosled(&s.state(), &["watch", to]), want, "{to}");
         assert_eq!(store.settings().watch_mode, mode, "{to}");
         let file = s.state().join("settings").exists();
         assert_eq!(file, mode.is_some(), "{to}");
@@ -232,8 +232,8 @@ fn watch_sets_and_removes_the_override() {
         &["watch", "off"],
         &["watch", "observe", "enforce"],
     ] {
-        let bad = coreslot(&s.state(), args);
-        let head = "64 |  | coreslot: watch takes observe, enforce or config/usage: coreslot watch";
+        let bad = robosled(&s.state(), args);
+        let head = "64 |  | robosled: watch takes observe, enforce or config/usage: robosled watch";
         assert!(bad.starts_with(head), "{bad}");
     }
 }
@@ -250,10 +250,10 @@ fn status_names_the_configured_mode() {
         "[watch]\nmode = \"enforce\"\n",
     )
     .unwrap();
-    assert!(coreslot(&s.state(), &["watch", "observe"]).starts_with("0 | "));
-    let text = coreslot(&s.state(), &["status"]);
+    assert!(robosled(&s.state(), &["watch", "observe"]).starts_with("0 | "));
+    let text = robosled(&s.state(), &["status"]);
     assert!(text.contains("the configuration says enforce"), "{text}");
-    let json = coreslot(&s.state(), &["status", "--json"]);
+    let json = robosled(&s.state(), &["status", "--json"]);
     assert!(json.contains(r#""mode_source": "override""#), "{json}");
 }
 
@@ -294,8 +294,8 @@ fn each_command_refuses_a_fresh_machine_a_held_section_and_another_format() {
     ];
     for (verb, args, so, _) in &commands {
         let want =
-            format!("75 |  | coreslot: {verb}: no state directory yet (nothing has run), {so}");
-        assert_eq!(coreslot(&never, args), want);
+            format!("75 |  | robosled: {verb}: no state directory yet (nothing has run), {so}");
+        assert_eq!(robosled(&never, args), want);
     }
     assert!(!never.exists(), "a command created the state directory");
 
@@ -303,9 +303,9 @@ fn each_command_refuses_a_fresh_machine_a_held_section_and_another_format() {
     let sec = store.enter(SECOND).ok().unwrap();
     let me = std::process::id();
     for (verb, args, _, tail) in &commands {
-        let got = coreslot(&s.state(), args);
+        let got = robosled(&s.state(), args);
         let head = format!(
-            "75 |  | coreslot: {verb} refused: the admission section stayed held for 1s; it is \
+            "75 |  | robosled: {verb} refused: the admission section stayed held for 1s; it is \
              held by pid {me} for "
         );
         let end = format!("(as recorded in admit.lock); {tail}");
@@ -320,10 +320,10 @@ fn each_command_refuses_a_fresh_machine_a_held_section_and_another_format() {
     std::fs::write(s.state().join("FORMAT"), Format { n: 9 }.encode()).unwrap();
     for (verb, args, _, _) in &commands {
         let want = format!(
-            "75 |  | coreslot: {verb} refused: state format 9 is not supported; run coreslot \
+            "75 |  | robosled: {verb} refused: state format 9 is not supported; run robosled \
              doctor --reset"
         );
-        assert_eq!(coreslot(&s.state(), args), want);
+        assert_eq!(robosled(&s.state(), args), want);
     }
     assert_eq!(s.trim_json(), "");
 }
@@ -393,14 +393,14 @@ fn a_trim_writes_its_request_and_says_how_the_run_answered() {
             (plain.as_str(), "{}"),
             &p,
             ("x", start, 4000, r#","asked_mib":4001,"trimmed":true"#),
-            "coreslot: x reserves 4000 MiB now (asked 4001 MiB) and follows what it uses",
+            "robosled: x reserves 4000 MiB now (asked 4001 MiB) and follows what it uses",
         ),
         (
             vec!["trim", &to, "--to", "3G"],
             (to.as_str(), r#"{"to_mib":3072}"#),
             &t,
             ("y", start + 1, 3072, &target),
-            "coreslot: y reserves 3 GiB now and at least 3 GiB from now on, more if it uses more \
+            "robosled: y reserves 3 GiB now and at least 3 GiB from now on, more if it uses more \
              (asked 3.9 GiB)",
         ),
         (
@@ -408,15 +408,15 @@ fn a_trim_writes_its_request_and_says_how_the_run_answered() {
             (most.as_str(), "{}"),
             &m,
             ("z", start + 2, 4000, trimmed),
-            "coreslot: z follows what it uses from now on; nothing is released yet (asked 3.9 \
-             GiB); coreslot status shows its reservation when it falls",
+            "robosled: z follows what it uses from now on; nothing is released yet (asked 3.9 \
+             GiB); robosled status shows its reservation when it falls",
         ),
         (
             vec!["trim", &after],
             (after.as_str(), "{}"),
             &a,
             ("w", start + 6, 1843, trimmed),
-            "coreslot: w reserves 1.8 GiB now (asked 3.9 GiB) and follows what it uses",
+            "robosled: w reserves 1.8 GiB now (asked 3.9 GiB) and follows what it uses",
         ),
         (
             vec!["trim", &torn, "--to", "5G"],
@@ -428,7 +428,7 @@ fn a_trim_writes_its_request_and_says_how_the_run_answered() {
                 4000,
                 &format!(r#"{trimmed},"target_mib":4000"#),
             ),
-            "coreslot: u reserves 3.9 GiB now and at least 3.9 GiB from now on, more if it uses \
+            "robosled: u reserves 3.9 GiB now and at least 3.9 GiB from now on, more if it uses \
              more (asked 3.9 GiB)",
         ),
     ];
@@ -439,7 +439,7 @@ fn a_trim_writes_its_request_and_says_how_the_run_answered() {
     let (ends, lock) = held(&store, &body("v", start + 8, 4000, ""));
     let child = requested(&s, &["trim", &ends], (&ends, "{}"));
     drop(lock);
-    let want = "0 | coreslot: v: asked, but the hold ended before its run answered | ";
+    let want = "0 | robosled: v: asked, but the hold ended before its run answered | ";
     assert_eq!(output(child), want);
 
     let docker = format!(r#"{trimmed},"container":true"#);
@@ -452,35 +452,35 @@ fn a_trim_writes_its_request_and_says_how_the_run_answered() {
     let rows = [
         (
             vec!["trim", &box_],
-            "0 | coreslot: box already follows what it uses (reserves 600 MiB, asked 3.9 GiB)/\
-             coreslot: its containers' memory is not measured, so its reservation follows the \
+            "0 | robosled: box already follows what it uses (reserves 600 MiB, asked 3.9 GiB)/\
+             robosled: its containers' memory is not measured, so its reservation follows the \
              client's own memory | "
                 .to_owned(),
         ),
         (
             vec!["trim", &open, "--to", "1G"],
-            "0 | coreslot: open reserves nothing (it runs outside the budget): nothing to lower | "
+            "0 | robosled: open reserves nothing (it runs outside the budget): nothing to lower | "
                 .into(),
         ),
         (
             vec!["trim", &to, "--to", "5G"],
-            "64 |  | coreslot: trim --to: at most the 3.9 GiB it asked for".into(),
+            "64 |  | robosled: trim --to: at most the 3.9 GiB it asked for".into(),
         ),
         (
             vec!["trim", &exited],
-            "75 |  | coreslot: trim: the command of done has exited; its run is releasing the hold"
+            "75 |  | robosled: trim: the command of done has exited; its run is releasing the hold"
                 .into(),
         ),
         (
             vec!["trim", &gone],
             format!(
-                "75 |  | coreslot: trim: no live hold {gone} (it has ended, or the id is not a \
+                "75 |  | robosled: trim: no live hold {gone} (it has ended, or the id is not a \
                  hold's)"
             ),
         ),
     ];
     for (args, want) in rows {
-        assert_eq!(coreslot(&s.state(), &args), want, "{args:?}");
+        assert_eq!(robosled(&s.state(), &args), want, "{args:?}");
     }
     for args in [
         vec!["trim", &to, "--to", "0"],
@@ -489,16 +489,16 @@ fn a_trim_writes_its_request_and_says_how_the_run_answered() {
         vec!["trim", &to, &to],
         vec!["trim", "not-an-id"],
     ] {
-        let got = coreslot(&s.state(), &args);
-        let usage = "/usage: coreslot trim <hold-id> [--to SIZE]/";
+        let got = robosled(&s.state(), &args);
+        let usage = "/usage: robosled trim <hold-id> [--to SIZE]/";
         assert!(
-            got.starts_with("64 |  | coreslot: ") && got.contains(usage),
+            got.starts_with("64 |  | robosled: ") && got.contains(usage),
             "{got}"
         );
     }
-    let help = coreslot(&s.state(), &["trim", "--help"]);
+    let help = robosled(&s.state(), &["trim", "--help"]);
     assert!(
-        help.starts_with("0 | usage: coreslot trim <hold-id> [--to SIZE]/"),
+        help.starts_with("0 | usage: robosled trim <hold-id> [--to SIZE]/"),
         "{help}"
     );
     let mut want = [
@@ -540,10 +540,10 @@ fn two_trims_at_once_keep_both_requests() {
         let second = spawn(&s.state(), &["trim", &b, "--to", "2G"]);
         let (first, second) = (output(first), output(second));
         assert!(
-            first.starts_with("0 | coreslot: a already follows"),
+            first.starts_with("0 | robosled: a already follows"),
             "{first}"
         );
-        assert!(second.starts_with("0 | coreslot: b reserves "), "{second}");
+        assert!(second.starts_with("0 | robosled: b reserves "), "{second}");
         assert_eq!(s.trim_json(), want, "round {round}");
     }
 }
@@ -559,9 +559,9 @@ fn a_trim_of_an_unreadable_hold_is_written_and_not_answered() {
     let name = store.names(Entry::Holds).ok().unwrap().pop().unwrap();
     std::fs::write(s.state().join("holds").join(name), br#"{"label":"#).unwrap();
     let begun = Instant::now();
-    let got = coreslot(&s.state(), &["trim", &id, "--to", "64G"]);
-    let want = "0 | coreslot: (no label): asked; the run has not answered yet. A run started by \
-                an older coreslot never will; see coreslot status | ";
+    let got = robosled(&s.state(), &["trim", &id, "--to", "64G"]);
+    let want = "0 | robosled: (no label): asked; the run has not answered yet. A run started by \
+                an older robosled never will; see robosled status | ";
     assert_eq!(got, want);
     assert!(begun.elapsed() >= 8 * SECOND, "{:?}", begun.elapsed());
     let entry = format!(r#"{{"holds":{{"{id}":{{"to_mib":65536}}}}}}"#);

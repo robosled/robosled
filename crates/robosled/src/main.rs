@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-compile_error!("coreslot does not support this system: it runs on macOS and Linux only");
+compile_error!("robosled does not support this system: it runs on macOS and Linux only");
 
 mod cli;
 mod cmd;
@@ -16,7 +16,7 @@ use cli::Command;
 use exit::{ExitStatus, Io};
 
 fn main() -> ExitCode {
-    coreslot_core::hooks::install();
+    robosled_core::hooks::install();
     invoke(std::env::args_os().skip(1), &mut Io::std()).into()
 }
 
@@ -77,11 +77,11 @@ mod tests {
     }
 
     const LINES: &str = "
-        help => 0 | coreslot: a memory-aware queue for the heavy commands coding agents run in parallel |
-        run --help => 0 | usage: coreslot run --restart=yes|no [--mem SIZE] [--label L] [--timeout D] |
-        version => 0 | coreslot 0.19.0 (protocol formats: 8) |
-        => 64 |  | coreslot: a memory-aware queue for the heavy commands coding agents run in parallel
-        run --refusal-code 70 -- true => 64 |  | coreslot: invalid option '--refusal-code'
-        run --noESC[31m -- true => 64 |  | coreslot: invalid option '--no\\x1b[31m'
+        help => 0 | robosled: a memory-aware queue for the heavy commands coding agents run in parallel |
+        run --help => 0 | usage: robosled run --restart=yes|no [--mem SIZE] [--label L] [--timeout D] |
+        version => 0 | robosled 0.19.0 (protocol formats: 8) |
+        => 64 |  | robosled: a memory-aware queue for the heavy commands coding agents run in parallel
+        run --refusal-code 70 -- true => 64 |  | robosled: invalid option '--refusal-code'
+        run --noESC[31m -- true => 64 |  | robosled: invalid option '--no\\x1b[31m'
     ";
 }

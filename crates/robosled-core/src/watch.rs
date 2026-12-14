@@ -13,7 +13,7 @@ use crate::memsample::{HostSample, gap};
 use crate::spec::{HoldName, HostNs, Mib, Ns, WallNs};
 use crate::store::holds::LiveHold;
 
-/// The detector's thresholds. They were configuration and are now the Go coreslot's defaults;
+/// The detector's thresholds. They were configuration and are now the Go robosled's defaults;
 /// calibration/README.md has the numbers.
 pub struct Thresholds;
 

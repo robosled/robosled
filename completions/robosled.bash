@@ -1,9 +1,9 @@
-# bash completion for coreslot. Source it from ~/.bashrc, or copy it into a directory
-# bash-completion loads, such as ~/.local/share/bash-completion/completions/coreslot. It runs on
+# bash completion for robosled. Source it from ~/.bashrc, or copy it into a directory
+# bash-completion loads, such as ~/.local/share/bash-completion/completions/robosled. It runs on
 # bash 3.2, macOS's own, so it splits compgen's words itself: none holds a space.
 # shellcheck disable=SC2207
 
-_coreslot() {
+_robosled() {
 	local cur=${COMP_WORDS[COMP_CWORD]} prev=${COMP_WORDS[COMP_CWORD - 1]} cmd=${COMP_WORDS[1]-} i opts
 	# bash splits --name=value at the =.
 	if [[ $cur == = ]]; then
@@ -52,4 +52,4 @@ _coreslot() {
 	esac
 	COMPREPLY=($(compgen -W "$opts" -- "$cur"))
 }
-complete -o default -F _coreslot coreslot
+complete -o default -F _robosled robosled

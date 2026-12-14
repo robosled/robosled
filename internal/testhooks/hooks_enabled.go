@@ -1,19 +1,19 @@
-//go:build coreslot_testhooks
+//go:build robosled_testhooks
 
 // Package testhooks provides pause points, a wall-clock offset, a format list, a memory headroom
 // and machine readings for the deterministic trace tests and the fallback tests.
-// This file is the enabled build (tag coreslot_testhooks); the
+// This file is the enabled build (tag robosled_testhooks); the
 // variables it reads are ignored by every other build.
 //
-//   - CORESLOT_TESTHOOK_DIR: directory for the pause handshake files.
-//   - CORESLOT_TESTHOOK_PAUSE: comma-separated point names to pause at.
-//   - CORESLOT_TESTHOOK_REALTIME_OFFSET: a Go duration added to the wall clock.
-//   - <CORESLOT_TESTHOOK_DIR>/realtime-offset: when this file exists, its content (a Go
-//     duration) replaces CORESLOT_TESTHOOK_REALTIME_OFFSET, re-read whenever the file changes,
+//   - ROBOSLED_TESTHOOK_DIR: directory for the pause handshake files.
+//   - ROBOSLED_TESTHOOK_PAUSE: comma-separated point names to pause at.
+//   - ROBOSLED_TESTHOOK_REALTIME_OFFSET: a Go duration added to the wall clock.
+//   - <ROBOSLED_TESTHOOK_DIR>/realtime-offset: when this file exists, its content (a Go
+//     duration) replaces ROBOSLED_TESTHOOK_REALTIME_OFFSET, re-read whenever the file changes,
 //     so that a test steps the wall clock of every running process at once.
-//   - CORESLOT_TESTHOOK_HEADROOM_MIB: a decimal integer of MiB that replaces the kernel's memory
+//   - ROBOSLED_TESTHOOK_HEADROOM_MIB: a decimal integer of MiB that replaces the kernel's memory
 //     headroom, so that a test's admission never depends on the machine's memory.
-//   - <CORESLOT_TESTHOOK_DIR>/readings: when this file exists, its named numbers replace the
+//   - <ROBOSLED_TESTHOOK_DIR>/readings: when this file exists, its named numbers replace the
 //     machine readings of those names, re-read whenever the file changes.
 package testhooks
 
@@ -29,17 +29,17 @@ import (
 	"time"
 )
 
-// OffsetFile is the name, under CORESLOT_TESTHOOK_DIR, of the steppable wall-clock offset.
+// OffsetFile is the name, under ROBOSLED_TESTHOOK_DIR, of the steppable wall-clock offset.
 const OffsetFile = "realtime-offset"
 
 const pollInterval = 100 * time.Millisecond
 
-// Point pauses when CORESLOT_TESTHOOK_DIR is set and name is listed in CORESLOT_TESTHOOK_PAUSE:
+// Point pauses when ROBOSLED_TESTHOOK_DIR is set and name is listed in ROBOSLED_TESTHOOK_PAUSE:
 // it creates <dir>/<pid>.<name>.reached, waits until <dir>/<pid>.<name>.go exists, then removes
 // both and returns.
 func Point(name string) {
-	dir := os.Getenv("CORESLOT_TESTHOOK_DIR")
-	if dir == "" || !slices.Contains(strings.Split(os.Getenv("CORESLOT_TESTHOOK_PAUSE"), ","), name) {
+	dir := os.Getenv("ROBOSLED_TESTHOOK_DIR")
+	if dir == "" || !slices.Contains(strings.Split(os.Getenv("ROBOSLED_TESTHOOK_PAUSE"), ","), name) {
 		return
 	}
 	prefix := filepath.Join(dir, fmt.Sprintf("%d.%s", os.Getpid(), name))
@@ -59,36 +59,36 @@ func Point(name string) {
 	}
 }
 
-// RealtimeOffset returns the wall-clock offset: the content of <CORESLOT_TESTHOOK_DIR>/realtime-offset
-// when that file exists, otherwise CORESLOT_TESTHOOK_REALTIME_OFFSET, otherwise 0. The file is
+// RealtimeOffset returns the wall-clock offset: the content of <ROBOSLED_TESTHOOK_DIR>/realtime-offset
+// when that file exists, otherwise ROBOSLED_TESTHOOK_REALTIME_OFFSET, otherwise 0. The file is
 // stat'ed on every call and parsed again only when its mtime or size changed, so a test that
 // rewrites it (through a rename) steps the clock of every running process that shares the
 // directory.
 func RealtimeOffset() time.Duration {
-	if dir := os.Getenv("CORESLOT_TESTHOOK_DIR"); dir != "" {
+	if dir := os.Getenv("ROBOSLED_TESTHOOK_DIR"); dir != "" {
 		if d, ok := offsetCache.load(filepath.Join(dir, OffsetFile), time.ParseDuration); ok {
 			return d
 		}
 	}
-	v := os.Getenv("CORESLOT_TESTHOOK_REALTIME_OFFSET")
+	v := os.Getenv("ROBOSLED_TESTHOOK_REALTIME_OFFSET")
 	if v == "" {
 		return 0
 	}
 	d, err := time.ParseDuration(v)
 	if err != nil {
-		panic(fmt.Sprintf("testhooks: CORESLOT_TESTHOOK_REALTIME_OFFSET: %v", err))
+		panic(fmt.Sprintf("testhooks: ROBOSLED_TESTHOOK_REALTIME_OFFSET: %v", err))
 	}
 	return d
 }
 
-// ReadingsFile is the name, under CORESLOT_TESTHOOK_DIR, of the steppable machine readings.
+// ReadingsFile is the name, under ROBOSLED_TESTHOOK_DIR, of the steppable machine readings.
 const ReadingsFile = "readings"
 
-// Readings returns the numbers of <CORESLOT_TESTHOOK_DIR>/readings, one "name value" line each,
+// Readings returns the numbers of <ROBOSLED_TESTHOOK_DIR>/readings, one "name value" line each,
 // re-read whenever the file changes as the offset file is; set is false when it does not exist.
 // The names are the caller's: it replaces the readings named and keeps the others.
 func Readings() (nums map[string]int64, set bool) {
-	dir := os.Getenv("CORESLOT_TESTHOOK_DIR")
+	dir := os.Getenv("ROBOSLED_TESTHOOK_DIR")
 	if dir == "" {
 		return nil, false
 	}
@@ -150,15 +150,15 @@ func (c *fileCache[T]) load(path string, parse func(string) (T, error)) (v T, ok
 	return v, true
 }
 
-// Headroom returns CORESLOT_TESTHOOK_HEADROOM_MIB; set is false when it is unset.
+// Headroom returns ROBOSLED_TESTHOOK_HEADROOM_MIB; set is false when it is unset.
 func Headroom() (mib int64, set bool) {
-	v := os.Getenv("CORESLOT_TESTHOOK_HEADROOM_MIB")
+	v := os.Getenv("ROBOSLED_TESTHOOK_HEADROOM_MIB")
 	if v == "" {
 		return 0, false
 	}
 	n, err := strconv.ParseInt(v, 10, 64)
 	if err != nil {
-		panic(fmt.Sprintf("testhooks: CORESLOT_TESTHOOK_HEADROOM_MIB: %v", err))
+		panic(fmt.Sprintf("testhooks: ROBOSLED_TESTHOOK_HEADROOM_MIB: %v", err))
 	}
 	return n, true
 }

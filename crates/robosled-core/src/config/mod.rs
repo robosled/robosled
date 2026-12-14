@@ -1,4 +1,4 @@
-//! Where coreslot keeps its state and its configuration, what the configuration says, and the
+//! Where robosled keeps its state and its configuration, what the configuration says, and the
 //! machine's memory (PROTOCOL.md sections 4.1 and 5).
 #![deny(
     clippy::unwrap_used,
@@ -22,13 +22,13 @@ pub(crate) mod tests {
     use std::process::Command;
     use std::sync::atomic::{AtomicU32, Ordering};
 
-    const MODE: &str = "CORESLOT_CONFIG_TEST_HELPER";
+    const MODE: &str = "ROBOSLED_CONFIG_TEST_HELPER";
 
     /// A new empty directory of its own for one test.
     pub(crate) fn scratch(tag: &str) -> PathBuf {
         static N: AtomicU32 = AtomicU32::new(0);
         let n = N.fetch_add(1, Ordering::Relaxed);
-        let name = format!("coreslot-config-{tag}-{}-{n}", std::process::id());
+        let name = format!("robosled-config-{tag}-{}-{n}", std::process::id());
         let dir = std::env::temp_dir().join(name);
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();

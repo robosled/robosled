@@ -8,7 +8,7 @@ use std::os::fd::AsFd;
 use std::os::unix::ffi::OsStrExt;
 use std::time::Duration;
 
-use coreslot_sys::fs::{Dir, touch};
+use robosled_sys::fs::{Dir, touch};
 
 use crate::config;
 use crate::engine::Engine;
@@ -712,7 +712,7 @@ pub fn decide_confirmed(
 fn pressure_normal() -> Option<bool> {
     let level = match hooks::reading("PressureLevel") {
         Some(l) => u32::try_from(l).ok(),
-        None => coreslot_sys::host::pressure_level().ok(),
+        None => robosled_sys::host::pressure_level().ok(),
     };
     level.filter(|&l| l != 0).map(|l| l == 1)
 }

@@ -5,15 +5,15 @@
 
 use std::time::Duration;
 
-use coreslot_core::engine::Engine;
-use coreslot_core::engine::errors::Refusal;
-use coreslot_core::engine::grant::Grant;
-use coreslot_core::engine::report::Snapshot;
-use coreslot_core::engine::ticket::{Step, Ticket, Waiting};
-use coreslot_core::memsample::Sampler;
-use coreslot_core::spec::{MonoNs, Request, WallNs};
-use coreslot_core::wire::names::TicketName;
-use coreslot_sys::event::{Event, EventLoop};
+use robosled_core::engine::Engine;
+use robosled_core::engine::errors::Refusal;
+use robosled_core::engine::grant::Grant;
+use robosled_core::engine::report::Snapshot;
+use robosled_core::engine::ticket::{Step, Ticket, Waiting};
+use robosled_core::memsample::Sampler;
+use robosled_core::spec::{MonoNs, Request, WallNs};
+use robosled_core::wire::names::TicketName;
+use robosled_sys::event::{Event, EventLoop};
 
 use super::line::WaitingLine;
 use super::signals;

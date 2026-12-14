@@ -1,4 +1,4 @@
-//go:build coreslot_testhooks && unix
+//go:build robosled_testhooks && unix
 
 package conformance
 
@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/core-slot/coreslot/internal/store"
+	"github.com/robosled/robosled/internal/store"
 )
 
 // trimDoc is the part of `status --json` a trim trace reads.
@@ -58,7 +58,7 @@ func (d trimDoc) hold(t *testing.T, label string) trimDocHold {
 // growth is what a hold takes from the room: what it reserves above what it uses.
 func (h trimDocHold) growth() int64 { return max(0, h.NeedMiB-h.FootprintMiB) }
 
-// A run that asked for far more than its command uses keeps a waiter out; `coreslot trim` with the
+// A run that asked for far more than its command uses keeps a waiter out; `robosled trim` with the
 // id status prints makes that run lower its reservation to what its command uses plus the margin,
 // and the room it gives back lets the waiter in. Mutation: make the run ignore the request
 // (watchChild never reads trim.json) → trim says the run has not answered, and the waiter never
@@ -101,7 +101,7 @@ func TestTraceTrimAdmitsWaiter(t *testing.T) {
 	tr := e.Start("trim", b0.ID)
 	tr.ExitCode(0)
 	e.WaitStarted("waiter")
-	if out := tr.Stdout(); !strings.HasPrefix(out, "coreslot: big reserves ") || !strings.HasSuffix(out, " now (asked 4 GiB) and follows what it uses\n") {
+	if out := tr.Stdout(); !strings.HasPrefix(out, "robosled: big reserves ") || !strings.HasSuffix(out, " now (asked 4 GiB) and follows what it uses\n") {
 		t.Errorf("trim printed %q (stderr %q); want that big's reservation was lowered", out, tr.Stderr())
 	}
 

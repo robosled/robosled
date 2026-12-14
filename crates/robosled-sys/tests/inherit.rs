@@ -6,10 +6,10 @@ use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use coreslot_sys::event::{Event, EventLoop};
-use coreslot_sys::signal::{inherited, stop_self};
+use robosled_sys::event::{Event, EventLoop};
+use robosled_sys::signal::{inherited, stop_self};
 
-const MODE: &str = "CORESLOT_SYS_TEST_HELPER";
+const MODE: &str = "ROBOSLED_SYS_TEST_HELPER";
 const JOB_CONTROL: [(i32, &str); 4] = [
     (libc::SIGTSTP, "TSTP"),
     (libc::SIGTTIN, "TTIN"),
@@ -156,7 +156,7 @@ fn stop_self_stops_until_continued() {
 fn a_sigterm_to_the_process_arrives_as_an_event() {
     let mut cmd = helper_command("loop", "");
     // The helper's test runs on a thread of the test harness. Blocked before exec, SIGTERM is
-    // blocked in every thread of the helper, as it is in coreslot's only thread.
+    // blocked in every thread of the helper, as it is in robosled's only thread.
     // SAFETY: between fork and exec the closure makes only async-signal-safe calls on a set
     // that lives on its own stack.
     unsafe {

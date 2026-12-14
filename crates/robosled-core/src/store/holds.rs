@@ -10,7 +10,7 @@ use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use coreslot_sys::fs::{Dir, OpenHow, stat_fd, try_lock_exclusive};
+use robosled_sys::fs::{Dir, OpenHow, stat_fd, try_lock_exclusive};
 
 use crate::errors::{Op, StateError};
 use crate::hooks::point;
@@ -401,7 +401,7 @@ mod tests {
     /// the open's error alone, and the prefix goes.
     #[test]
     fn a_hold_that_cannot_be_reopened_is_a_state_error() {
-        if coreslot_sys::fs::real_uid() == 0 {
+        if robosled_sys::fs::real_uid() == 0 {
             return;
         }
         let s = Scratch::new();
@@ -413,7 +413,7 @@ mod tests {
         std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o0)).unwrap();
         let err = state_error(lock.rewrite(&store, &hold(0, 1))).error();
         let want = format!(
-            "coreslot state error: open {}: permission denied",
+            "robosled state error: open {}: permission denied",
             p.display()
         );
         assert_eq!(err, want);

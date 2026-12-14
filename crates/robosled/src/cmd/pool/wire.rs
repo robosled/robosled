@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 pub const POOL: u32 = 2;
 /// The longest line before `go`, the offer's included.
 pub const LINE_MAX: usize = 1 << 20;
-const MARK: &[u8] = b"\x1ecoreslot-pool ";
+const MARK: &[u8] = b"\x1erobosled-pool ";
 
 /// 16 bytes of `/dev/urandom` in hex, made for one session. The marks' adversary is the command's
 /// own output; this is their anchor, on the session's stdin, which the command does not have.
@@ -16,7 +16,7 @@ pub fn nonce() -> String {
     let mut bytes = [0u8; 16];
     let read = std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut bytes));
     // Without it no mark could be told from output, so no session can start.
-    read.unwrap_or_else(|e| panic!("coreslot: cannot read /dev/urandom: {e}"));
+    read.unwrap_or_else(|e| panic!("robosled: cannot read /dev/urandom: {e}"));
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -262,7 +262,7 @@ mod tests {
         let (_, end) = StreamFilter::new(N).feed(&end_mark(N));
         assert_eq!(
             end.unwrap(),
-            format!("\x1ecoreslot-pool {N} end").as_bytes()
+            format!("\x1erobosled-pool {N} end").as_bytes()
         );
     }
 
@@ -271,7 +271,7 @@ mod tests {
     /// Mutation: hold back nothing, and the mark's own bytes pass on.
     #[test]
     fn the_filter_passes_output_at_every_split() {
-        let forged = format!("x\n\x1ecoreslot-pool {OTHER} exit=0\ny");
+        let forged = format!("x\n\x1erobosled-pool {OTHER} exit=0\ny");
         let outputs = ["", "abc", "a\r\nb\r\n", "\n\n", forged.as_str()];
         for output in outputs {
             let stream = [output.as_bytes(), &end_mark(N), b"after"].concat();
@@ -283,9 +283,9 @@ mod tests {
                 out.extend(rest);
                 assert_eq!(out, output.as_bytes(), "{output:?} split at {at}");
                 let mark = first.or(second).unwrap();
-                assert_eq!(mark, format!("\x1ecoreslot-pool {N} end").as_bytes());
+                assert_eq!(mark, format!("\x1erobosled-pool {N} end").as_bytes());
             }
-            let cut = [output.as_bytes(), b"\n\x1ecoreslot-po"].concat();
+            let cut = [output.as_bytes(), b"\n\x1erobosled-po"].concat();
             let mut filter = StreamFilter::new(N);
             let (mut out, mark) = filter.feed(&cut);
             out.extend(filter.finish());

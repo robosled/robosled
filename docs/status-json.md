@@ -1,7 +1,7 @@
 # `status --json`
 
-The document `coreslot status --json` prints. A consumer ignores a key it does not know. While
-coreslot is at `v0` a minor release may also remove a key without raising `"schema"`, and the
+The document `robosled status --json` prints. A consumer ignores a key it does not know. While
+robosled is at `v0` a minor release may also remove a key without raising `"schema"`, and the
 [changelog](../CHANGELOG.md) says so. Every key is
 listed below, one table per object. Times named `_ns` are Unix nanoseconds by the wall clock; `_s`
 is seconds; `_mib` is MiB. Integers may be large: a reader tolerates any non-negative value (a
@@ -30,7 +30,7 @@ escape one before printing it to a terminal.
 | `tickets` | array | the queue, in queue order |
 | `sent` | array | the runs this machine sent to another machine of its pool that have not returned, oldest first; `[]` when none |
 | `cancel_requests` | array of string | pending cancel requests (ticket ids) |
-| `start_requests` | array | pending start requests (`coreslot start`) |
+| `start_requests` | array | pending start requests (`robosled start`) |
 | `head` | string or null | the id of the ticket a waiter's re-election would pick now: the first live ticket in queue order; null with none. Each waiter decides on its own, so one that has just found the first ticket STALLED may act on another for up to one election |
 | `ignored` | object | per directory (`queue`, `holds`, `cancel`, `start`, `order`), the number of entries that do not match the grammar or whose body is malformed |
 | `docker` | object | Docker Desktop's VM and its running containers; present only with `status --docker`, absent otherwise |
@@ -44,7 +44,7 @@ is `[]`.
 | key | type | meaning |
 |---|---|---|
 | `state` | string | `ok`, `off`, `not_running`, `other_engine` or `no_reading` |
-| `reason` | string | for `off`, why: `platform` (not macOS) or `state-dir` (`CORESLOT_STATE_DIR` is set); for `no_reading`, the failed read's code: `no_socket` (Docker's VM runs, and none of `~/.docker/run/docker.sock`, `~/.docker/desktop/docker.sock` and `/var/run/docker.sock` is a socket), `connect`, `deadline`, `http` or `parse`; otherwise empty |
+| `reason` | string | for `off`, why: `platform` (not macOS) or `state-dir` (`ROBOSLED_STATE_DIR` is set); for `no_reading`, the failed read's code: `no_socket` (Docker's VM runs, and none of `~/.docker/run/docker.sock`, `~/.docker/desktop/docker.sock` and `/var/run/docker.sock` is a socket), `connect`, `deadline`, `http` or `parse`; otherwise empty |
 | `vm` | object | Docker's VM |
 | `free_est_mib` | int or null | an estimate of what the VM has left: its memory less the containers' usage |
 | `containers` | array | every running container, in the engine's order |
@@ -115,7 +115,7 @@ telemetry's `waiting` line sees that line clamp its own `room_mib` at 0.
 `admits_mib` is the largest need a new request, a container request excepted, would be admitted
 with now: the room clamped at 0, and 0 while a live ticket waits in the queue, a quiet hold is
 live, or a hold is live and a sample of the last 6 s is at `yellow` or above. With no hold live the
-head starts whatever its need, so coreslot may admit more.
+head starts whatever its need, so robosled may admit more.
 
 | key | type | meaning |
 |---|---|---|
@@ -123,11 +123,11 @@ head starts whatever its need, so coreslot may admit more.
 | `free_mib` | int | the room, never below 0 |
 | `machine_mib` | int | the machine's memory |
 | `reserve_mib` | int | what admission keeps free: `reserve_pct` of `machine_mib`, rounded down |
-| `reserve_pct` | int | the reserve `coreslot memory` set on this machine, 0 to 100; 0 by default |
+| `reserve_pct` | int | the reserve `robosled memory` set on this machine, 0 to 100; 0 by default |
 | `headroom_mib` | int | the headroom admission read |
 | `room_mib` | int | `headroom_mib` less `reserve_mib` less the holds' unused needs; may be below 0 |
 | `admits_mib` | int | the largest need a new request is admitted with now, never below 0; see above |
-| `outside_mib` | int | the memory in use outside coreslot: `machine_mib` less `headroom_mib` less the live holds' footprints, never below 0 |
+| `outside_mib` | int | the memory in use outside robosled: `machine_mib` less `headroom_mib` less the live holds' footprints, never below 0 |
 | `outside_pct` | int | `outside_mib` as a whole percent of `machine_mib`, rounded down |
 
 ## `watch`
@@ -142,7 +142,7 @@ The watchdog, from the newest shared sample.
 | `next_victim` | string | the hold the next stop round lists first; empty when none |
 | `learning` | int | running jobs whose label has no normal share yet |
 | `mode` | string | the watchdog's mode on this machine, `enforce` or `observe`, whether or not a job runs |
-| `mode_source` | string | where the mode comes from: `config` (`[watch] mode`) or `override` (`coreslot watch`, this machine only) |
+| `mode_source` | string | where the mode comes from: `config` (`[watch] mode`) or `override` (`robosled watch`, this machine only) |
 | `mode_until_ns` | int | always 0: an override lasts until it is switched back |
 
 ## `holds[]`
@@ -150,20 +150,20 @@ The watchdog, from the newest shared sample.
 | key | type | meaning |
 |---|---|---|
 | `name` | string | the hold's file name in `holds/` |
-| `id` | string | its first three fields: what `coreslot trim` takes |
+| `id` | string | its first three fields: what `robosled trim` takes |
 | `label` | string | the holder's label |
 | `pool_from` | string | present for a run another machine of the pool sent here: that machine's name in the pool |
-| `pid` | int | the owner's pid as the hold names it: the `coreslot run` process that published it |
+| `pid` | int | the owner's pid as the hold names it: the `robosled run` process that published it |
 | `start_ns` | int | when the hold was admitted |
 | `held_for_s` | number | how long it has been held |
 | `arrival_ns` | int | when its run first arrived in the queue |
 | `need_mib` | int | what the hold reserves: the `need_mib` its run last wrote while the run measures it, and at least `asked_mib` once it does not (its command exited, or no sample for 6 s); 0 for a run outside the budget |
 | `asked_mib` | int | the need the hold was admitted with; equal to `need_mib` unless the hold follows what its run uses or was trimmed, with or without a target (`target_mib`) |
-| `trimmed` | bool | its run acted on a `coreslot trim` request: `need_mib` follows what the command uses, up to `asked_mib` |
-| `target_mib` | int | present while its run applies a target set with `coreslot trim --to`: `need_mib` is at least this, and rises above it with what the command uses, up to `asked_mib` |
-| `forced` | bool | its run started at once on a `coreslot start` request, whatever the room: `need_mib` is still its full need, so `mem.room_mib` may be below 0 |
-| `quiet` | bool | marked with `coreslot quiet`: while it runs no other job is admitted, and every waiting ticket waits for it to end |
-| `no_stop` | bool | marked with `coreslot no-stop`: no stop round lists it |
+| `trimmed` | bool | its run acted on a `robosled trim` request: `need_mib` follows what the command uses, up to `asked_mib` |
+| `target_mib` | int | present while its run applies a target set with `robosled trim --to`: `need_mib` is at least this, and rises above it with what the command uses, up to `asked_mib` |
+| `forced` | bool | its run started at once on a `robosled start` request, whatever the room: `need_mib` is still its full need, so `mem.room_mib` may be below 0 |
+| `quiet` | bool | marked with `robosled quiet`: while it runs no other job is admitted, and every waiting ticket waits for it to end |
+| `no_stop` | bool | marked with `robosled no-stop`: no stop round lists it |
 | `footprint_mib` | int | what its run last measured |
 | `stops` | int | how many times it was stopped |
 | `owner_exited` | bool | the owner exited while a descendant that inherited the hold's descriptor keeps the reservation; false also when the process table could not be read; true for a `pid` of 0 or 1, never a run's |
@@ -185,17 +185,17 @@ and what its body would supply at its zero value: `label` empty, `arrival_ns`, `
 marks it a victim (its run is restartable, its command has a process group of its own and is not
 container work), its command has not exited, and `status` read the process table and found a
 process `pid`, never 0 or 1, that started no later than `start_ns`, with a second's slack. It does not show that
-this process is a `coreslot run`, that it holds the hold's lock, or that it is still the same
+this process is a `robosled run`, that it holds the hold's lock, or that it is still the same
 process when a signal goes out. A `pid` means something only on the host that printed it, so a `status --json` read
 over `ssh` names processes on that host. When `status` cannot be sure,
 `stoppable` is false: an unreadable process table makes every `stoppable` false.
 
 A reader that stops a run whose hold is `stoppable` reads `status --json` again just before and
-matches the hold by `name`, then sends `SIGTERM` to `pid` and nothing else: `coreslot run` relays it
+matches the hold by `name`, then sends `SIGTERM` to `pid` and nothing else: `robosled run` relays it
 to its command's own process group, which a `stoppable` run always has. A `SIGKILL` ends
-`coreslot run` alone; its command keeps running and keeps the reservation (`owner_exited` then
+`robosled run` alone; its command keeps running and keeps the reservation (`owner_exited` then
 shows it). A run stopped this way is not restarted, though `stoppable` asks for a restartable run:
-only the watchdog's own stops restart it. `coreslot stop <hold-id>` is such a reader on the host
+only the watchdog's own stops restart it. `robosled stop <hold-id>` is such a reader on the host
 that runs the hold: it makes these checks itself, reading the process table just before the
 signal, and refuses (exit 75) when it cannot read it.
 
@@ -215,7 +215,7 @@ A run is listed from the last byte of what it sent until it returns, whatever en
 |---|---|---|
 | `ticket` | string | the ticket id the request names |
 | `age_s` | number | since the request was written; 0 when its body is malformed, which its run ignores |
-| `unanswered` | bool | the request is older than 10 s and its ticket still waits: its run is stopped or STALLED, or an older coreslot started it, and it will not act on it |
+| `unanswered` | bool | the request is older than 10 s and its ticket still waits: its run is stopped or STALLED, or an older robosled started it, and it will not act on it |
 
 ## `tickets[]`
 
@@ -232,8 +232,8 @@ A run is listed from the last byte of what it sent until it returns, whatever en
 | `position` | int | 1 is the head; 0 for a dead ticket |
 | `state` | string | `waiting` or `dead` |
 | `expected_wait_s` | int or null | the first live ticket's expected wait, see below |
-| `quiet` | bool | marked with `coreslot quiet`; the window opens once it is admitted |
-| `no_stop` | bool | marked with `coreslot no-stop`; it acts once it is admitted |
+| `quiet` | bool | marked with `robosled quiet`; the window opens once it is admitted |
+| `no_stop` | bool | marked with `robosled no-stop`; it acts once it is admitted |
 
 `expected_wait_s` is the head's expected wait `W` of the passing rule, the rule by which a waiter
 with a typical run time may start ahead of the head when it is expected to end within `W`

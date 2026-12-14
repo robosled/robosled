@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use coreslot_core::store::layout::LAYOUT;
+use robosled_core::store::layout::LAYOUT;
 
 /// The file and directory items of PROTOCOL.md section 2's table, as (name, is a directory), in
 /// the order of the table, and apart the names of the items outside the format. An item's name is

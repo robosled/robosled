@@ -1,4 +1,4 @@
-//! A peer's `coreslot pool-serve`, driven over pipes through the built binary: the proxy it starts
+//! A peer's `robosled pool-serve`, driven over pipes through the built binary: the proxy it starts
 //! for an offer, what the proxy reports as marked lines, and the lease that ends it; after `go`,
 //! the pack, the workspace, the command's output and the marks with the verdict. Each session's
 //! proxy runs beside, or waits behind, a hold of this test's, and every session is closed and
@@ -59,11 +59,11 @@ fn session(h: &Home, age_ms: u64) -> Session {
     open(h, &offer(1500, age_ms, &["true"]), b"")
 }
 
-/// `coreslot pool-serve` on the peer `h`, its three streams piped, `$SHELL` `/bin/sh`.
+/// `robosled pool-serve` on the peer `h`, its three streams piped, `$SHELL` `/bin/sh`.
 fn serve(h: &Home) -> Command {
     let mut cmd = h.s.command();
     cmd.arg("pool-serve")
-        .env("CORESLOT_TESTHOOK_HEADROOM_MIB", "4096")
+        .env("ROBOSLED_TESTHOOK_HEADROOM_MIB", "4096")
         .env("SHELL", "/bin/sh");
     cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -106,7 +106,7 @@ fn pack(repo: &pool::Repo, commit: &str, bases: &[&str]) -> Vec<u8> {
 
 /// The mark of this test's nonce that ends a stream with `what`, and its newlines.
 fn mark(what: &str) -> String {
-    format!("\n\x1ecoreslot-pool {NONCE} {what}\n")
+    format!("\n\x1erobosled-pool {NONCE} {what}\n")
 }
 
 /// What `from` gives until its end, read on a thread.
@@ -133,7 +133,7 @@ impl Session {
 
     /// The events of the marked lines on stdout so far, in order.
     fn events(&self) -> Vec<Value> {
-        let mark = format!("\x1ecoreslot-pool {NONCE} ");
+        let mark = format!("\x1erobosled-pool {NONCE} ");
         let out = self.stdout();
         let lines = out.lines().filter_map(|l| l.strip_prefix(&mark));
         lines.map(|l| serde_json::from_str(l).unwrap()).collect()
@@ -159,7 +159,7 @@ impl Session {
 
     /// The trailer's verdict, once it and the end mark have come; the test fails after the bound.
     fn verdict(&self) -> String {
-        let head = format!("\n\x1ecoreslot-pool {NONCE} ");
+        let head = format!("\n\x1erobosled-pool {NONCE} ");
         until("the marks", || {
             let err = self.stderr();
             self.stdout().ends_with(&mark("end")) && err.contains(&head) && err.ends_with('\n')
@@ -314,7 +314,7 @@ fn serve_answers_protocol_and_invalid() {
     }
 }
 
-/// `coreslot cancel` of the proxy's ticket there: `withdrawn` with the name its verdict gives.
+/// `robosled cancel` of the proxy's ticket there: `withdrawn` with the name its verdict gives.
 #[test]
 fn cancel_there_is_withdrawn() {
     let h = Home::new("serve-cancel", PEER, "", true);
@@ -326,7 +326,7 @@ fn cancel_there_is_withdrawn() {
     assert_eq!(s.next("withdrawn"), withdrawn);
 }
 
-/// `coreslot start` of the proxy's ticket there: `ready` that says it was forced.
+/// `robosled start` of the proxy's ticket there: `ready` that says it was forced.
 #[test]
 fn force_there_is_forced_ready() {
     let h = Home::new("serve-force", PEER, "", true);
@@ -451,7 +451,7 @@ fn normal_exit_leaves_descendants() {
 #[test]
 fn forged_mark_passes() {
     let h = Home::new("serve-forged", PEER, "", true);
-    let forged = "\x1ecoreslot-pool ffffffffffffffffffffffffffffffff";
+    let forged = "\x1erobosled-pool ffffffffffffffffffffffffffffffff";
     let script = format!("printf '\\n{forged} end\\n'; printf '\\n{forged} exit=0\\n' >&2; exit 3");
     let s = open(
         &h,

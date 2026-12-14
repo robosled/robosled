@@ -1,4 +1,4 @@
-// Package config reads coreslot's configuration and the machine's memory (PROTOCOL.md section 5).
+// Package config reads robosled's configuration and the machine's memory (PROTOCOL.md section 5).
 package config
 
 import (
@@ -10,11 +10,11 @@ import (
 
 	"github.com/BurntSushi/toml"
 
-	"github.com/core-slot/coreslot/internal/memsample"
-	"github.com/core-slot/coreslot/internal/spec"
-	"github.com/core-slot/coreslot/internal/state"
-	"github.com/core-slot/coreslot/internal/testhooks"
-	"github.com/core-slot/coreslot/internal/watch"
+	"github.com/robosled/robosled/internal/memsample"
+	"github.com/robosled/robosled/internal/spec"
+	"github.com/robosled/robosled/internal/state"
+	"github.com/robosled/robosled/internal/testhooks"
+	"github.com/robosled/robosled/internal/watch"
 )
 
 // StopFloorMiB is what the watchdog defends: a stop round frees what the headroom lacks of it.

@@ -1,10 +1,10 @@
-//! `coreslot start`.
+//! `robosled start`.
 
 use std::time::Duration;
 
-use coreslot_core::engine::cancel::TicketRef;
-use coreslot_core::memsample::Sampler;
-use coreslot_core::spec::format_mib;
+use robosled_core::engine::cancel::TicketRef;
+use robosled_core::memsample::Sampler;
+use robosled_core::spec::format_mib;
 
 use crate::cmd::cancel::{request, said};
 use crate::exit::{ExitStatus, Io};
@@ -20,7 +20,7 @@ const ANSWER_WAIT: Duration = Duration::from_secs(8);
 pub fn run(target: TicketRef, io: &mut Io) -> ExitStatus {
     let TicketRef::Id(id) = target else {
         // The parser names a ticket to start by its id only.
-        let said = io.err("coreslot: start takes a ticket id");
+        let said = io.err("robosled: start takes a ticket id");
         return said.err().unwrap_or(ExitStatus::Usage);
     };
     let engine = match request(io, "start", |e, now, bound| e.start_now(&id, now, bound)) {
@@ -32,8 +32,8 @@ pub fn run(target: TicketRef, io: &mut Io) -> ExitStatus {
         return said(
             io,
             &format!(
-                "coreslot: ticket {ticket}: asked; the run has not answered yet. A run started by \
-                 an older coreslot never will; see coreslot status"
+                "robosled: ticket {ticket}: asked; the run has not answered yet. A run started by \
+                 an older robosled never will; see robosled status"
             ),
         );
     }
@@ -42,12 +42,12 @@ pub fn run(target: TicketRef, io: &mut Io) -> ExitStatus {
     let mut holds = snap.map(|s| s.holds).unwrap_or_default().into_iter();
     let line = match holds.find(|h| h.forced && h.pid == id.pid) {
         Some(h) => format!(
-            "coreslot: {} started now, out of turn; its full need ({}) still counts",
+            "robosled: {} started now, out of turn; its full need ({}) still counts",
             label_text(&h.label),
             format_mib(h.asked)
         ),
         None => format!(
-            "coreslot: ticket {ticket} left the queue and no forced hold of its run is live \
+            "robosled: ticket {ticket} left the queue and no forced hold of its run is live \
              (cancelled, withdrawn, or already finished)"
         ),
     };

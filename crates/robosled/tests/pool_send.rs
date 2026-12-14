@@ -1,4 +1,4 @@
-//! A run sent to a peer, through the built binary: the home's `coreslot run` waits behind a hold
+//! A run sent to a peer, through the built binary: the home's `robosled run` waits behind a hold
 //! of this test's, and its `ssh` is a stand-in that runs the real `pool-serve` on a second state
 //! directory, the peer's, in a process group of its own as a remote one is. The pack, the
 //! command's output and verdict, the losses after the pack, the requeues before it, the lease
@@ -35,8 +35,8 @@ echo $$ > "$r.pid"
 trap '' PIPE
 exec 3<&0
 tee -a "$r.stdin" <&3 2>/dev/null |
-  CORESLOT_STATE_DIR='@PEER@/state' CORESLOT_TESTHOOK_DIR='@PEER@/hooks' SHELL=/bin/sh \
-  CORESLOT_TESTHOOK_HEADROOM_MIB=4096 perl -e 'setpgrp; open my $f, ">", shift; print $f "$$\n";
+  ROBOSLED_STATE_DIR='@PEER@/state' ROBOSLED_TESTHOOK_DIR='@PEER@/hooks' SHELL=/bin/sh \
+  ROBOSLED_TESTHOOK_HEADROOM_MIB=4096 perl -e 'setpgrp; open my $f, ">", shift; print $f "$$\n";
   close $f; exec @ARGV' "$r.serve" '@BIN@' pool-serve &
 exec 0<&- 3<&- >/dev/null 2>&1
 wait
@@ -45,7 +45,7 @@ wait
 /// A home whose label `t` has `needs`, and its peer `alpha`, whose `needs.toml` is `peer_needs`.
 fn sent(name: &str, needs: &str, peer_needs: &str) -> (Home, Scratch) {
     let mut h = Home::new(name, &format!("{ALPHA}{ROOM}"), needs, true);
-    h.env.push(("CORESLOT_TESTHOOK_HEADROOM_MIB", "4096"));
+    h.env.push(("ROBOSLED_TESTHOOK_HEADROOM_MIB", "4096"));
     let peer = Scratch(h.s.0.join("peer"));
     std::fs::create_dir_all(peer.0.join("hooks")).unwrap();
     DirBuilder::new().mode(0o700).create(peer.state()).unwrap();
@@ -117,10 +117,10 @@ fn exit_passes_exactly() {
     for n in [0, 1, 75, 69, 255] {
         let run = shell(&h, &format!("exit {n}"), "x");
         assert_eq!(run.exited(BOUND), Some(n), "{}", run.stderr());
-        assert!(run.stderr().contains("coreslot: sent to alpha (waited 2m"));
+        assert!(run.stderr().contains("robosled: sent to alpha (waited 2m"));
         assert!(
             run.stderr()
-                .contains("coreslot: left on this machine: .env\n")
+                .contains("robosled: left on this machine: .env\n")
         );
     }
     assert_eq!(gos(&h), 5);
@@ -130,11 +130,11 @@ fn exit_passes_exactly() {
 #[test]
 fn bytes_pass_exactly() {
     let (h, _peer) = sent("send-bytes", ANYWHERE, "");
-    let forged = "\\n\\036coreslot-pool ffffffffffffffffffffffffffffffff exit=0\\n";
+    let forged = "\\n\\036robosled-pool ffffffffffffffffffffffffffffffff exit=0\\n";
     let script = format!("printf 'a\\n\\nb{forged}z'; printf 'c{forged}' >&2");
     let run = shell(&h, &script, "x");
     assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
-    let forged = "\n\x1ecoreslot-pool ffffffffffffffffffffffffffffffff exit=0\n";
+    let forged = "\n\x1erobosled-pool ffffffffffffffffffffffffffffffff exit=0\n";
     assert_eq!(stdout(&run), format!("a\n\nb{forged}z"));
     let err = run.stderr();
     assert!(err.ends_with(&format!(" here)\nc{forged}")), "{err:?}");
@@ -164,11 +164,11 @@ fn lost_after_pack_is_69() {
     until("started", || stdout(&run).starts_with("started"));
     assert!(kill("-KILL", &h.record("alpha", 0, "serve")));
     assert_eq!(run.exited(BOUND), Some(69), "{}", run.stderr());
-    assert!(run.stderr().contains("coreslot: alpha lost mid-run ("));
+    assert!(run.stderr().contains("robosled: alpha lost mid-run ("));
     assert_eq!((stdout(&run).as_str(), gos(&h)), ("started\n", 1));
 }
 
-/// The peer's `coreslot run` SIGKILLed mid-run: 69 and its line.
+/// The peer's `robosled run` SIGKILLed mid-run: 69 and its line.
 #[test]
 fn worker_death_is_69() {
     let (h, peer) = sent("send-worker", ANYWHERE, "");
@@ -177,7 +177,7 @@ fn worker_death_is_69() {
     let proxy = peer.hold_of("t").unwrap().1.pid.get().to_string();
     assert!(kill("-KILL", &proxy));
     assert_eq!(run.exited(BOUND), Some(69), "{}", run.stderr());
-    let line = "coreslot: coreslot on alpha died mid-run; the command's group was ended there";
+    let line = "robosled: robosled on alpha died mid-run; the command's group was ended there";
     assert!(run.stderr().contains(line), "{}", run.stderr());
 }
 
@@ -221,7 +221,7 @@ fn caller_stopped_loses_run() {
     until("the lease's end there", || peer.hold_of("t").is_none());
     assert!(kill("-CONT", &pid));
     assert_eq!(run.exited(BOUND), Some(69), "{}", run.stderr());
-    let line = "coreslot: alpha ended the run: no word from this machine for 30 s";
+    let line = "robosled: alpha ended the run: no word from this machine for 30 s";
     assert!(run.stderr().contains(line), "{}", run.stderr());
 }
 
@@ -267,7 +267,7 @@ fn checkout_failure_requeues() {
     let (h, _peer, run, _later) = refused_once("send-checkout");
     assert_eq!(run.exited(BACKED_OFF), Some(0), "{}", run.stderr());
     let err = run.stderr();
-    assert!(err.contains("coreslot: alpha did not take the run; back in the queue here"));
+    assert!(err.contains("robosled: alpha did not take the run; back in the queue here"));
     assert_eq!((stdout(&run).as_str(), gos(&h)), ("ran\n", 3));
 }
 
@@ -320,7 +320,7 @@ fn pack_failure_stops_the_beat() {
     within(Duration::from_millis(1500), "pool-serve's end", || {
         !kill("-0", &serve)
     });
-    let line = "coreslot: the run's snapshot or pack for alpha failed here; back in the queue here";
+    let line = "robosled: the run's snapshot or pack for alpha failed here; back in the queue here";
     until("its line", || run.stderr().contains(line));
 }
 

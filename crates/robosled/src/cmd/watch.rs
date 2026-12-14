@@ -1,6 +1,6 @@
-//! `coreslot watch`.
+//! `robosled watch`.
 
-use coreslot_core::config::Mode;
+use robosled_core::config::Mode;
 
 use crate::cli::WatchTo;
 use crate::cmd::cancel::{opened, said};
@@ -27,12 +27,12 @@ pub fn run(to: WatchTo, io: &mut Io) -> ExitStatus {
     let Some(m) = mode else {
         return said(
             io,
-            "coreslot: the watchdog follows the configuration's mode on this machine",
+            "robosled: the watchdog follows the configuration's mode on this machine",
         );
     };
     let line = format!(
-        "coreslot: the watchdog is in {} mode on this machine, switched by hand until switched \
-         back (`coreslot watch config` returns to the configuration)",
+        "robosled: the watchdog is in {} mode on this machine, switched by hand until switched \
+         back (`robosled watch config` returns to the configuration)",
         mode_name(m)
     );
     said(io, &line)

@@ -3,9 +3,9 @@
 
 use std::time::Duration;
 
-use coreslot_sys::event::{Event, EventLoop};
-use coreslot_sys::signal::{inherited, stop_self};
-use coreslot_sys::spawn::Child;
+use robosled_sys::event::{Event, EventLoop};
+use robosled_sys::signal::{inherited, stop_self};
+use robosled_sys::spawn::Child;
 
 pub const SIGHUP: i32 = 1;
 pub const SIGINT: i32 = 2;
@@ -105,7 +105,7 @@ mod tests {
     use std::process::Command;
     use std::time::Instant;
 
-    use coreslot_sys::spawn::{Exit, Group, Search, SpawnSpec};
+    use robosled_sys::spawn::{Exit, Group, Search, SpawnSpec};
 
     use super::*;
 
@@ -117,7 +117,7 @@ mod tests {
     impl Scratch {
         fn new(name: &str) -> Scratch {
             let pid = std::process::id();
-            let dir = std::env::temp_dir().join(format!("coreslot-signals-{name}-{pid}"));
+            let dir = std::env::temp_dir().join(format!("robosled-signals-{name}-{pid}"));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir(&dir).unwrap();
             Scratch(dir)

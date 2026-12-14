@@ -1,5 +1,5 @@
 //! The home's side of sending a run: the snapshot of the caller's working tree, the thin pack of
-//! it, the `prepare` key, and `coreslot pool-stage`, which ships them in one ssh session. A
+//! it, the `prepare` key, and `robosled pool-stage`, which ships them in one ssh session. A
 //! stand-in `ssh` first on `PATH` keeps what it reads; nothing touches the network.
 #![cfg(feature = "testhooks")]
 
@@ -43,7 +43,7 @@ struct Shipped {
     pack: Vec<u8>,
 }
 
-/// `coreslot pool-stage` in `dir`, staging the label `t` on `alpha` without what `bases` have:
+/// `robosled pool-stage` in `dir`, staging the label `t` on `alpha` without what `bases` have:
 /// its exit code, its stderr, and what ssh read, when it ran.
 fn stage(h: &Home, dir: &Path, bases: &[&str]) -> (i32, String, Option<Shipped>) {
     let _ = std::fs::remove_file(h.shim.join("stdin"));

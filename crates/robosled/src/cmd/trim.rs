@@ -1,13 +1,13 @@
-//! `coreslot trim`.
+//! `robosled trim`.
 
 use std::time::Duration;
 
-use coreslot_core::engine::Engine;
-use coreslot_core::engine::report::{HoldView, format_pair};
-use coreslot_core::engine::trim::TrimRequested;
-use coreslot_core::memsample::Sampler;
-use coreslot_core::spec::HoldName;
-use coreslot_core::store::side::hold_id;
+use robosled_core::engine::Engine;
+use robosled_core::engine::report::{HoldView, format_pair};
+use robosled_core::engine::trim::TrimRequested;
+use robosled_core::memsample::Sampler;
+use robosled_core::spec::HoldName;
+use robosled_core::store::side::hold_id;
 
 use crate::cli::TrimOpts;
 use crate::cmd::cancel::{opened, said};
@@ -39,7 +39,7 @@ pub fn run(TrimOpts { hold, to }: TrimOpts, io: &mut Io) -> ExitStatus {
         Ok(TrimRequested::Written) => {}
         Ok(TrimRequested::ReservesNothing) => {
             let line = format!(
-                "coreslot: {name} reserves nothing (it runs outside the budget): nothing to lower"
+                "robosled: {name} reserves nothing (it runs outside the budget): nothing to lower"
             );
             return said(io, &line);
         }
@@ -48,7 +48,7 @@ pub fn run(TrimOpts { hold, to }: TrimOpts, io: &mut Io) -> ExitStatus {
     if let Some(h) = before.filter(|h| to.is_none() && h.trimmed && h.target.is_none()) {
         let (reserved, asked) = format_pair(h.reserved, h.asked);
         let line = format!(
-            "coreslot: {name} already follows what it uses (reserves {reserved}, asked {asked})"
+            "robosled: {name} already follows what it uses (reserves {reserved}, asked {asked})"
         );
         return answered(io, &line, &h);
     }
@@ -57,13 +57,13 @@ pub fn run(TrimOpts { hold, to }: TrimOpts, io: &mut Io) -> ExitStatus {
         Awaited::Done(h) => h,
         Awaited::Gone => {
             let line =
-                format!("coreslot: {name}: asked, but the hold ended before its run answered");
+                format!("robosled: {name}: asked, but the hold ended before its run answered");
             return said(io, &line);
         }
         Awaited::GaveUp => {
             let line = format!(
-                "coreslot: {name}: asked; the run has not answered yet. A run started by an \
-                 older coreslot never will; see coreslot status"
+                "robosled: {name}: asked; the run has not answered yet. A run started by an \
+                 older robosled never will; see robosled status"
             );
             return said(io, &line);
         }
@@ -72,16 +72,16 @@ pub fn run(TrimOpts { hold, to }: TrimOpts, io: &mut Io) -> ExitStatus {
     let (reserved, asked) = format_pair(h.reserved, h.asked);
     let line = match h.target {
         Some(target) => format!(
-            "coreslot: {name} reserves {reserved} now and at least {} from now on, more if it \
+            "robosled: {name} reserves {reserved} now and at least {} from now on, more if it \
              uses more (asked {asked})",
             format_pair(target, h.asked).0
         ),
         None if h.reserved < h.asked => format!(
-            "coreslot: {name} reserves {reserved} now (asked {asked}) and follows what it uses"
+            "robosled: {name} reserves {reserved} now (asked {asked}) and follows what it uses"
         ),
         None => format!(
-            "coreslot: {name} follows what it uses from now on; nothing is released yet (asked \
-             {asked}); coreslot status shows its reservation when it falls"
+            "robosled: {name} follows what it uses from now on; nothing is released yet (asked \
+             {asked}); robosled status shows its reservation when it falls"
         ),
     };
     answered(io, &line, &h)
@@ -105,7 +105,7 @@ fn answered(io: &mut Io, line: &str, h: &HoldView) -> ExitStatus {
     if !h.container {
         return said(io, line);
     }
-    let note = "coreslot: its containers' memory is not measured, so its reservation follows the \
+    let note = "robosled: its containers' memory is not measured, so its reservation follows the \
                 client's own memory";
     said(io, &format!("{line}\n{note}"))
 }

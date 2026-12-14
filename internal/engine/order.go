@@ -3,9 +3,9 @@
 package engine
 
 import (
-	"github.com/core-slot/coreslot/internal/state"
-	"github.com/core-slot/coreslot/internal/store"
-	"github.com/core-slot/coreslot/internal/wire"
+	"github.com/robosled/robosled/internal/state"
+	"github.com/robosled/robosled/internal/store"
+	"github.com/robosled/robosled/internal/wire"
 )
 
 // orders reads order/ (PROTOCOL.md section 7.12): each well-formed override's effective order key

@@ -1,5 +1,5 @@
 # The wire fixtures are byte-exact protocol bodies: never convert their line endings.
-crates/coreslot-core/tests/data/wire/** -text
+crates/robosled-core/tests/data/wire/** -text
 
 # The Go tree is the conformance suite and its helpers, test code: the language bar shows the
 # product's languages.

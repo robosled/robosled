@@ -30,14 +30,14 @@ done
 release=$work/release
 mkdir -p "$work/stage"
 # shellcheck disable=SC2016 # the stub's own script
-printf '#!/bin/sh\n[ "${1-}" != hold ] || sleep 10\necho "coreslot stub"\n' >"$work/stage/coreslot"
-chmod 755 "$work/stage/coreslot"
+printf '#!/bin/sh\n[ "${1-}" != hold ] || sleep 10\necho "robosled stub"\n' >"$work/stage/robosled"
+chmod 755 "$work/stage/robosled"
 for r in "$tag" x1.0.0 nightly; do
 	mkdir -p "$release/download/$r"
 	(
 		cd "$release/download/$r"
-		archive=coreslot_${r#v}_linux_amd64.tar.gz
-		tar -czf "$archive" -C "$work/stage" coreslot
+		archive=robosled_${r#v}_linux_amd64.tar.gz
+		tar -czf "$archive" -C "$work/stage" robosled
 		if command -v sha256sum >/dev/null 2>&1; then sha256sum "$archive"; else shasum -a 256 "$archive"; fi >checksums.txt
 	)
 done
@@ -102,7 +102,7 @@ run_install() {
 	set +e
 	out=$(env -i HOME="$t/home" PATH="$path" TMPDIR="$t/tmp" REAL_CURL="$real_curl" \
 		GH_LOG="$t/gh.log" FAKE_TAG="$tag" FAKE_LATEST="https://github.com/robosled/robosled/releases/tag/$tag" \
-		CORESLOT_INSTALL_BASE="file://$release" "$@" 2>&1)
+		ROBOSLED_INSTALL_BASE="file://$release" "$@" 2>&1)
 	status=$?
 	set -e
 }
@@ -112,15 +112,15 @@ fail() {
 	printf '%s\n' "$out" | sed 's/^/    | /'
 	failed=$((failed + 1))
 }
-installed() { [ -x "$t/bin/coreslot" ] && [ "$("$t/bin/coreslot")" = "coreslot stub" ]; }
+installed() { [ -x "$t/bin/robosled" ] && [ "$("$t/bin/robosled")" = "robosled stub" ]; }
 nothing_installed() { [ ! -e "$t/bin" ] || [ -z "$(ls -A "$t/bin")" ]; }
 says() { printf '%s\n' "$out" | grep -qF -- "$1"; }
 
 test_installs_into_to_dir() {
 	run_install sh "$install_sh" --version "$tag" --to "$t/bin"
 	[ "$status" = 0 ] || fail "exit $status"
-	installed || fail "no working $t/bin/coreslot"
-	says "installed $t/bin/coreslot ($tag)" || fail "the line does not name the directory"
+	installed || fail "no working $t/bin/robosled"
+	says "installed $t/bin/robosled ($tag)" || fail "the line does not name the directory"
 }
 
 test_bad_checksum_installs_nothing() {
@@ -129,7 +129,7 @@ test_bad_checksum_installs_nothing() {
 	first=$(cut -c 1 "$sum")
 	if [ "$first" = 0 ]; then repl=1; else repl=0; fi
 	printf '%s%s\n' "$repl" "$(cut -c 2- "$sum")" >"$sum.new" && mv "$sum.new" "$sum"
-	run_install CORESLOT_INSTALL_BASE="file://$t/release" sh "$install_sh" --version "$tag" --to "$t/bin"
+	run_install ROBOSLED_INSTALL_BASE="file://$t/release" sh "$install_sh" --version "$tag" --to "$t/bin"
 	[ "$status" != 0 ] || fail "exit 0 with a wrong checksum"
 	nothing_installed || fail "installed despite a wrong checksum"
 }
@@ -216,7 +216,7 @@ test_missing_bin_dir_is_created_and_named() {
 	run_install sh "$install_sh" --version "$tag"
 	after=$(cd "$t/home" && cat .profile .bashrc .bash_profile .zshrc .zprofile .config/fish/config.fish | cksum)
 	[ "$status" = 0 ] || fail "exit $status"
-	[ -x "$t/home/.local/bin/coreslot" ] || fail "not installed into HOME/.local/bin"
+	[ -x "$t/home/.local/bin/robosled" ] || fail "not installed into HOME/.local/bin"
 	says "export PATH=\"$t/home/.local/bin:\$PATH\"" || fail "no PATH line"
 	[ "$before" = "$after" ] || fail "a shell profile changed"
 }
@@ -225,18 +225,18 @@ test_missing_bin_dir_is_created_and_named() {
 test_reinstall_replaces_atomically() {
 	run_install sh "$install_sh" --version "$tag" --to "$t/bin"
 	installed || fail "first install failed"
-	"$t/bin/coreslot" hold >/dev/null &
+	"$t/bin/robosled" hold >/dev/null &
 	pid=$!
 	# shellcheck disable=SC2012 # the inode of a file this test named
-	inode=$(ls -i "$t/bin/coreslot" | awk '{ print $1 }')
+	inode=$(ls -i "$t/bin/robosled" | awk '{ print $1 }')
 	run_install sh "$install_sh" --version "$tag" --to "$t/bin"
 	[ "$status" = 0 ] || fail "reinstall exit $status"
 	# shellcheck disable=SC2012
-	[ "$(ls -i "$t/bin/coreslot" | awk '{ print $1 }')" != "$inode" ] || fail "replaced in place (same inode)"
+	[ "$(ls -i "$t/bin/robosled" | awk '{ print $1 }')" != "$inode" ] || fail "replaced in place (same inode)"
 	kill -0 "$pid" 2>/dev/null || fail "the running binary died"
 	kill "$pid" 2>/dev/null || true
 	wait "$pid" 2>/dev/null || true
-	[ "$(ls -A "$t/bin")" = coreslot ] || fail "left in the directory: $(ls -A "$t/bin")"
+	[ "$(ls -A "$t/bin")" = robosled ] || fail "left in the directory: $(ls -A "$t/bin")"
 }
 
 all="installs_into_to_dir bad_checksum_installs_nothing failed_attestation_installs_nothing

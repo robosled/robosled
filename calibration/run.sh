@@ -4,9 +4,9 @@
 #   run.sh [--dry] ramp    [--threads N] [--step-mib N] [--hold-s N] [--max-gib N] [--slow-s N] [--slow-pct N] [--after-s N] [--out DIR]
 #   run.sh [--dry] control [--procs N] [--seconds N] [--out DIR]
 #
-# The branch's own coreslot is built with cargo and run from a temporary directory against a temporary state
-# directory (CORESLOT_STATE_DIR) whose config.toml puts the watchdog in observe mode with the sample
-# log on: it measures and logs, it never stops anything. `ramp` runs the hog under `coreslot run`;
+# The branch's own robosled is built with cargo and run from a temporary directory against a temporary state
+# directory (ROBOSLED_STATE_DIR) whose config.toml puts the watchdog in observe mode with the sample
+# log on: it measures and logs, it never stops anything. `ramp` runs the hog under `robosled run`;
 # `control` runs the busy loops. The record (watch.jsonl, work.jsonl, meta.json) lands in --out,
 # by default records/<UTC time>-<kind>. --dry prints what would run and starts nothing.
 # Either pass first runs its workload for 30 s under the same label (the hog at 0.5 GiB), so the label
@@ -63,11 +63,11 @@ swap_used_mib() {
 		printf "%d\n", n * (u == "G" ? 1024 : u == "K" ? 1 / 1024 : 1) } }'
 }
 
-# Processes of an earlier pass: the workloads and their workers by their script, coreslot by the label this script gives it.
+# Processes of an earlier pass: the workloads and their workers by their script, robosled by the label this script gives it.
 earlier_runs() {
 	ps -axo pid=,command= | awk -v me="$$" '
 		$1 != me && (($2 ~ /[Pp]ython/ && /calibration\/(hog|cpu_control)\.py/) ||
-			($2 ~ /coreslot$/ && /--label calibration-/)) { print }'
+			($2 ~ /robosled$/ && /--label calibration-/)) { print }'
 }
 
 # kill_pid PID WANT: stop the process this script started, if it is still that process.
@@ -92,8 +92,8 @@ if [ -n "$earlier" ]; then
 	[ "$dry" = 1 ] || exit 3
 fi
 
-tmp=/tmp/coreslot-calibration.XXXXXX # a dry run only prints it
-[ "$dry" = 1 ] || tmp=$(mktemp -d "${TMPDIR:-/tmp}/coreslot-calibration.XXXXXX") || exit 1
+tmp=/tmp/robosled-calibration.XXXXXX # a dry run only prints it
+[ "$dry" = 1 ] || tmp=$(mktemp -d "${TMPDIR:-/tmp}/robosled-calibration.XXXXXX") || exit 1
 
 if [ "$kind" = ramp ]; then
 	work=hog.py
@@ -112,13 +112,13 @@ else
 	need=64M
 	max_s=$((${seconds%.*} + 60))
 fi
-build_cmd=(cargo build --release --locked -p coreslot --target-dir "$repo/target")
-coreslot_run=(env "CORESLOT_STATE_DIR=$tmp/state" "$tmp/coreslot" run --restart=yes)
-run_cmd=("${coreslot_run[@]}" --label "calibration-$kind" --mem "$need" -- "$py" -I "$here/$work" "${work_args[@]}")
+build_cmd=(cargo build --release --locked -p robosled --target-dir "$repo/target")
+robosled_run=(env "ROBOSLED_STATE_DIR=$tmp/state" "$tmp/robosled" run --restart=yes)
+run_cmd=("${robosled_run[@]}" --label "calibration-$kind" --mem "$need" -- "$py" -I "$here/$work" "${work_args[@]}")
 # The warm-up gives the label one counted run, so the pass is scored against the label's own normal
 # share. The observer is the first and oldest hold, never a victim, and keeps the sampling going.
-warm_cmd=("${coreslot_run[@]}" --label "calibration-$kind" --mem "$warm_mem" -- "$py" -I "$here/$work" "${warm_args[@]}")
-observer_cmd=("${coreslot_run[@]}" --label calibration-observer --mem 64M -- sleep $((max_s + after_s + 60)))
+warm_cmd=("${robosled_run[@]}" --label "calibration-$kind" --mem "$warm_mem" -- "$py" -I "$here/$work" "${warm_args[@]}")
+observer_cmd=("${robosled_run[@]}" --label calibration-observer --mem 64M -- sleep $((max_s + after_s + 60)))
 
 echo "state dir: $tmp/state, config.toml: [watch] mode = \"observe\", [telemetry] enabled = true"
 echo "build:     (cd $repo && $(printf "%q " "${build_cmd[@]}" | sed "s/ $//"))"
@@ -140,17 +140,17 @@ cleanup() {
 	trap - EXIT
 	trap '' INT TERM HUP # a second signal must not cut the cleanup short
 	kill_pid "$(cat "$tmp/work.pid" 2>/dev/null)" "$work"
-	kill_pid "$cpid" coreslot
-	kill_pid "$opid" coreslot
+	kill_pid "$cpid" robosled
+	kill_pid "$opid" robosled
 	if [ -d "$out" ]; then
 		[ ! -f "$tmp/state/telemetry/samples.jsonl" ] || cp "$tmp/state/telemetry/samples.jsonl" "$out/watch.jsonl"
-		printf '{"kind":"%s","machine":"%s","os":"%s","ncpu":%s,"mem_bytes":%s,"threads":%s,"warmup_share":%s,"slow_s":%s,"slow_pct":%s,"after_s":%s,"swap_used_mib_at_start":%s,"coreslot":"%s","started":"%s","exit":"%s","stopped_by":"%s"}\n' \
+		printf '{"kind":"%s","machine":"%s","os":"%s","ncpu":%s,"mem_bytes":%s,"threads":%s,"warmup_share":%s,"slow_s":%s,"slow_pct":%s,"after_s":%s,"swap_used_mib_at_start":%s,"robosled":"%s","started":"%s","exit":"%s","stopped_by":"%s"}\n' \
 			"$kind" "$(sysctl -n hw.model 2>/dev/null || uname -m)" "$(sw_vers -productVersion 2>/dev/null || uname -sr)" \
 			"$(sysctl -n hw.ncpu 2>/dev/null || echo 0)" "$(sysctl -n hw.memsize 2>/dev/null || echo 0)" \
 			"$([ "$kind" = ramp ] && echo "$threads" || echo 0)" "$warm_share" \
 			"$([ "$kind" = ramp ] && echo "$slow_s" || echo 0)" "$([ "$kind" = ramp ] && echo "$slow_pct" || echo 0)" \
 			"$([ "$kind" = ramp ] && echo "$after_s" || echo 0)" "${swap0:-0}" \
-			"$("$tmp/coreslot" version 2>/dev/null)" "$started" "$status" "$reason" >"$out/meta.json"
+			"$("$tmp/robosled" version 2>/dev/null)" "$started" "$status" "$reason" >"$out/meta.json"
 		echo "record: $out"
 	fi
 	rm -rf "$tmp"
@@ -165,7 +165,7 @@ trap 'exit 129' HUP
 mkdir -p "$out" "$tmp/state" || exit 1
 chmod 700 "$tmp/state"
 printf '[watch]\nmode = "observe"\n\n[telemetry]\nenabled = true\n' >"$tmp/state/config.toml"
-(cd "$repo" && "${build_cmd[@]}") && cp "$repo/target/release/coreslot" "$tmp/coreslot" || exit 1
+(cd "$repo" && "${build_cmd[@]}") && cp "$repo/target/release/robosled" "$tmp/robosled" || exit 1
 
 echo "warm-up: $warm_s s"
 "${warm_cmd[@]}" &

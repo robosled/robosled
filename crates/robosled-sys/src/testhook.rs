@@ -35,7 +35,7 @@ pub fn on_new_terminal(cmd: &mut std::process::Command) -> std::io::Result<std::
     let master = unsafe { OwnedFd::from_raw_fd(master) };
     let fd = master.as_raw_fd();
     // SAFETY: grantpt and unlockpt take the open master; ptsname returns a C string in a static
-    // buffer, copied at once, and nothing else in coreslot calls it.
+    // buffer, copied at once, and nothing else in robosled calls it.
     let name = unsafe {
         if libc::grantpt(fd) != 0 || libc::unlockpt(fd) != 0 {
             return Err(err());

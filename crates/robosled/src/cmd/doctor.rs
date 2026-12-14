@@ -1,7 +1,7 @@
-//! `coreslot doctor [--clear] [--reset]`: the state directory, its filesystem, its permissions,
+//! `robosled doctor [--clear] [--reset]`: the state directory, its filesystem, its permissions,
 //! its format, the configuration, the degraded record and the readings the watchdog stands on,
 //! each checked and reported; then, for information only, the coding agents on `PATH` with their
-//! plugin and the hook's `python3`, and each pool peer's coreslot. `--clear` removes the degraded record; `--reset` recreates the
+//! plugin and the hook's `python3`, and each pool peer's robosled. `--clear` removes the degraded record; `--reset` recreates the
 //! directory as this format when nothing in it is live (`Engine::reset` does the removing).
 
 use std::io::ErrorKind::NotFound;
@@ -9,19 +9,19 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::time::Duration;
 
-use coreslot_core::config::{self, Paths, file, paths::STATE_DIR_ENV};
-use coreslot_core::engine::Engine;
-use coreslot_core::engine::errors::Refusal;
-use coreslot_core::engine::report::Snapshot;
-use coreslot_core::errors::{Op, StateError};
-use coreslot_core::memsample::{self, Reading, Sampler};
-use coreslot_core::spec::{FORMAT, Mib, Pid, ProcRoot, Untrusted, format_mib};
-use coreslot_core::store::degraded::DegradedRecord;
-use coreslot_core::store::format::FormatState;
-use coreslot_core::store::section::Busy;
-use coreslot_core::wire::escape::escape_human;
-use coreslot_sys::fs::{Dir, FsKind};
-use coreslot_sys::spawn::Exit;
+use robosled_core::config::{self, Paths, file, paths::STATE_DIR_ENV};
+use robosled_core::engine::Engine;
+use robosled_core::engine::errors::Refusal;
+use robosled_core::engine::report::Snapshot;
+use robosled_core::errors::{Op, StateError};
+use robosled_core::memsample::{self, Reading, Sampler};
+use robosled_core::spec::{FORMAT, Mib, Pid, ProcRoot, Untrusted, format_mib};
+use robosled_core::store::degraded::DegradedRecord;
+use robosled_core::store::format::FormatState;
+use robosled_core::store::section::Busy;
+use robosled_core::wire::escape::escape_human;
+use robosled_sys::fs::{Dir, FsKind};
+use robosled_sys::spawn::Exit;
 
 use crate::cli::DoctorOpts;
 use crate::cmd::pool::caller::ssh_command;
@@ -86,7 +86,7 @@ fn reset_dir(io: &mut Io, engine: &Engine) -> Result<bool, ExitStatus> {
     if let Some(e) = done.left.first() {
         let (removed, left) = (done.removed, done.left.len());
         let said = io.err(&format!(
-            "coreslot: {what}: removed {removed} entries; {left} could not be removed: {}",
+            "robosled: {what}: removed {removed} entries; {left} could not be removed: {}",
             escaped(&e.text())
         ));
         return Err(said.err().unwrap_or(ExitStatus::DoctorProblem));
@@ -113,14 +113,14 @@ fn clear(io: &mut Io, engine: &Engine) -> Result<(), ExitStatus> {
     let why = match st.read_format() {
         FormatState::Other(n) => Refusal::OtherFormat(n).text(),
         FormatState::Malformed(e @ StateError::MalformedFormat { .. }) => format!(
-            "FORMAT is malformed ({}); `coreslot doctor --reset` rewrites it when nothing is live",
+            "FORMAT is malformed ({}); `robosled doctor --reset` rewrites it when nothing is live",
             e.text()
         ),
         FormatState::Malformed(e) => return Err(failed(io, e)),
         FormatState::Absent | FormatState::Ours => String::new(),
     };
     if !why.is_empty() {
-        let said = io.err(&format!("coreslot: {what} refused: {}", escaped(&why)));
+        let said = io.err(&format!("robosled: {what} refused: {}", escaped(&why)));
         return Err(said.err().unwrap_or(ExitStatus::Refusal));
     }
     if st.degraded().map_err(|e| failed(io, e))?.is_none() {
@@ -134,7 +134,7 @@ fn clear(io: &mut Io, engine: &Engine) -> Result<(), ExitStatus> {
         }
         Err(Busy::Held) => {
             let held = "cannot enter the admission section: another client held it for 2s";
-            let said = io.err(&format!("coreslot: {what}: {held}"));
+            let said = io.err(&format!("robosled: {what}: {held}"));
             return Err(said.err().unwrap_or(ExitStatus::Internal));
         }
     };
@@ -231,12 +231,12 @@ fn findings(f: &mut Findings) -> ExitStatus {
     });
     match &snap.format {
         FormatState::Malformed(e) => f.problem(format!(
-            "format: FORMAT is malformed ({}); `coreslot doctor --reset` rewrites it when nothing \
+            "format: FORMAT is malformed ({}); `robosled doctor --reset` rewrites it when nothing \
              is live",
             escaped(&e.text())
         )),
         FormatState::Other(n) => f.problem(format!(
-            "format: {n}, which this client does not implement; runs fail open until `coreslot \
+            "format: {n}, which this client does not implement; runs fail open until `robosled \
              doctor --reset`"
         )),
         FormatState::Absent => {
@@ -271,7 +271,7 @@ fn findings(f: &mut Findings) -> ExitStatus {
             });
         }
     }
-    let fix = "`coreslot doctor --clear` removes";
+    let fix = "`robosled doctor --clear` removes";
     f.line(match &snap.degraded {
         None => "degraded: no".into(),
         Some(DegradedRecord::Malformed) => {
@@ -371,15 +371,15 @@ fn agents(f: &mut Findings) {
         let state = match setup::plugin_state(a, &env) {
             PluginState::Enabled if a.0 == "codex" => format!("installed; {}", setup::CODEX_TRUST),
             PluginState::Enabled => "installed".into(),
-            PluginState::Absent => "not installed (coreslot setup)".into(),
+            PluginState::Absent => "not installed (robosled setup)".into(),
             PluginState::CouldNotTell(why) => format!("could not tell ({why})"),
         };
-        f.line(format!("{}: plugin coreslot@coreslot {state}", a.0));
+        f.line(format!("{}: plugin robosled@robosled {state}", a.0));
     }
     f.line(setup::python_line(&path));
 }
 
-/// Each `[pool]` host's coreslot, asked over the ssh a run is sent with, one host at a time.
+/// Each `[pool]` host's robosled, asked over the ssh a run is sent with, one host at a time.
 fn pool(f: &mut Findings, paths: &Paths) {
     let Ok(Some(pool)) = file::pool(paths) else {
         return;
@@ -389,12 +389,12 @@ fn pool(f: &mut Findings, paths: &Paths) {
         let (program, args, env) = ssh_command(host.as_str(), &env, "version");
         let said = match setup::captured(&program, &args, &env) {
             Err(e) => format!("unreachable ({e})"),
-            Ok(c) if c.exit == Exit::Code(127) => "no coreslot on its PATH".into(),
+            Ok(c) if c.exit == Exit::Code(127) => "no robosled on its PATH".into(),
             Ok(c) if c.exit != Exit::Code(0) => format!("unreachable ({})", last_line(&c.stderr)),
             Ok(c) => {
                 let line = last_line(c.stdout.split(|&b| b == b'\n').next().unwrap_or_default());
                 let ours = format!("(protocol formats: {FORMAT})");
-                match line.starts_with("coreslot ") && line.ends_with(&ours) {
+                match line.starts_with("robosled ") && line.ends_with(&ours) {
                     true => line,
                     false => format!("answers {line}, not this version's format"),
                 }

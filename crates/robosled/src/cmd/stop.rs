@@ -1,9 +1,9 @@
-//! `coreslot stop`.
+//! `robosled stop`.
 
-use coreslot_core::engine::stop::Stopped;
-use coreslot_core::memsample::Sampler;
-use coreslot_core::spec::HoldName;
-use coreslot_core::store::side::hold_id;
+use robosled_core::engine::stop::Stopped;
+use robosled_core::memsample::Sampler;
+use robosled_core::spec::HoldName;
+use robosled_core::store::side::hold_id;
 
 use crate::cmd::cancel::{opened, said};
 use crate::exit::{ExitStatus, Io};
@@ -20,7 +20,7 @@ pub fn run(hold: HoldName, io: &mut Io) -> ExitStatus {
         Ok(Stopped { pid }) => {
             let id = hold_id(&hold).map_or_else(|| "?".into(), |id| id.format());
             let line = format!(
-                "coreslot: sent SIGTERM to pid {}, the run of hold {id}",
+                "robosled: sent SIGTERM to pid {}, the run of hold {id}",
                 pid.get()
             );
             said(io, &line)

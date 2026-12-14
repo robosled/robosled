@@ -6,7 +6,7 @@
 //! SIGTERM is relayed to the command, and the hold is released once the command has exited.
 //!
 //! ```text
-//! CORESLOT_STATE_DIR=/absolute/dir tickloop -- PROGRAM [ARG...]
+//! ROBOSLED_STATE_DIR=/absolute/dir tickloop -- PROGRAM [ARG...]
 //! ```
 //!
 //! It exits with the command's status (128 + the signal's number for a command a signal ended)
@@ -20,15 +20,15 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
 
-use coreslot_core::memsample::{self, Reading, Sampler};
-use coreslot_core::spec::{Label, MAX_NEED_MIB, Mib, Ns, Pid, ProcRoot, WallNs};
-use coreslot_core::store::Store;
-use coreslot_core::store::publish::HoldLock;
-use coreslot_core::store::section::{Busy, Section};
-use coreslot_core::wire::bodies::Hold;
-use coreslot_sys::event::{Event, EventLoop};
-use coreslot_sys::fs::write_once;
-use coreslot_sys::spawn::{Child, Exit, Group, Search, SpawnSpec};
+use robosled_core::memsample::{self, Reading, Sampler};
+use robosled_core::spec::{Label, MAX_NEED_MIB, Mib, Ns, Pid, ProcRoot, WallNs};
+use robosled_core::store::Store;
+use robosled_core::store::publish::HoldLock;
+use robosled_core::store::section::{Busy, Section};
+use robosled_core::wire::bodies::Hold;
+use robosled_sys::event::{Event, EventLoop};
+use robosled_sys::fs::write_once;
+use robosled_sys::spawn::{Child, Exit, Group, Search, SpawnSpec};
 
 /// SIGTERM's number, the same on macOS and Linux.
 const SIGTERM: i32 = 15;
@@ -55,7 +55,7 @@ fn run() -> Result<u8, String> {
     let Some((program, args)) = argv.split_first() else {
         return Err("usage: tickloop -- PROGRAM [ARG...]".to_owned());
     };
-    let dir = std::env::var_os("CORESLOT_STATE_DIR").ok_or("CORESLOT_STATE_DIR is not set")?;
+    let dir = std::env::var_os("ROBOSLED_STATE_DIR").ok_or("ROBOSLED_STATE_DIR is not set")?;
     let store = Store::open(Path::new(&dir)).map_err(|e| e.text())?;
     let mut hold = own_hold(&store)?;
     let (_, lock) = enter(&store)?.publish_hold(&hold).map_err(|e| e.text())?;

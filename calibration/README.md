@@ -1,7 +1,7 @@
 # Calibration
 
 The watchdog stops the newest jobs when memory costs them real time. This harness runs a memory hog
-under the branch's own `coreslot run` in observe mode, logs what the watchdog sees at every sample,
+under the branch's own `robosled run` in observe mode, logs what the watchdog sees at every sample,
 and scores candidate thresholds against how fast the hog actually ran. The yellow and red points
 were chosen on its records; the paging gate is a round value the records cannot tell from its
 neighbours, and no other default is calibrated ([what each rests
@@ -18,9 +18,9 @@ now builds the Rust client, and no pass of it is committed yet.
 |---|---|
 | `hog.py` | Grows hot memory in steps (`--step-mib` every `--hold-s`), rewrites a byte in a random page of all it holds from `--threads` worker processes (not threads, which would contend on the interpreter lock), and logs the summed touches per second every second; the workers are its children, so the measured tree is the hog and its workers, and they die with it. Stops itself when its speed stays under 30 % of its first step's for 5 s, at `--max-gib`, or after `--seconds`. |
 | `cpu_control.py` | The control: busy loops (default twice the number of cores) for `--seconds` and no memory pressure. The watchdog must stay calm here. |
-| `run.sh` | One pass: builds `coreslot` from this checkout (`cargo build --release --locked -p coreslot`, into the checkout's `target/`) and copies it into a temporary directory, gives it a temporary state directory (`CORESLOT_STATE_DIR`) whose `config.toml` sets `[watch] mode = "observe"` and `[telemetry] enabled = true`, runs the hog or the control under it, stops the workload when swap used grows 6 GiB from the start, and writes the record. Every pass is preceded by a 30 s warm-up of its workload, and a ramp is accompanied by an observer job (below). |
+| `run.sh` | One pass: builds `robosled` from this checkout (`cargo build --release --locked -p robosled`, into the checkout's `target/`) and copies it into a temporary directory, gives it a temporary state directory (`ROBOSLED_STATE_DIR`) whose `config.toml` sets `[watch] mode = "observe"` and `[telemetry] enabled = true`, runs the hog or the control under it, stops the workload when swap used grows 6 GiB from the start, and writes the record. Every pass is preceded by a 30 s warm-up of its workload, and a ramp is accompanied by an observer job (below). |
 | `analyse.py` | Joins the watchdog's `watch.jsonl` with the workload's `work.jsonl`, puts each sample into a speed band, and prints the per-band excess, the samples where its replay of the levels at the chosen values differs from the level the watchdog logged, and a scoring table per candidate value. |
-| `cost.py` | The watchdog's own CPU cost: N concurrent `coreslot run --restart=yes -- sleep S`, each run's own CPU time over the window, as a share of one core ([below](#the-watchdogs-own-cost)). |
+| `cost.py` | The watchdog's own CPU cost: N concurrent `robosled run --restart=yes -- sleep S`, each run's own CPU time over the window, as a share of one core ([below](#the-watchdogs-own-cost)). |
 | `testdata/` | A tiny record for the tests. |
 | `records/` | Where `run.sh` puts its records; the committed ones are the passes the yellow and red points were chosen on, and one measurement of the watchdog's own cost ([`records/README.md`](records/README.md)). |
 
@@ -45,7 +45,7 @@ counted run of the label, so the pass is scored against the label's learned norm
 shipped code learns it (the median `tick_share` of the label's runs); a label with no history is no part of the excess, so a pass without the
 warm-up would measure nothing, and a control would show no false alarm because it measured nothing.
 `meta.json` gives that share as `warmup_share`. A ramp then starts an observer,
-`coreslot run --restart=yes --label calibration-observer -- sleep ...`, in the same state
+`robosled run --restart=yes --label calibration-observer -- sleep ...`, in the same state
 directory: as the oldest hold it is never a victim, it has no history so it is no part of the excess, and it keeps the
 sampling going for `--after-s` seconds after the hog stops, which is what `calm_s` is scored on.
 
@@ -58,7 +58,7 @@ anything is left, `run.sh` prints the pids; stop them by pid.
 A record directory holds `watch.jsonl` (one JSON line per machine sample, a copy of the state
 directory's `telemetry/samples.jsonl`), `work.jsonl`, and
 `meta.json` (machine model, OS version, core count, memory, worker count as `threads`, the warm-up's
-share, `after_s`, swap at the start, the `coreslot` build). Commit the records you take with the analysis you draw from them.
+share, `after_s`, swap at the start, the `robosled` build). Commit the records you take with the analysis you draw from them.
 
 ## Reading the analysis
 
@@ -131,13 +131,13 @@ Linux is not calibrated at all.
 ## The watchdog's own cost
 
 The watchdog is meant to cost under 1 % of one core per run. `cost.py` starts N
-`coreslot run --restart=yes --mem 64M -- sleep 120`, for N = 1, 4 and 8 in turn, waits until every run has started its command, reads each
-`coreslot` process's CPU time with `ps` (the process's own: its `sleep` is another process), and
+`robosled run --restart=yes --mem 64M -- sleep 120`, for N = 1, 4 and 8 in turn, waits until every run has started its command, reads each
+`robosled` process's CPU time with `ps` (the process's own: its `sleep` is another process), and
 divides the difference over a window in which all N tick by the window's wall time.
 
 ```bash
 cargo build --release --locked
-python3 calibration/cost.py target/release/coreslot --seconds 120 --runs 1 4 8
+python3 calibration/cost.py target/release/robosled --seconds 120 --runs 1 4 8
 ```
 
 Measured with the Go client of the day on the Air (`Mac16,12`, 10 cores, not idle: its load

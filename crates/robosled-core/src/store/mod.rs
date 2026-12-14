@@ -28,7 +28,7 @@ use std::io::ErrorKind::{AlreadyExists, NotFound};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 
-use coreslot_sys::fs::{Dir, FsKind, OpenHow};
+use robosled_sys::fs::{Dir, FsKind, OpenHow};
 
 use crate::errors::{Op, StateError};
 use crate::store::layout::{Entry, LAYOUT, read_names};

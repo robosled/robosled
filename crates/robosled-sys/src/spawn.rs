@@ -1,5 +1,5 @@
-//! The one way coreslot starts a process: the program looked up by an explicit rule, an explicit
-//! argument list, environment and descriptor list, the signal state coreslot inherited, and a
+//! The one way robosled starts a process: the program looked up by an explicit rule, an explicit
+//! argument list, environment and descriptor list, the signal state robosled inherited, and a
 //! handle that owns the child's pid until it is reaped.
 
 use std::collections::HashSet;
@@ -33,12 +33,12 @@ pub enum Group {
 /// How a program named without a slash is found; a name with a slash is used as given.
 #[derive(Clone, Copy, Debug)]
 pub enum Search {
-    /// A program found through a relative or empty PATH entry is not run. For coreslot's own
+    /// A program found through a relative or empty PATH entry is not run. For robosled's own
     /// helper programs it stops a repository's `./git` from running on every run; its anchor is
     /// this rule, which the working directory's contents cannot move because the rule looks only
     /// at absolute entries.
     ///
-    /// The entries are those of coreslot's own `PATH`, as Go's `os/exec` reads it, not the
+    /// The entries are those of robosled's own `PATH`, as Go's `os/exec` reads it, not the
     /// child's environment; the first that holds an executable file of the name decides, and an
     /// empty entry means the working directory.
     NoRelativeEntries,
@@ -85,13 +85,13 @@ impl From<rustix::io::Errno> for SpawnError {
 
 const HOLD_FD: RawFd = 3;
 
-/// Makes the inherited hold's descriptor, 3 whenever `CORESLOT_HOLD` is set, close-on-exec, and
+/// Makes the inherited hold's descriptor, 3 whenever `ROBOSLED_HOLD` is set, close-on-exec, and
 /// returns it when it was not: run first, before anything can start a process, so that no child
 /// keeps a parent's hold locked for as long as it runs. Passing the descriptor at 3 gives it to
 /// one child; dropping it closes it. A descriptor already close-on-exec was not inherited, and is
 /// not taken.
 pub fn shield_inherited_hold() -> Option<OwnedFd> {
-    if std::env::var_os("CORESLOT_HOLD").is_none_or(|v| v.is_empty()) {
+    if std::env::var_os("ROBOSLED_HOLD").is_none_or(|v| v.is_empty()) {
         return None;
     }
     take_inherited(HOLD_FD)
@@ -684,7 +684,7 @@ fn pointers(strings: &[CString]) -> Vec<*const c_char> {
 
 /// The highest descriptor open now, from the system's list of them; when that cannot be read,
 /// the descriptor limit, at most 2^20. A descriptor another thread opens after this is
-/// close-on-exec, as every descriptor coreslot opens.
+/// close-on-exec, as every descriptor robosled opens.
 fn highest_open_fd() -> RawFd {
     #[cfg(target_os = "macos")]
     const OPEN: &str = "/dev/fd";

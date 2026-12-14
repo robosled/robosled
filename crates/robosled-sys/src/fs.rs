@@ -179,7 +179,7 @@ impl Dir {
     }
 }
 
-/// A macOS filesystem type name (`f_fstypename`) that coreslot refuses.
+/// A macOS filesystem type name (`f_fstypename`) that robosled refuses.
 #[cfg(target_os = "macos")]
 fn refused_type(name: &[u8]) -> Option<&'static str> {
     match name {
@@ -193,7 +193,7 @@ fn refused_type(name: &[u8]) -> Option<&'static str> {
     }
 }
 
-/// A Linux filesystem magic number (`f_type`, low 32 bits) that coreslot refuses.
+/// A Linux filesystem magic number (`f_type`, low 32 bits) that robosled refuses.
 #[cfg(target_os = "linux")]
 fn refused_magic(magic: i64) -> Option<&'static str> {
     Some(match magic {
@@ -326,7 +326,7 @@ pub fn home_of_real_user() -> io::Result<Option<OsString>> {
 }
 
 /// The process's real user id (`getuid`), the user that owns the state directory, read once:
-/// coreslot never changes its user ids.
+/// robosled never changes its user ids.
 pub fn real_uid() -> u32 {
     static UID: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
     *UID.get_or_init(|| rustix::process::getuid().as_raw())
@@ -346,7 +346,7 @@ mod tests {
         fn new() -> Scratch {
             static N: AtomicU32 = AtomicU32::new(0);
             let n = N.fetch_add(1, Ordering::Relaxed);
-            let path = std::env::temp_dir().join(format!("coreslot-fs-{}-{n}", std::process::id()));
+            let path = std::env::temp_dir().join(format!("robosled-fs-{}-{n}", std::process::id()));
             std::fs::create_dir(&path).unwrap();
             Scratch(path)
         }

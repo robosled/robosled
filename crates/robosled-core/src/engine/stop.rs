@@ -57,7 +57,7 @@ impl Engine {
         if !stoppable(b, owner_exited(b.pid, Some(listed))) {
             return Err(Refusal::PidReused(name(), b.pid));
         }
-        let sent = coreslot_sys::proc::terminate(b.pid.get());
+        let sent = robosled_sys::proc::terminate(b.pid.get());
         sent.map_err(|e| Refusal::SignalFailed(name(), e.raw_os_error().unwrap_or(0)))?;
         Ok(Stopped { pid: b.pid })
     }
@@ -69,7 +69,7 @@ mod tests {
     use std::ffi::OsStr;
     use std::time::{Duration, Instant};
 
-    use coreslot_sys::spawn::{Child, Exit, Group, Search, SpawnSpec};
+    use robosled_sys::spawn::{Child, Exit, Group, Search, SpawnSpec};
 
     use super::*;
     use crate::engine::ticket::tests::engine;
@@ -132,7 +132,7 @@ mod tests {
         let e = engine(&s, "");
         let sleep = Sleeper::start();
         let pid = Pid::new(i64::from(sleep.0.pid())).unwrap();
-        let now = coreslot_sys::host::wall_ns();
+        let now = robosled_sys::host::wall_ns();
         let run = |offset: i64, f: fn(&mut crate::wire::bodies::Hold)| {
             with(0, |b| {
                 (b.pid, b.start_ns, b.victim) = (pid, WallNs(now + offset), true);

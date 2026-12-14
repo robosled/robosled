@@ -5,25 +5,25 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use coreslot_core::config;
-use coreslot_core::engine::Engine;
-use coreslot_core::engine::decide::{Clock, How};
-use coreslot_core::engine::grant::Grant;
-use coreslot_core::engine::nested::NestedMiss;
-use coreslot_core::engine::report::{HoldView, MemView, Snapshot, WaitReason};
-use coreslot_core::engine::ticket::Waiting;
-use coreslot_core::engine::tunables::{calm_s, post_kill_s};
-use coreslot_core::errors::StateError;
-use coreslot_core::spec::{HoldName, Kib, Label, Mib, MonoNs, Request, Untrusted};
-use coreslot_core::state::tail::gap;
-use coreslot_core::store::Store;
-use coreslot_core::store::format::FormatState;
-use coreslot_core::store::runlog::RunRecord;
-use coreslot_core::telemetry::{Event, Fields, Recorder};
-use coreslot_core::watch::{self, Level, Thresholds};
-use coreslot_core::wire::escape::escape_human;
-use coreslot_core::wire::names::TicketName;
-use coreslot_sys::spawn::Usage;
+use robosled_core::config;
+use robosled_core::engine::Engine;
+use robosled_core::engine::decide::{Clock, How};
+use robosled_core::engine::grant::Grant;
+use robosled_core::engine::nested::NestedMiss;
+use robosled_core::engine::report::{HoldView, MemView, Snapshot, WaitReason};
+use robosled_core::engine::ticket::Waiting;
+use robosled_core::engine::tunables::{calm_s, post_kill_s};
+use robosled_core::errors::StateError;
+use robosled_core::spec::{HoldName, Kib, Label, Mib, MonoNs, Request, Untrusted};
+use robosled_core::state::tail::gap;
+use robosled_core::store::Store;
+use robosled_core::store::format::FormatState;
+use robosled_core::store::runlog::RunRecord;
+use robosled_core::telemetry::{Event, Fields, Recorder};
+use robosled_core::watch::{self, Level, Thresholds};
+use robosled_core::wire::escape::escape_human;
+use robosled_core::wire::names::TicketName;
+use robosled_sys::spawn::Usage;
 use serde_json::json;
 
 use super::tick::Measured;
@@ -133,7 +133,7 @@ impl<'s> Record<'s> {
     }
 
     /// The attempt's ticket `name` for `req`, whose need came from `source`, was published by the
-    /// run of `opts` on `engine`; `miss` says why an inherited `CORESLOT_HOLD` did not make the
+    /// run of `opts` on `engine`; `miss` says why an inherited `ROBOSLED_HOLD` did not make the
     /// run a pass-through.
     pub fn enqueued(
         &mut self,
@@ -175,7 +175,7 @@ impl<'s> Record<'s> {
                 "floor_mib": Thresholds::FLOOR.0,
                 "calm_s": calm_s(),
                 "post_kill_s": post_kill_s(),
-                "spacing_s": coreslot_core::engine::gate::SPACING_S,
+                "spacing_s": robosled_core::engine::gate::SPACING_S,
             });
             f = f.with("mode", mode).with("reserve_mib", c.kept(total).0);
             f = f.with("watch_config", watch);
@@ -471,7 +471,7 @@ fn append(io: &mut Io, store: &Store, rec: &RunRecord) {
 /// Says `what` and the state error `e`, escaped for a terminal.
 fn say(io: &mut Io, what: &str, e: &StateError) {
     let e = escape_human(&Untrusted::new(e.text().into_bytes()));
-    let _ = io.err(&format!("coreslot: {what}: {e}"));
+    let _ = io.err(&format!("robosled: {what}: {e}"));
 }
 
 /// The time since `t` by the monotonic clock.

@@ -5,10 +5,10 @@ use std::ffi::OsString;
 use std::fs::File;
 use std::os::fd::OwnedFd;
 
-use coreslot_core::engine::nested::Nested;
-use coreslot_core::spec::{Mib, Request, Untrusted, format_mib};
-use coreslot_core::store::Store;
-use coreslot_core::wire::escape::escape_human;
+use robosled_core::engine::nested::Nested;
+use robosled_core::spec::{Mib, Request, Untrusted, format_mib};
+use robosled_core::store::Store;
+use robosled_core::wire::escape::escape_human;
 
 use super::child::Launch;
 use super::record::{Of, Record};
@@ -34,7 +34,7 @@ pub fn pass_through(
         let reason = escape_human(&Untrusted::new(reason.as_encoded_bytes().to_vec()));
         let need = format_mib(req.need);
         let line = format!(
-            "coreslot: the parent run is unbudgeted ({reason}); running unbudgeted with mem={need}"
+            "robosled: the parent run is unbudgeted ({reason}); running unbudgeted with mem={need}"
         );
         if let Err(status) = io.err(&line) {
             return status;
@@ -43,7 +43,7 @@ pub fn pass_through(
     let marked = inherited
         .iter()
         .rev()
-        .find(|(k, _)| k == "CORESLOT_TELEMETRY");
+        .find(|(k, _)| k == "ROBOSLED_TELEMETRY");
     let on = marked.is_some_and(|(_, v)| v == "1");
     let mut rec = store.map(|s| Record::new(s, &req.label, on));
     if let Some(r) = &mut rec {
@@ -66,7 +66,7 @@ pub fn pass_through(
 
 /// Closes the inherited hold descriptor `fd` of a run that is not a pass-through when it is a
 /// regular file. It stops a command from keeping alive the hold of a run that is not its parent,
-/// which a stale `CORESLOT_HOLD` names; its anchor is this close, before the run starts anything
+/// which a stale `ROBOSLED_HOLD` names; its anchor is this close, before the run starts anything
 /// that could inherit the descriptor. A descriptor that is not a regular file cannot be a hold's
 /// (a launcher closed the original and its number was reused) and stays open.
 pub fn close_inherited(fd: &mut Option<OwnedFd>) {

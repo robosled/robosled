@@ -6,8 +6,8 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
-use coreslot_core::spec::Label;
-use coreslot_sys::spawn::{Input, Output};
+use robosled_core::spec::Label;
+use robosled_sys::spawn::{Input, Output};
 
 use crate::support;
 

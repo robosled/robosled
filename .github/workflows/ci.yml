@@ -113,10 +113,10 @@ jobs:
           rustup show active-toolchain
 
       - name: go vet
-        run: go vet -tags coreslot_testhooks ./conformance/...
+        run: go vet -tags robosled_testhooks ./conformance/...
 
       - name: The hook build of the Rust binary
-        run: cargo build --locked -p coreslot --features testhooks
+        run: cargo build --locked -p robosled --features testhooks
 
       - name: The conformance suite against it, shortened unless a manual run asks for full length
         env:
@@ -124,8 +124,8 @@ jobs:
           TRACES: ${{ inputs.traces }}
           SHORT: ${{ inputs.full && '-short=false' || '-short' }}
         run: |
-          CORESLOT_BIN="$PWD/target/debug/coreslot" \
-            go test -tags coreslot_testhooks "$SHORT" -timeout 30m -run "$TRACES" ./conformance/
+          ROBOSLED_BIN="$PWD/target/debug/robosled" \
+            go test -tags robosled_testhooks "$SHORT" -timeout 30m -run "$TRACES" ./conformance/
 
       - name: Claude Code hook
         working-directory: integrations/claude-code
@@ -172,7 +172,7 @@ jobs:
           rustup toolchain install
           rustup show active-toolchain
       - name: go vet
-        run: go vet -tags coreslot_testhooks ./...
+        run: go vet -tags robosled_testhooks ./...
       - name: Hygiene
         run: go test ./internal/repocheck/
       - name: install.sh, against a fake release
@@ -243,14 +243,14 @@ jobs:
         # hook code is compiled only under a feature this build does not enable.
         shell: bash
         run: |
-          bins=(target/release/coreslot)
+          bins=(target/release/robosled)
           if [ -n "$MUSL" ]; then
-            bins+=("target/$MUSL/release/coreslot")
+            bins+=("target/$MUSL/release/robosled")
           fi
           for bin in "${bins[@]}"; do
             text="$(strings -a "$bin")"
-            if grep -q CORESLOT_TESTHOOK <<<"$text"; then
-              echo "::error::$bin contains CORESLOT_TESTHOOK"
+            if grep -q ROBOSLED_TESTHOOK <<<"$text"; then
+              echo "::error::$bin contains ROBOSLED_TESTHOOK"
               exit 1
             fi
             echo "$bin: no test hooks"
@@ -259,11 +259,11 @@ jobs:
       - name: The release binary runs
         env:
           # An empty override directory whose path contains a space, like the default macOS one.
-          CORESLOT_STATE_DIR: ${{ runner.temp }}/coreslot state
+          ROBOSLED_STATE_DIR: ${{ runner.temp }}/robosled state
           # The build a release ships: on Linux the static musl one.
-          BIN: target/${{ env.MUSL }}/release/coreslot
+          BIN: target/${{ env.MUSL }}/release/robosled
         run: |
-          mkdir -m 700 "$CORESLOT_STATE_DIR"
+          mkdir -m 700 "$ROBOSLED_STATE_DIR"
           "$BIN" version
           "$BIN" doctor
           "$BIN" run --restart=yes --mem 64M -- true

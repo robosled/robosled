@@ -154,19 +154,19 @@ pub struct HoldName {
     pub display: Vec<u8>,
 }
 
-/// Text chosen outside coreslot: a label as read back, a container's name, an inherited value.
+/// Text chosen outside robosled: a label as read back, a container's name, an inherited value.
 /// It has no `Display`, so it reaches a terminal only through the escaper. It is built and read
 /// as bytes:
 ///
 /// ```
-/// let text = coreslot_core::spec::Untrusted::new(b"\x1b]0;x\x07".to_vec());
+/// let text = robosled_core::spec::Untrusted::new(b"\x1b]0;x\x07".to_vec());
 /// assert_eq!(text.as_bytes(), b"\x1b]0;x\x07");
 /// ```
 ///
 /// but never printed:
 ///
 /// ```compile_fail
-/// let text = coreslot_core::spec::Untrusted::new(b"\x1b]0;x\x07".to_vec());
+/// let text = robosled_core::spec::Untrusted::new(b"\x1b]0;x\x07".to_vec());
 /// println!("{text}");
 /// ```
 pub struct Untrusted(Vec<u8>);

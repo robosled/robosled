@@ -34,7 +34,7 @@ fn the_tick_starts_from_what_the_request_read() {
     log_share(&s, 0.25);
     let (release, err) = (s.0.join("release"), s.0.join("err"));
     let mut cmd = s.command();
-    cmd.env("CORESLOT_TESTHOOK_PAUSE", "run.before-start");
+    cmd.env("ROBOSLED_TESTHOOK_PAUSE", "run.before-start");
     cmd.args(["run", "--restart=yes", "--mem", "1M", "--label", "t"]);
     cmd.args(["--", "/bin/sleep", "5"]);
     let child = RefCell::new(cmd.stdin(Stdio::null()).spawn().unwrap());

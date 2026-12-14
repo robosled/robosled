@@ -45,7 +45,7 @@ impl Store {
 
     /// The wall clock, shifted by the test hook's offset in a test build.
     pub fn now_ns(&self) -> WallNs {
-        let now = coreslot_sys::host::wall_ns();
+        let now = robosled_sys::host::wall_ns();
         WallNs(now.saturating_add(realtime_offset_ns()))
     }
 

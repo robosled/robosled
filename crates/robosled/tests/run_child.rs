@@ -1,4 +1,4 @@
-//! The command of `coreslot run`, through the built binary on a temporary state directory: what
+//! The command of `robosled run`, through the built binary on a temporary state directory: what
 //! it inherits (its descriptors, its hold at 3, the dispositions of SIGINT and SIGPIPE, its
 //! arguments and environment byte for byte), and a command the run cannot or will not start.
 
@@ -14,8 +14,8 @@ use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::ffi::OsStringExt;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use coreslot_sys::signal::inherited;
-use coreslot_sys::spawn::{Child, Group, Search, SpawnSpec};
+use robosled_sys::signal::inherited;
+use robosled_sys::spawn::{Child, Group, Search, SpawnSpec};
 use support::{BIN, Killed, Scratch};
 
 const YES: &[&str] = &["--restart=yes"];
@@ -29,8 +29,8 @@ fn helper() {
 type Ended = (i32, Vec<u8>, String);
 
 impl Scratch {
-    /// `coreslot run --mem 1M --label child OPTS -- CMD` on this state directory,
-    /// with no coreslot context inherited but `vars`, through `/bin/sh -c 'SETUP exec ...'` in
+    /// `robosled run --mem 1M --label child OPTS -- CMD` on this state directory,
+    /// with no robosled context inherited but `vars`, through `/bin/sh -c 'SETUP exec ...'` in
     /// this directory, and `extra` at descriptor 7. The test fails when it has not ended in 25 s.
     fn run(&self, setup: &str, opts: &[&str], cmd: &[OsString], vars: &[(&str, &[u8])]) -> Ended {
         self.run_with(setup, opts, cmd, vars, None)
@@ -90,7 +90,7 @@ fn words(words: &[&str]) -> Vec<OsString> {
 }
 
 /// The command's descriptors are the standard three, its hold at 3, read-only and the file
-/// `CORESLOT_HOLD` names, and what the run's caller passed (7): none of the run's own.
+/// `ROBOSLED_HOLD` names, and what the run's caller passed (7): none of the run's own.
 /// Mutation: pass the hold on at 4 as well, and the table has a 4.
 #[test]
 fn the_command_gets_its_hold_at_3_and_what_the_caller_passed() {
@@ -158,7 +158,7 @@ fn a_command_found_only_through_dot_is_refused() {
     let s = Scratch::new("dot");
     let make = "printf '#!/bin/sh\\necho ran\\n' > relcmd && chmod +x relcmd && \
                 printf '' > plain && PATH=.:/usr/bin:/bin";
-    let missing = "coreslot-no-such-command";
+    let missing = "robosled-no-such-command";
     let plain = s.0.join("plain");
     let plain = plain.to_str().unwrap();
     let cases = [
@@ -177,7 +177,7 @@ fn a_command_found_only_through_dot_is_refused() {
     ];
     for (cmd, status, why) in cases {
         let (code, out, err) = s.run(make, YES, &words(&[cmd]), &[]);
-        let want = format!("coreslot: cannot run {cmd}: {why}\n");
+        let want = format!("robosled: cannot run {cmd}: {why}\n");
         assert_eq!((code, out, err), (status, Vec::new(), want));
         assert_eq!(s.holds(), 0, "{cmd}: the hold outlived the run");
     }

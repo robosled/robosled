@@ -2,8 +2,8 @@
 
 use std::time::Duration;
 
-use coreslot_core::spec::Untrusted;
-use coreslot_core::wire::escape::escape_human;
+use robosled_core::spec::Untrusted;
+use robosled_core::wire::escape::escape_human;
 
 /// A coarse duration: `12s`, `3m12s`, `1h02m03s`.
 pub fn duration_text(d: Duration) -> String {

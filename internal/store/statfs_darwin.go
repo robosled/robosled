@@ -17,7 +17,7 @@ func CheckFilesystem(dir string) error {
 	}
 	name := string(bytes.TrimRight(st.Fstypename[:], "\x00"))
 	if refusedType(name) {
-		return stateErrorf("%s is on a %s filesystem; coreslot needs a host-local filesystem", dir, name)
+		return stateErrorf("%s is on a %s filesystem; robosled needs a host-local filesystem", dir, name)
 	}
 	return nil
 }

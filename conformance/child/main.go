@@ -1,10 +1,10 @@
-//go:build coreslot_testhooks && unix
+//go:build robosled_testhooks && unix
 
-// Command child is the conformance suite's helper process. It is the command a coreslot run
+// Command child is the conformance suite's helper process. It is the command a robosled run
 // starts, reporting what it inherited and holding its grant until the test releases it, and a
 // direct protocol client for the steps the CLI does not offer (publishing a cancel request,
 // a forced reconciliation, sitting inside the admission section). It is built only with the
-// coreslot_testhooks tag, like the binaries it runs beside, and every mode has a hard deadline
+// robosled_testhooks tag, like the binaries it runs beside, and every mode has a hard deadline
 // so that no helper outlives a failed test for long.
 //
 //	child hold MARKDIR NAME          report to MARKDIR/NAME.started, exit 0 once MARKDIR/NAME.release exists
@@ -31,16 +31,16 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/core-slot/coreslot/internal/config"
-	"github.com/core-slot/coreslot/internal/engine"
-	"github.com/core-slot/coreslot/internal/store"
-	"github.com/core-slot/coreslot/internal/wire"
+	"github.com/robosled/robosled/internal/config"
+	"github.com/robosled/robosled/internal/engine"
+	"github.com/robosled/robosled/internal/store"
+	"github.com/robosled/robosled/internal/wire"
 )
 
 // deadline bounds every mode: a helper whose test died never lingers longer than this.
 const deadline = 5 * time.Minute
 
-// Report is what `hold` writes: its pid, the CORESLOT_* environment it inherited and every
+// Report is what `hold` writes: its pid, the ROBOSLED_* environment it inherited and every
 // open descriptor from 3 on, with its device and inode.
 type Report struct {
 	PID  int               `json:"pid"`
@@ -142,8 +142,8 @@ func waitFor(path string) {
 func hold(markDir, name string, fds map[int][2]uint64) {
 	r := Report{PID: os.Getpid(), Env: map[string]string{}, FDs: fds, Args: os.Args}
 	for _, kv := range os.Environ() {
-		if k, v, ok := strings.Cut(kv, "="); ok && strings.HasPrefix(k, "CORESLOT_") &&
-			!strings.HasPrefix(k, "CORESLOT_TESTHOOK_") {
+		if k, v, ok := strings.Cut(kv, "="); ok && strings.HasPrefix(k, "ROBOSLED_") &&
+			!strings.HasPrefix(k, "ROBOSLED_TESTHOOK_") {
 			r.Env[k] = v
 		}
 	}

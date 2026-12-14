@@ -1,11 +1,11 @@
-//go:build coreslot_testhooks && unix
+//go:build robosled_testhooks && unix
 
 package conformance
 
 import (
 	"testing"
 
-	"github.com/core-slot/coreslot/internal/store"
+	"github.com/robosled/robosled/internal/store"
 )
 
 // A learned run whose command uses far less than its need follows what it uses once its label's

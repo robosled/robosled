@@ -1,4 +1,4 @@
-//! `coreslot setup` and the top-level help as the binary prints them, with `PATH` a temporary
+//! `robosled setup` and the top-level help as the binary prints them, with `PATH` a temporary
 //! directory of fake agents that append their arguments to the file `calls` beside them.
 
 use std::os::unix::fs::PermissionsExt;
@@ -12,7 +12,7 @@ struct Scratch(PathBuf);
 impl Scratch {
     fn new(name: &str) -> Scratch {
         let dir =
-            std::env::temp_dir().join(format!("coreslot-setup-{}-{name}", std::process::id()));
+            std::env::temp_dir().join(format!("robosled-setup-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("bin")).unwrap();
         Scratch(dir)
@@ -28,20 +28,20 @@ impl Scratch {
         std::fs::set_permissions(&p, PermissionsExt::from_mode(0o755)).unwrap();
     }
 
-    /// `coreslot <args>` with only `PATH`, `HOME` and a state directory of this test's, its stdin
+    /// `robosled <args>` with only `PATH`, `HOME` and a state directory of this test's, its stdin
     /// `stdin`.
     fn start(&self, args: &[&str], stdin: Stdio) -> Child {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_coreslot"));
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_robosled"));
         cmd.args(args).env_clear().env("PATH", self.0.join("bin"));
         cmd.env("HOME", &self.0)
-            .env("CORESLOT_STATE_DIR", self.0.join("state"));
+            .env("ROBOSLED_STATE_DIR", self.0.join("state"));
         cmd.stdin(stdin)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         cmd.spawn().unwrap()
     }
 
-    /// `coreslot <args>` to its end, within 30 s: its exit code, stdout and stderr.
+    /// `robosled <args>` to its end, within 30 s: its exit code, stdout and stderr.
     fn run(&self, args: &[&str]) -> (i32, String, String) {
         ended(self.start(args, Stdio::null()), Duration::from_secs(30))
     }
@@ -70,7 +70,7 @@ fn ended(mut child: Child, within: Duration) -> (i32, String, String) {
     (code, text(out.stdout), text(out.stderr))
 }
 
-const SNIPPET: &str = "`coreslot run --restart=yes -- <command>`";
+const SNIPPET: &str = "`robosled run --restart=yes -- <command>`";
 const SKILL: &str = "or install the skill: npx skills add robosled/robosled\n";
 
 /// With only `codex` on `PATH`: codex's two commands, how to undo them, its trust step and that
@@ -83,9 +83,9 @@ fn prints_commands_for_found_agents_only() {
     s.agent("codex", "");
     let (code, out, _) = s.run(&["setup"]);
     let want = "  codex plugin marketplace add robosled/robosled\n  \
-                codex plugin add coreslot@coreslot\n  (undo: codex plugin remove coreslot@coreslot; \
+                codex plugin add robosled@robosled\n  (undo: codex plugin remove robosled@robosled; \
                 then: trust it in /hooks (again after each update))\n\
-                coreslot setup --apply runs these commands.\n";
+                robosled setup --apply runs these commands.\n";
     let ok = code == 0 && out.contains(want) && !out.contains("claude");
     assert!(ok && out.contains(SNIPPET) && out.ends_with(SKILL), "{out}");
     assert!(!s.0.join("calls").exists());
@@ -109,9 +109,9 @@ fn apply_runs_in_order_and_stops_at_failure() {
     let (code, _, err) = s.run(&["setup", "--apply"]);
     let calls = std::fs::read_to_string(s.0.join("calls")).unwrap();
     let want = "claude plugin marketplace add robosled/robosled\n\
-                claude plugin install coreslot@coreslot\n";
+                claude plugin install robosled@robosled\n";
     assert_eq!((code, calls.as_str()), (1, want), "{err}");
-    let said = "coreslot: setup: claude plugin install coreslot@coreslot exited 3\n";
+    let said = "robosled: setup: claude plugin install robosled@robosled exited 3\n";
     assert!(err.ends_with(said), "{err}");
 }
 
@@ -145,12 +145,12 @@ fn apply_with_closed_stdin_stops() {
     assert!(code == 1 && err.contains(" exited 1\n"), "{err}");
 }
 
-/// `coreslot` alone opens its usage with what coreslot is, lists `setup`, and ends with where it
+/// `robosled` alone opens its usage with what robosled is, lists `setup`, and ends with where it
 /// lives.
 #[test]
 fn usage_opens_with_definition_and_ends_with_url() {
     let (code, _, err) = Scratch::new("usage").run(&[]);
-    let first = "coreslot: a memory-aware queue for the heavy commands coding agents run in \
+    let first = "robosled: a memory-aware queue for the heavy commands coding agents run in \
                  parallel\n";
     let ok = code == 64 && err.starts_with(first) && err.contains("\n  setup ");
     assert!(

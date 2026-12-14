@@ -1,4 +1,4 @@
-//! `coreslot memory` through the built binary on a temporary state directory, with the headroom
+//! `robosled memory` through the built binary on a temporary state directory, with the headroom
 //! fixed by its hook: a reserve set while a run waits reaches that run at its next attempt, a
 //! value that is no whole percent is a usage error, and the reserve is printed with no state
 //! directory too. Every command ends by itself within 30 s.
@@ -22,12 +22,12 @@ const WAIT: &str = "touch \"$0.started\"; i=0; while [ ! -e \"$0\" ] && [ $i -lt
                     sleep 0.1; i=$((i+1)); done";
 
 impl Scratch {
-    /// `coreslot run --mem 512M --label LABEL -- /bin/sh -c WAIT LABEL.release` under the
+    /// `robosled run --mem 512M --label LABEL -- /bin/sh -c WAIT LABEL.release` under the
     /// headroom hook, its stderr in a file.
     fn job(&self, label: &str) -> Run {
         let (release, err) = (self.0.join(format!("{label}.release")), self.0.join(label));
         let mut cmd = self.command();
-        cmd.env("CORESLOT_TESTHOOK_HEADROOM_MIB", HEADROOM);
+        cmd.env("ROBOSLED_TESTHOOK_HEADROOM_MIB", HEADROOM);
         cmd.args(["run", "--restart=no", "--mem", NEED, "--label", label]);
         cmd.args(["--", "/bin/sh", "-c", WAIT]).arg(&release);
         cmd.stdin(Stdio::null()).stdout(Stdio::null());
@@ -44,8 +44,8 @@ impl Scratch {
         self.0.join(format!("{label}.release.started")).exists()
     }
 
-    /// `coreslot ARGS` to its end: its exit code, stdout and stderr.
-    fn coreslot(&self, args: &[&str]) -> (i32, String, String) {
+    /// `robosled ARGS` to its end: its exit code, stdout and stderr.
+    fn robosled(&self, args: &[&str]) -> (i32, String, String) {
         let out = self.command().args(args).output().unwrap();
         let text = |b: Vec<u8>| String::from_utf8(b).unwrap();
         (
@@ -57,7 +57,7 @@ impl Scratch {
 
     /// Sets the memory with `args` and checks that it said so.
     fn memory(&self, args: &[&str]) {
-        let (code, out, err) = self.coreslot(&[&["memory"], args].concat());
+        let (code, out, err) = self.robosled(&[&["memory"], args].concat());
         assert_eq!((code, err.as_str()), (0, ""), "{args:?}: {out}");
     }
 
@@ -106,22 +106,22 @@ fn memory_percent_then_zero_admits() {
 fn memory_values() {
     let s = Scratch::new("values");
     for arg in ["101%", "20", "max", "config", "-1%", "+5%", "--reserve=4G"] {
-        let (code, out, err) = s.coreslot(&["memory", arg]);
+        let (code, out, err) = s.robosled(&["memory", arg]);
         assert_eq!((code, out.as_str()), (64, ""), "{arg}: {err}");
         assert!(!s.state().exists(), "{arg}");
     }
 }
 
-/// With no state directory, `coreslot memory` prints the reserve and what everything outside
-/// coreslot uses, and creates nothing; a setting creates the directory, as a run does, and writes
+/// With no state directory, `robosled memory` prints the reserve and what everything outside
+/// robosled uses, and creates nothing; a setting creates the directory, as a run does, and writes
 /// the percent, which the print then shows.
 #[test]
 fn memory_print_needs_no_state_dir() {
     let s = Scratch::new("fresh");
-    let (code, out, err) = s.coreslot(&["memory"]);
+    let (code, out, err) = s.robosled(&["memory"]);
     let (head, outside) = (
-        "coreslot: memory reserve 0 % of ",
-        " (0 MiB) kept free; everything outside coreslot uses ",
+        "robosled: memory reserve 0 % of ",
+        " (0 MiB) kept free; everything outside robosled uses ",
     );
     assert_eq!((code, err.as_str()), (0, ""), "{out}");
     assert!(out.starts_with(head) && out.contains(outside), "{out}");
@@ -129,9 +129,9 @@ fn memory_print_needs_no_state_dir() {
     s.memory(&["20%"]);
     let settings = std::fs::read_to_string(s.state().join("settings")).unwrap();
     assert!(settings.contains(r#""reserve_pct":20"#), "{settings}");
-    let (_, out, _) = s.coreslot(&["memory"]);
+    let (_, out, _) = s.robosled(&["memory"]);
     assert!(
-        out.starts_with("coreslot: memory reserve 20 % of "),
+        out.starts_with("robosled: memory reserve 20 % of "),
         "{out}"
     );
 }

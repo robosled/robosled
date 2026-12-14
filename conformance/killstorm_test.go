@@ -1,4 +1,4 @@
-//go:build coreslot_testhooks && unix
+//go:build robosled_testhooks && unix
 
 package conformance
 
@@ -21,13 +21,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/core-slot/coreslot/internal/store"
+	"github.com/robosled/robosled/internal/store"
 )
 
 // The kill-storm: randomized CLI clients, some of them nested runs, queue for mem while the storm kills them with SIGKILL, stops and continues them, cancels them, and
 // shrinks and grows the room through the configuration. A sampler checks I1, I2 and I3 on the hold
 // bodies throughout, and every client the storm did not kill must end as its fate says: no run
-// killed a command other than its own (the kill side of I7). Every run prints its seed; CORESLOT_STORM_SEED=<seed> replays the same schedule (each client's kind, request, fate
+// killed a command other than its own (the kill side of I7). Every run prints its seed; ROBOSLED_STORM_SEED=<seed> replays the same schedule (each client's kind, request, fate
 // and delays, and the room changes; the interleaving is the scheduler's). The schedule also
 // depends on -short. The first clients and the first two room changes are fixed, and one
 // client is canceled while it is seen queued, so that every run exercises each kind of
@@ -40,7 +40,7 @@ import (
 const (
 	stormFull, stormShort     = 60 * time.Second, 10 * time.Second
 	clientsFull, clientsShort = 50, 20
-	stormSeedEnv              = "CORESLOT_STORM_SEED"
+	stormSeedEnv              = "ROBOSLED_STORM_SEED"
 	// windDown bounds the end of the storm: every client killed and reaped.
 	windDown = 60 * time.Second
 	// The rooms the configuration leaves after the first two changes range over
@@ -208,9 +208,9 @@ func (st *storm) argv(c *stormClient) []string {
 	leaf := []string{bins.child, "hold", st.e.MarkDir, c.name}
 	cmd := leaf
 	if c.inner == "go" {
-		cmd = append([]string{bins.coreslot, "run", "--restart=yes", "--mem", "128M", "--"}, leaf...)
+		cmd = append([]string{bins.robosled, "run", "--restart=yes", "--mem", "128M", "--"}, leaf...)
 	}
-	a := []string{bins.coreslot, "run", "--restart=yes", "--label", c.name}
+	a := []string{bins.robosled, "run", "--restart=yes", "--label", c.name}
 	if c.timeout > 0 {
 		a = append(a, "--timeout", c.timeout.String())
 	}
@@ -385,7 +385,7 @@ func (st *storm) cancel(ctx context.Context, c *stormClient) {
 
 // cancelledMessage is what a client prints on stderr when a cancel request ended its wait: the
 // evidence, besides the refusal code, that the cancel acted.
-const cancelledMessage = "coreslot: the request was cancelled"
+const cancelledMessage = "robosled: the request was cancelled"
 
 // canceller cancels one client while it is seen queued: it picks a live CLI
 // client with a ticket, no timeout and a command that does not run, publishes a cancel request

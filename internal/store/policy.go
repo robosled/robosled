@@ -22,7 +22,7 @@ type StateError struct {
 	Err    error
 }
 
-func (e *StateError) Error() string { return "coreslot state error: " + e.Reason }
+func (e *StateError) Error() string { return "robosled state error: " + e.Reason }
 
 // Unwrap returns the error that caused the state error, or nil.
 func (e *StateError) Unwrap() error { return e.Err }

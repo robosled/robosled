@@ -1,5 +1,5 @@
-//! What the tests of `coreslot run` share: a directory of its own for each test, the built
-//! binary's environment with no coreslot context inherited, runs killed and reaped when a test
+//! What the tests of `robosled run` share: a directory of its own for each test, the built
+//! binary's environment with no robosled context inherited, runs killed and reaped when a test
 //! lets go of them, and polling with a deadline. A test signals only the runs it started.
 #![allow(dead_code)]
 
@@ -10,13 +10,13 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use coreslot_core::spec::{HoldName, Label, Pid};
-use coreslot_core::store::Store;
-use coreslot_core::store::publish::HoldLock;
-use coreslot_core::wire::bodies::Hold;
-use coreslot_sys::spawn::{Child, Exit};
+use robosled_core::spec::{HoldName, Label, Pid};
+use robosled_core::store::Store;
+use robosled_core::store::publish::HoldLock;
+use robosled_core::wire::bodies::Hold;
+use robosled_sys::spawn::{Child, Exit};
 
-pub const BIN: &str = env!("CARGO_BIN_EXE_coreslot");
+pub const BIN: &str = env!("CARGO_BIN_EXE_robosled");
 /// How long a test waits for anything before it fails.
 pub const BOUND: Duration = Duration::from_secs(25);
 /// A restart that needs no calm, and stop rounds with no pause between them.
@@ -40,7 +40,7 @@ impl Scratch {
     /// its own.
     pub fn new(name: &str) -> Scratch {
         let pid = std::process::id();
-        let dir = std::env::temp_dir().join(format!("coreslot-run-{name}-{pid}"));
+        let dir = std::env::temp_dir().join(format!("robosled-run-{name}-{pid}"));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("hooks")).unwrap();
         Scratch(dir)
@@ -59,13 +59,13 @@ impl Scratch {
         Store::open(&self.state()).ok().unwrap()
     }
 
-    /// The environment of a run on this directory: the test's, with no coreslot context.
+    /// The environment of a run on this directory: the test's, with no robosled context.
     pub fn env(&self) -> Vec<(OsString, OsString)> {
         let mut env: Vec<(OsString, OsString)> = std::env::vars_os()
-            .filter(|(n, _)| !n.as_bytes().starts_with(b"CORESLOT_"))
+            .filter(|(n, _)| !n.as_bytes().starts_with(b"ROBOSLED_"))
             .collect();
-        env.push(("CORESLOT_STATE_DIR".into(), self.state().into()));
-        env.push(("CORESLOT_TESTHOOK_DIR".into(), self.0.join("hooks").into()));
+        env.push(("ROBOSLED_STATE_DIR".into(), self.state().into()));
+        env.push(("ROBOSLED_TESTHOOK_DIR".into(), self.0.join("hooks").into()));
         env
     }
 

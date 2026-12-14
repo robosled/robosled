@@ -1,6 +1,6 @@
 [package]
-name = "coreslot-sys"
-description = "Every kernel call coreslot makes"
+name = "robosled-sys"
+description = "Every kernel call robosled makes"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

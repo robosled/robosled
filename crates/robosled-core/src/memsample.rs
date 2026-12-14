@@ -10,8 +10,8 @@ use std::io;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
-use coreslot_sys::host;
-use coreslot_sys::proc::{self, ProcEntry, ProcTable, ProcUsage};
+use robosled_sys::host;
+use robosled_sys::proc::{self, ProcEntry, ProcTable, ProcUsage};
 
 use crate::hooks;
 use crate::spec::{HostNs, Mib, MonoNs, Pid, ProcRoot};
@@ -458,7 +458,7 @@ fn vm_procs(s: &mut Sampler) -> Option<Vec<VmProc>> {
     // Only macOS's listing reads the owner, and only macOS looks for the VM.
     #[cfg(target_os = "macos")]
     let procs = {
-        let uid = coreslot_sys::fs::real_uid();
+        let uid = robosled_sys::fs::real_uid();
         procs.iter().filter(move |p| p.uid == uid)
     };
     let mut path = vec![0; 4096];

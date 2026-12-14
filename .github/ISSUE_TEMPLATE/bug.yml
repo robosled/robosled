@@ -1,18 +1,18 @@
 name: Bug report
-description: Something coreslot did, or failed to do, that the documentation says it should not.
+description: Something robosled did, or failed to do, that the documentation says it should not.
 labels: [bug]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for the report. Do not paste secrets: `coreslot` never logs the environment, but its
+        Thanks for the report. Do not paste secrets: `robosled` never logs the environment, but its
         automatic label copies the command's name and up to two words after it (unless you pass `--label`),
         and the output of your own command may contain them too.
   - type: input
     id: version
     attributes:
-      label: coreslot version
-      description: Output of `coreslot version`.
+      label: robosled version
+      description: Output of `robosled version`.
     validations:
       required: true
   - type: input
@@ -45,6 +45,6 @@ body:
   - type: textarea
     id: status
     attributes:
-      label: Output of `coreslot status` and `coreslot doctor`
+      label: Output of `robosled status` and `robosled doctor`
       description: Taken while the problem is visible, if you can.
       render: text

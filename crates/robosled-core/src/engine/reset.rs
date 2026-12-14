@@ -111,7 +111,7 @@ mod tests {
         mode(0o000);
         let unreadable = e.reset().map(drop).map_err(|r| r.exit());
         mode(0o700);
-        if coreslot_sys::fs::real_uid() != 0 {
+        if robosled_sys::fs::real_uid() != 0 {
             assert_eq!(unreadable, Err(ExitClass::Problem));
         }
         let done = e.reset().map_err(|r| r.text()).unwrap();

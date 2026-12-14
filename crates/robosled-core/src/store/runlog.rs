@@ -8,7 +8,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::ops::RangeInclusive;
 use std::os::fd::AsFd;
 
-use coreslot_sys::fs::{Dir, OpenHow, write_once};
+use robosled_sys::fs::{Dir, OpenHow, write_once};
 use serde::Deserialize;
 
 use crate::errors::{Op, StateError};

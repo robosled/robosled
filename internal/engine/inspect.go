@@ -7,12 +7,12 @@ import (
 	"slices"
 	"time"
 
-	"github.com/core-slot/coreslot/internal/memsample"
-	"github.com/core-slot/coreslot/internal/spec"
-	"github.com/core-slot/coreslot/internal/state"
-	"github.com/core-slot/coreslot/internal/store"
-	"github.com/core-slot/coreslot/internal/watch"
-	"github.com/core-slot/coreslot/internal/wire"
+	"github.com/robosled/robosled/internal/memsample"
+	"github.com/robosled/robosled/internal/spec"
+	"github.com/robosled/robosled/internal/state"
+	"github.com/robosled/robosled/internal/store"
+	"github.com/robosled/robosled/internal/watch"
+	"github.com/robosled/robosled/internal/wire"
 )
 
 // listProcs reads the process table for Snapshot's owner checks; tests replace it.

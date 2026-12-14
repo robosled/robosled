@@ -204,7 +204,7 @@ mod tests {
     impl TempDir {
         fn new(name: &str) -> TempDir {
             let dir =
-                std::env::temp_dir().join(format!("coreslot-needs-{}-{name}", std::process::id()));
+                std::env::temp_dir().join(format!("robosled-needs-{}-{name}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
             TempDir(dir)
@@ -220,8 +220,8 @@ mod tests {
     #[test]
     fn path_beside_the_config() {
         assert_eq!(
-            path_for(Path::new("/etc/coreslot/config.toml")),
-            Path::new("/etc/coreslot/needs.toml")
+            path_for(Path::new("/etc/robosled/config.toml")),
+            Path::new("/etc/robosled/needs.toml")
         );
     }
 

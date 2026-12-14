@@ -1,20 +1,20 @@
 {
-  "name": "coreslot",
-  "description": "coreslot: a memory guard for the test suites, builds and coding agents that share one machine",
+  "name": "robosled",
+  "description": "Robosled: a memory guard for the test suites, builds and coding agents that share one machine",
   "owner": {
-    "name": "core-slot",
-    "url": "https://github.com/core-slot"
+    "name": "robosled",
+    "url": "https://github.com/robosled"
   },
   "plugins": [
     {
-      "name": "coreslot",
+      "name": "robosled",
       "source": {
         "source": "git-subdir",
-        "url": "https://github.com/core-slot/coreslot.git",
+        "url": "https://github.com/robosled/robosled.git",
         "path": "integrations/claude-code",
         "ref": "v0.19.0"
       },
-      "description": "Routes heavy test and build commands through coreslot run, so parallel agent sessions start them when the machine has the memory for it.",
+      "description": "Routes heavy test and build commands through robosled run, so parallel agent sessions start them when the machine has the memory for it.",
       "category": "development"
     }
   ]

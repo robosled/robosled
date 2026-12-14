@@ -2,7 +2,7 @@
 //! section 20): the largest footprint, the mean, the sustained level, all in KiB, and the readings
 //! its window is learned from.
 
-use coreslot_core::spec::{Kib, Mib};
+use robosled_core::spec::{Kib, Mib};
 
 /// How many shared ticks in a row a level must hold to be the run's sustained level.
 const SUSTAIN_TICKS: usize = 5;

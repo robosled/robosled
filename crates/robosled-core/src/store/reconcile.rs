@@ -5,7 +5,7 @@ use std::ffi::OsStr;
 use std::io::ErrorKind::NotFound;
 use std::os::unix::ffi::OsStrExt;
 
-use coreslot_sys::fs::Dir;
+use robosled_sys::fs::Dir;
 
 use crate::errors::{Op, StateError};
 use crate::store::r#gen::{GEN_MAX, Gen};
@@ -336,7 +336,7 @@ mod tests {
         assert!(s.state().join("quiet/.tmp-0000004711-000001").exists());
     }
 
-    const HELPER: &str = "CORESLOT_STORE_RECONCILE_HELPER";
+    const HELPER: &str = "ROBOSLED_STORE_RECONCILE_HELPER";
 
     /// The body of the pause-point test's helper process; without `HELPER` it does nothing.
     #[test]
@@ -373,8 +373,8 @@ mod tests {
         let child = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "store::reconcile::tests::helper", "--nocapture"])
             .env(HELPER, s.state())
-            .env("CORESLOT_TESTHOOK_DIR", &hooks)
-            .env("CORESLOT_TESTHOOK_PAUSE", "remove.before-unlink")
+            .env("ROBOSLED_TESTHOOK_DIR", &hooks)
+            .env("ROBOSLED_TESTHOOK_PAUSE", "remove.before-unlink")
             .spawn()
             .unwrap();
         let mut child = Killed(child);

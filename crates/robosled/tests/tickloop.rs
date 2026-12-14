@@ -13,13 +13,13 @@ fn the_tick_loop_over_sleep_5() {
     let mut bins = exe.ancestors().map(|d| d.join("examples").join("tickloop"));
     let bin = bins.find(|b| b.is_file());
     let bin = bin.unwrap_or_else(|| panic!("no examples/tickloop above {}", exe.display()));
-    let dir = std::env::temp_dir().join(format!("coreslot-tickloop-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("robosled-tickloop-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir(&dir).unwrap();
     let (state, err) = (dir.join("state"), dir.join("stderr"));
     let mut child = Command::new(&bin)
         .args(["--", "/bin/sleep", "5"])
-        .env("CORESLOT_STATE_DIR", &state)
+        .env("ROBOSLED_STATE_DIR", &state)
         .stderr(File::create(&err).unwrap())
         .spawn()
         .unwrap();

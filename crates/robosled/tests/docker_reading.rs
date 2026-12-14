@@ -6,9 +6,9 @@ mod fake_engine;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use coreslot_core::docker::{Container, NoReading, Reading, read};
-use coreslot_core::spec::Untrusted;
 use fake_engine::{Answer, Desktop, Engine, Fake, MIB, desktop, id};
+use robosled_core::docker::{Container, NoReading, Reading, read};
+use robosled_core::spec::Untrusted;
 
 const SOON: Duration = Duration::from_secs(2);
 

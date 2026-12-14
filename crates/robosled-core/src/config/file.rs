@@ -8,7 +8,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
-use coreslot_sys::fs::{Dir, Kind, OpenHow};
+use robosled_sys::fs::{Dir, Kind, OpenHow};
 
 use crate::config::Paths;
 use crate::errors::{Op, StateError};
@@ -181,7 +181,7 @@ fn read_entry(dir: &Path, path: &Path) -> Result<Option<Vec<u8>>, StateError> {
         return Err(StateError::Symlink { path: shown() });
     }
     let check = |m: &Metadata| {
-        let (path, want, uid, mode) = (shown(), coreslot_sys::fs::real_uid(), m.uid(), m.mode());
+        let (path, want, uid, mode) = (shown(), robosled_sys::fs::real_uid(), m.uid(), m.mode());
         if !m.is_file() {
             let want_dir = false;
             return Err(StateError::WrongType {
@@ -263,7 +263,7 @@ pub fn pool(paths: &Paths) -> Result<Option<Pool>, String> {
     };
     let name = match pool.get("name") {
         Some(v) => v.as_str().and_then(PoolName::new),
-        None => coreslot_sys::host::hostname().and_then(|h| default_name(&h)),
+        None => robosled_sys::host::hostname().and_then(|h| default_name(&h)),
     };
     let name = name.ok_or_else(|| format!("name: {POOL_NAME}"))?;
     let hosts = match pool.get("hosts") {
@@ -628,7 +628,7 @@ mod tests {
     #[cfg(feature = "testhooks")]
     #[test]
     fn the_headroom_hook_replaces_the_kernels() {
-        let hook = ("CORESLOT_TESTHOOK_HEADROOM_MIB", OsStr::new("4321"));
+        let hook = ("ROBOSLED_TESTHOOK_HEADROOM_MIB", OsStr::new("4321"));
         let got = crate::config::tests::run_helper(&[], &[hook]);
         assert_eq!(got.last().unwrap(), "headroom=Some(4321)");
     }

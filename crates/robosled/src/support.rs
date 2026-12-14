@@ -8,26 +8,26 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::time::Duration;
 
-use coreslot_core::config::Mode;
-use coreslot_core::engine::Engine;
-use coreslot_core::engine::decide::{Clock, Decision, History, Observer};
-use coreslot_core::engine::errors::{ExitClass, Misuse, Refusal, Verb};
-use coreslot_core::engine::report::{HoldView, SectionInfo, Snapshot, TicketView, WaitReason};
-use coreslot_core::engine::ticket::{decide_confirmed, observer};
-use coreslot_core::errors::StateError;
-use coreslot_core::hooks::realtime_offset_ns;
-use coreslot_core::memsample::Sampler;
-use coreslot_core::spec::{
+use robosled_core::config::Mode;
+use robosled_core::engine::Engine;
+use robosled_core::engine::decide::{Clock, Decision, History, Observer};
+use robosled_core::engine::errors::{ExitClass, Misuse, Refusal, Verb};
+use robosled_core::engine::report::{HoldView, SectionInfo, Snapshot, TicketView, WaitReason};
+use robosled_core::engine::ticket::{decide_confirmed, observer};
+use robosled_core::errors::StateError;
+use robosled_core::hooks::realtime_offset_ns;
+use robosled_core::memsample::Sampler;
+use robosled_core::spec::{
     HoldName, HostNs, Label, Mib, MonoNs, Request, TicketId, Untrusted, WallNs, format_mib,
 };
-use coreslot_core::store::Ignored;
-use coreslot_core::store::side::hold_id;
-use coreslot_core::store::watch::WatchState;
-use coreslot_core::watch::Level;
-use coreslot_core::wire::admitlock::AdmitLock;
-use coreslot_core::wire::escape::escape_human;
-use coreslot_sys::host;
-use coreslot_sys::spawn::{Exit, Input, Output, capture};
+use robosled_core::store::Ignored;
+use robosled_core::store::side::hold_id;
+use robosled_core::store::watch::WatchState;
+use robosled_core::watch::Level;
+use robosled_core::wire::admitlock::AdmitLock;
+use robosled_core::wire::escape::escape_human;
+use robosled_sys::host;
+use robosled_sys::spawn::{Exit, Input, Output, capture};
 
 use crate::cli::MOVE_USAGE;
 use crate::exit::{ExitStatus, Io};
@@ -65,8 +65,8 @@ pub fn open_engine(io: &mut Io, command: &str, strict: bool) -> Result<Option<En
     if strict {
         return Err(refusal(io, command, &r, None));
     }
-    let fails = "runs fail open until it is fixed (`coreslot doctor` checks it)";
-    let said = io.err(&format!("coreslot: {command}: {}; {fails}", r.text()));
+    let fails = "runs fail open until it is fixed (`robosled doctor` checks it)";
+    let said = io.err(&format!("robosled: {command}: {}; {fails}", r.text()));
     Err(said.err().unwrap_or(ExitStatus::Degraded))
 }
 
@@ -171,7 +171,7 @@ pub fn section_holder_text(s: &SectionInfo, now: WallNs) -> String {
 /// Whether the process `pid` exists: it can be read, or it is another user's.
 fn alive(pid: i64) -> bool {
     let pid = i32::try_from(pid).ok().filter(|&p| p > 0);
-    let read = pid.map(coreslot_sys::proc::proc_usage);
+    let read = pid.map(robosled_sys::proc::proc_usage);
     read.is_some_and(|r| r.map_or_else(|e| e.kind() == PermissionDenied, |_| true))
 }
 
@@ -217,7 +217,7 @@ pub fn mode_text(m: Mode, configured: Option<Mode>) -> String {
     let text = configured.map(|c| {
         format!(
             "{m} mode switched by hand until switched back, the configuration says {} \
-             (`coreslot watch config` returns to it)",
+             (`robosled watch config` returns to it)",
             mode_name(c)
         )
     });
@@ -248,15 +248,15 @@ pub fn waiting_tickets(snap: &Snapshot) -> Vec<TicketId> {
 pub fn refusal(io: &mut Io, command: &str, r: &Refusal, engine: Option<&Engine>) -> ExitStatus {
     use Refusal::*;
     let text = r.text();
-    let refused = |t: &str| format!("coreslot: {command} refused: {t}");
+    let refused = |t: &str| format!("robosled: {command} refused: {t}");
     let now = RealClock.now();
     let read = |sampler: Option<&mut Sampler>| engine?.snapshot(sampler, || RealClock.now()).ok();
     let line = match r {
-        Usage(Misuse::NextToItself) => format!("coreslot: {text}\n{MOVE_USAGE}"),
-        Usage(_) | Timeout(..) | Cancelled | GaveUp(_) => format!("coreslot: {text}"),
+        Usage(Misuse::NextToItself) => format!("robosled: {text}\n{MOVE_USAGE}"),
+        Usage(_) | Timeout(..) | Cancelled | GaveUp(_) => format!("robosled: {text}"),
         NotAdmittedAtOnce {
             restart: Some(_), ..
-        } => format!("coreslot: {text}"),
+        } => format!("robosled: {text}"),
         NotAdmittedAtOnce { container, .. } => {
             // A container request waits on no hold, so its holders are not listed.
             let tail = read(Some(&mut Sampler::new())).map_or_else(String::new, |mut s| {
@@ -266,13 +266,13 @@ pub fn refusal(io: &mut Io, command: &str, r: &Refusal, engine: Option<&Engine>)
                 let held = format!("; the admission section is held{by}");
                 holders_text(&s.holds, s.now.wall) + if s.section.held { &held } else { "" }
             });
-            format!("coreslot: {text}{tail}")
+            format!("robosled: {text}{tail}")
         }
         // A run says "state error" before the system's error too.
         Strict(e) if command == "run" => {
-            format!("coreslot: state error: {}; refusing (--strict)", e.text())
+            format!("robosled: state error: {}; refusing (--strict)", e.text())
         }
-        OtherFormat(_) if command == "run" => format!("coreslot: {text}; refusing (--strict)"),
+        OtherFormat(_) if command == "run" => format!("robosled: {text}; refusing (--strict)"),
         Strict(_) | OtherFormat(_) | Live { .. } => refused(&text),
         SectionHeld if command == "doctor --reset" => {
             let section = read(None).map(|s| s.section).filter(|s| s.held);
@@ -304,7 +304,7 @@ pub fn refusal(io: &mut Io, command: &str, r: &Refusal, engine: Option<&Engine>)
         | NoMark(_)
         | NoSuchHold { .. }
         | CommandExited(_)
-        | DoctorState(_) => format!("coreslot: {command}: {text}"),
+        | DoctorState(_) => format!("robosled: {command}: {text}"),
     };
     let status = match r.exit() {
         ExitClass::Usage => ExitStatus::Usage,
@@ -431,13 +431,13 @@ mod tests {
     use std::process::{Command, Stdio};
     use std::time::Instant;
 
-    use coreslot_core::engine::cancel::TicketRef;
-    use coreslot_core::engine::errors::{LiveJob, Misuse, Stopped};
-    use coreslot_core::engine::report::{MemView, WatchView};
-    use coreslot_core::errors::{Op, StateError};
-    use coreslot_core::spec::Pid;
-    use coreslot_core::store::format::FormatState;
-    use coreslot_core::store::r#gen::Gen;
+    use robosled_core::engine::cancel::TicketRef;
+    use robosled_core::engine::errors::{LiveJob, Misuse, Stopped};
+    use robosled_core::engine::report::{MemView, WatchView};
+    use robosled_core::errors::{Op, StateError};
+    use robosled_core::spec::Pid;
+    use robosled_core::store::format::FormatState;
+    use robosled_core::store::r#gen::Gen;
 
     use super::*;
     use crate::exit::tests::captured;
@@ -567,7 +567,7 @@ held (the holder is not recorded)
 held (the holder is not recorded)
 queue 1, holds 2, order 3
 
-observe mode switched by hand until switched back, the configuration says enforce (`coreslot watch config` returns to it)
+observe mode switched by hand until switched back, the configuration says enforce (`robosled watch config` returns to it)
 
 `go test ./...`
 `printf \\x1b[2J`
@@ -643,58 +643,58 @@ observe mode switched by hand until switched back, the configuration says enforc
     /// The line each refusal prints, after its exit status, for the command before it; `ID`, `ID2`
     /// and `HOLD` are the ids of the table's ticket and hold.
     const REFUSALS: &str = "\
-75 run: coreslot: not admitted at once (--no-wait)
-75 run: coreslot: not admitted within 1s (--timeout); refusing
-75 run: coreslot: not admitted within 1m30.5s (--timeout); refusing
-75 run: coreslot: not admitted within 1h0m0s (--timeout); refusing
-75 run: coreslot: not admitted within 250ms (--timeout); refusing
-75 run: coreslot: `make` was stopped for memory (swap room under the floor, at 1 GiB) and not restarted because of --no-wait; the whole machine ran out of memory (swap nearly full); free memory outside coreslot (close something)
-75 run: coreslot: `make` was stopped for memory (swap room under the floor, at 1 GiB) and not restarted: the run's --timeout of 5s ran out; the whole machine ran out of memory (swap nearly full); free memory outside coreslot (close something)
-75 run: coreslot: `make` was stopped for memory (red) and not restarted because of --no-wait
-75 run: coreslot: the request was cancelled
-75 run: coreslot: state error: mkdir /s: gone; refusing (--strict)
-75 run: coreslot: state error: open /s/queue: permission denied; refusing (--strict)
-75 run: coreslot: state format 9 is not supported; run coreslot doctor --reset; refusing (--strict)
-75 run: coreslot: gave up after 3 memory stops (run HOLD-a_b)
-75 cancel: coreslot: cancel refused: state format 9 is not supported; run coreslot doctor --reset
-75 cancel: coreslot: cancel refused: state error: mkdir /s: gone
-75 cancel: coreslot: cancel refused: open /s/queue: permission denied
-75 stop: coreslot: stop refused: state error: /s is group- or world-writable (mode 0770)
-75 cancel: coreslot: cancel refused: state error: /s/x\\ny\\x1b[31m is not a directory (----------)
-75 cancel: coreslot: cancel: no waiting ticket has the label x
-75 cancel: coreslot: cancel refused: open /s/holds: permission denied
-75 cancel: coreslot: cancel refused: coreslot state error: /s/queue is a symlink
-75 cancel: coreslot: cancel refused: rename /s/cancel/x: no space left on device
-75 move: coreslot: move refused: write /s/order/x: no space left on device
-75 quiet: coreslot: quiet refused: read /s/holds/x: input/output error
-75 cancel: coreslot: cancel refused: the admission section stayed held for 1s; no cancel request was published
-75 quiet --off: coreslot: quiet --off refused: the admission section stayed held for 1s; nothing was changed
-75 watch: coreslot: watch refused: the admission section stayed held for 1s; the mode was not changed
-75 cancel: coreslot: cancel: no waiting ticket ID (it was admitted, withdrawn or removed)
-75 start: coreslot: start: no waiting ticket has the label ci\\x1b[2J
-75 move: coreslot: move: ticket ID or the one it is placed by is not waiting (admitted, withdrawn or removed)
-75 cancel: coreslot: cancel: 2 waiting tickets have the label twin; cancel one by id: ID, ID2
-75 move: coreslot: move: 2 waiting tickets have the label t\\x1b[2J; move one by id: ID, ID2
-75 quiet: coreslot: quiet: no live ticket or hold ID (it ended, or was cancelled or removed)
-75 quiet --off: coreslot: quiet --off: ID carries no such mark, and no live hold of its run does
-75 trim: coreslot: trim: no live hold HOLD (it has ended, or the id is not a hold's)
-75 trim: coreslot: trim: the command of exited has exited; its run is releasing the hold
-75 trim: coreslot: trim: the command of (no label) has exited; its run is releasing the hold
-75 stop: coreslot: stop refused: hold HOLD: no such live hold; nothing was sent
-75 stop: coreslot: stop refused: hold HOLD: not stoppable (no victim, or its command has exited); nothing was sent
-75 stop: coreslot: stop refused: hold HOLD: not known to be the run's process: the process table cannot be read; nothing was sent
-75 stop: coreslot: stop refused: hold HOLD: not known to be the run's process: pid 4711 is gone or started after the hold; nothing was sent
-75 stop: coreslot: stop refused: hold HOLD: no such process; nothing was sent
-75 stop: coreslot: stop refused: hold HOLD: operation not permitted; nothing was sent
-75 doctor --reset: coreslot: doctor --reset refused: 1 live hold (pid 4711, hold:three); 2 live tickets (pid 7, ci:o-r\\x1b[2J, pid 8)
-75 doctor --reset: coreslot: doctor --reset refused: 1 live ticket (pid 7, a)
-75 doctor --reset: coreslot: doctor --reset refused: another client is inside the admission section
-1 doctor --reset: coreslot: doctor --reset: state error: mkdir /s: gone
-1 doctor --reset: coreslot: doctor --reset: open /s/queue: permission denied
-1 doctor --clear: coreslot: doctor --clear: open /s/gen: permission denied
-64 trim: coreslot: trim --to: want more than 0
-64 trim: coreslot: trim --to: at most the 2 GiB it asked for
-64 move: coreslot: move: a ticket cannot be moved next to itself
+75 run: robosled: not admitted at once (--no-wait)
+75 run: robosled: not admitted within 1s (--timeout); refusing
+75 run: robosled: not admitted within 1m30.5s (--timeout); refusing
+75 run: robosled: not admitted within 1h0m0s (--timeout); refusing
+75 run: robosled: not admitted within 250ms (--timeout); refusing
+75 run: robosled: `make` was stopped for memory (swap room under the floor, at 1 GiB) and not restarted because of --no-wait; the whole machine ran out of memory (swap nearly full); free memory outside robosled (close something)
+75 run: robosled: `make` was stopped for memory (swap room under the floor, at 1 GiB) and not restarted: the run's --timeout of 5s ran out; the whole machine ran out of memory (swap nearly full); free memory outside robosled (close something)
+75 run: robosled: `make` was stopped for memory (red) and not restarted because of --no-wait
+75 run: robosled: the request was cancelled
+75 run: robosled: state error: mkdir /s: gone; refusing (--strict)
+75 run: robosled: state error: open /s/queue: permission denied; refusing (--strict)
+75 run: robosled: state format 9 is not supported; run robosled doctor --reset; refusing (--strict)
+75 run: robosled: gave up after 3 memory stops (run HOLD-a_b)
+75 cancel: robosled: cancel refused: state format 9 is not supported; run robosled doctor --reset
+75 cancel: robosled: cancel refused: state error: mkdir /s: gone
+75 cancel: robosled: cancel refused: open /s/queue: permission denied
+75 stop: robosled: stop refused: state error: /s is group- or world-writable (mode 0770)
+75 cancel: robosled: cancel refused: state error: /s/x\\ny\\x1b[31m is not a directory (----------)
+75 cancel: robosled: cancel: no waiting ticket has the label x
+75 cancel: robosled: cancel refused: open /s/holds: permission denied
+75 cancel: robosled: cancel refused: robosled state error: /s/queue is a symlink
+75 cancel: robosled: cancel refused: rename /s/cancel/x: no space left on device
+75 move: robosled: move refused: write /s/order/x: no space left on device
+75 quiet: robosled: quiet refused: read /s/holds/x: input/output error
+75 cancel: robosled: cancel refused: the admission section stayed held for 1s; no cancel request was published
+75 quiet --off: robosled: quiet --off refused: the admission section stayed held for 1s; nothing was changed
+75 watch: robosled: watch refused: the admission section stayed held for 1s; the mode was not changed
+75 cancel: robosled: cancel: no waiting ticket ID (it was admitted, withdrawn or removed)
+75 start: robosled: start: no waiting ticket has the label ci\\x1b[2J
+75 move: robosled: move: ticket ID or the one it is placed by is not waiting (admitted, withdrawn or removed)
+75 cancel: robosled: cancel: 2 waiting tickets have the label twin; cancel one by id: ID, ID2
+75 move: robosled: move: 2 waiting tickets have the label t\\x1b[2J; move one by id: ID, ID2
+75 quiet: robosled: quiet: no live ticket or hold ID (it ended, or was cancelled or removed)
+75 quiet --off: robosled: quiet --off: ID carries no such mark, and no live hold of its run does
+75 trim: robosled: trim: no live hold HOLD (it has ended, or the id is not a hold's)
+75 trim: robosled: trim: the command of exited has exited; its run is releasing the hold
+75 trim: robosled: trim: the command of (no label) has exited; its run is releasing the hold
+75 stop: robosled: stop refused: hold HOLD: no such live hold; nothing was sent
+75 stop: robosled: stop refused: hold HOLD: not stoppable (no victim, or its command has exited); nothing was sent
+75 stop: robosled: stop refused: hold HOLD: not known to be the run's process: the process table cannot be read; nothing was sent
+75 stop: robosled: stop refused: hold HOLD: not known to be the run's process: pid 4711 is gone or started after the hold; nothing was sent
+75 stop: robosled: stop refused: hold HOLD: no such process; nothing was sent
+75 stop: robosled: stop refused: hold HOLD: operation not permitted; nothing was sent
+75 doctor --reset: robosled: doctor --reset refused: 1 live hold (pid 4711, hold:three); 2 live tickets (pid 7, ci:o-r\\x1b[2J, pid 8)
+75 doctor --reset: robosled: doctor --reset refused: 1 live ticket (pid 7, a)
+75 doctor --reset: robosled: doctor --reset refused: another client is inside the admission section
+1 doctor --reset: robosled: doctor --reset: state error: mkdir /s: gone
+1 doctor --reset: robosled: doctor --reset: open /s/queue: permission denied
+1 doctor --clear: robosled: doctor --clear: open /s/gen: permission denied
+64 trim: robosled: trim --to: want more than 0
+64 trim: robosled: trim --to: at most the 2 GiB it asked for
+64 move: robosled: move: a ticket cannot be moved next to itself
 MOVE_USAGE
 ";
 
@@ -840,15 +840,15 @@ MOVE_USAGE
         assert_eq!(lines, REFUSALS);
     }
 
-    const MODE: &str = "CORESLOT_SUPPORT_TEST_HELPER";
+    const MODE: &str = "ROBOSLED_SUPPORT_TEST_HELPER";
 
-    /// Runs the helper `what` in a process of this test executable with `CORESLOT_STATE_DIR` set
+    /// Runs the helper `what` in a process of this test executable with `ROBOSLED_STATE_DIR` set
     /// to `dir`, and returns the lines it printed after `@`. It is killed and the test fails when
     /// it has not ended within 30 s.
     fn run_helper(what: &str, dir: &OsStr) -> Vec<String> {
         let mut cmd = Command::new(std::env::current_exe().unwrap());
         cmd.args(["--exact", "support::tests::helper", "--nocapture"]);
-        cmd.env(MODE, what).env("CORESLOT_STATE_DIR", dir);
+        cmd.env(MODE, what).env("ROBOSLED_STATE_DIR", dir);
         let mut child = cmd.stdout(Stdio::piped()).spawn().unwrap();
         let deadline = Instant::now() + Duration::from_secs(30);
         while child.try_wait().unwrap().is_none() {
@@ -913,7 +913,7 @@ MOVE_USAGE
 
     impl Scratch {
         fn new(name: &str) -> Scratch {
-            let dir = format!("coreslot-support-{}-{name}", std::process::id());
+            let dir = format!("robosled-support-{}-{name}", std::process::id());
             let dir = std::env::temp_dir().join(dir);
             let _ = std::fs::remove_dir_all(&dir);
             Scratch(dir)
@@ -931,11 +931,11 @@ MOVE_USAGE
     /// row reads 75.
     #[test]
     fn an_engine_not_opened_says_why_once() {
-        let fails = "runs fail open until it is fixed (`coreslot doctor` checks it)";
-        let why = "state error: CORESLOT_STATE_DIR=\"state\" is not an absolute path";
+        let fails = "runs fail open until it is fixed (`robosled doctor` checks it)";
+        let why = "state error: ROBOSLED_STATE_DIR=\"state\" is not an absolute path";
         let want = [
-            format!("Err(Refusal) coreslot: cancel refused: {why}|"),
-            format!("Err(Degraded) coreslot: status: {why}; {fails}|"),
+            format!("Err(Refusal) robosled: cancel refused: {why}|"),
+            format!("Err(Degraded) robosled: status: {why}; {fails}|"),
         ];
         assert_eq!(run_helper("open", OsStr::new("state")), want);
     }

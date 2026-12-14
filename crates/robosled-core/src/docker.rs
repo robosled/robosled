@@ -112,7 +112,7 @@ fn off_for(macos: bool, overridden: bool, hook: bool) -> Option<Off> {
     }
 }
 
-/// Whether `CORESLOT_STATE_DIR` is set, its last value read as the state directory's is.
+/// Whether `ROBOSLED_STATE_DIR` is set, its last value read as the state directory's is.
 fn overridden() -> bool {
     let vars = std::env::vars_os();
     vars.filter(|(k, _)| k == STATE_DIR_ENV)
@@ -126,7 +126,7 @@ fn overridden() -> bool {
 /// only one.
 pub fn candidates() -> Vec<PathBuf> {
     let home = || {
-        let home = coreslot_sys::fs::home_of_real_user().ok().flatten();
+        let home = robosled_sys::fs::home_of_real_user().ok().flatten();
         home.map(PathBuf::from).filter(|h| h.is_absolute())
     };
     candidates_for(overridden(), hooks::docker_socket(), home)
@@ -285,7 +285,7 @@ fn split_response(resp: &[u8]) -> Option<(i64, &[u8])> {
 }
 
 /// A response is read up to a fixed size. It stops the engine, and the container names and
-/// labels a repository's compose file puts in its answers, from growing coreslot's memory; its
+/// labels a repository's compose file puts in its answers, from growing robosled's memory; its
 /// anchor is the count kept here, which the other end of the socket cannot move.
 ///
 /// It sends `GET target HTTP/1.0` and reads to the end of the answer, at most `max` bytes: one

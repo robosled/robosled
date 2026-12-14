@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/core-slot/coreslot/internal/testhooks"
+	"github.com/robosled/robosled/internal/testhooks"
 )
 
 // HostReading is one reading of the machine's paging counters, swap room and clocks. The

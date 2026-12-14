@@ -1,5 +1,5 @@
-//! `coreslot status` and `status --json` as the binary prints them, over state directories built
-//! with the store's own functions under a temporary `CORESLOT_STATE_DIR`; with `--docker`, against
+//! `robosled status` and `status --json` as the binary prints them, over state directories built
+//! with the store's own functions under a temporary `ROBOSLED_STATE_DIR`; with `--docker`, against
 //! the canned engine, with Docker's VM faked by the readings hook.
 
 #[path = "support/fake_engine.rs"]
@@ -10,13 +10,13 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use coreslot_core::errors::StateError;
-use coreslot_core::spec::{HoldName, Label, Mib, Pid, WallNs};
-use coreslot_core::store::Store;
-use coreslot_core::store::layout::Entry;
-use coreslot_core::store::side::hold_id;
-use coreslot_core::wire::bodies::{Hold, Ticket};
-use coreslot_core::wire::files::Cancel;
+use robosled_core::errors::StateError;
+use robosled_core::spec::{HoldName, Label, Mib, Pid, WallNs};
+use robosled_core::store::Store;
+use robosled_core::store::layout::Entry;
+use robosled_core::store::side::hold_id;
+use robosled_core::wire::bodies::{Hold, Ticket};
+use robosled_core::wire::files::Cancel;
 use serde_json::Value;
 
 /// A directory holding the state directory `state`, removed on drop.
@@ -25,7 +25,7 @@ struct Scratch(PathBuf);
 impl Scratch {
     fn new(name: &str) -> Scratch {
         let dir =
-            std::env::temp_dir().join(format!("coreslot-status-{}-{name}", std::process::id()));
+            std::env::temp_dir().join(format!("robosled-status-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir(&dir).unwrap();
         Scratch(dir)
@@ -42,14 +42,14 @@ impl Drop for Scratch {
     }
 }
 
-/// `coreslot status <args>` with `CORESLOT_STATE_DIR` set to `state`, 8 GiB of headroom and `env`:
+/// `robosled status <args>` with `ROBOSLED_STATE_DIR` set to `state`, 8 GiB of headroom and `env`:
 /// its exit code, stdout and stderr. It is killed, and the test fails, past 30 s.
 fn run(state: &Path, args: &[&str], env: &[(&str, &Path)], stdout: Stdio) -> (i32, String, String) {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_coreslot"));
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_robosled"));
     cmd.arg("status")
         .args(args)
-        .env("CORESLOT_STATE_DIR", state);
-    cmd.env("CORESLOT_TESTHOOK_HEADROOM_MIB", "8192")
+        .env("ROBOSLED_STATE_DIR", state);
+    cmd.env("ROBOSLED_TESTHOOK_HEADROOM_MIB", "8192")
         .envs(env.iter().copied());
     let mut child = cmd.stdout(stdout).stderr(Stdio::piped()).spawn().unwrap();
     let deadline = Instant::now() + Duration::from_secs(30);
@@ -284,7 +284,7 @@ fn the_text_shows_the_busy_machine_inert() {
         format!("\n  2. second\\x1b]0;x\\x07  pid {me}  need mem 256 MiB  waiting "),
         "s  quiet window  id ".into(),
         "\npending cancel requests: 1\n".into(),
-        "\npending start requests: 1, 1 unanswered (a stopped run, or one an older coreslot started, never answers)".into(),
+        "\npending start requests: 1, 1 unanswered (a stopped run, or one an older robosled started, never answers)".into(),
         "\nDEGRADED: the budget broke\\nbadly (1 fail-open run since ".into(),
         format!("\nadmission section: held by pid {me} for "),
     ] {
@@ -321,7 +321,7 @@ fn a_state_error_exits_3() {
         ("x", "format: MALFORMED ("),
         ("0", "format: 0, which this client does not implement\n"),
     ] {
-        write("FORMAT", &format!("coreslot-protocol {format}\n"));
+        write("FORMAT", &format!("robosled-protocol {format}\n"));
         let (code, out, _) = status(&s.state(), &[], Stdio::piped());
         assert!(
             code == 3 && out.contains(&format!("\n{line}")),
@@ -330,7 +330,7 @@ fn a_state_error_exits_3() {
     }
     let (code, out, err) = status(Path::new("relative/state"), &[], Stdio::piped());
     assert_eq!((code, out.as_str()), (3, ""));
-    assert!(err.starts_with("coreslot: status: state error: "), "{err}");
+    assert!(err.starts_with("robosled: status: state error: "), "{err}");
 }
 
 /// An entry that cannot be read is the system's error on it, exit 3, as the reference client said
@@ -339,7 +339,7 @@ fn a_state_error_exits_3() {
 #[test]
 fn an_unreadable_entry_is_the_systems_error() {
     use std::os::unix::fs::PermissionsExt;
-    if coreslot_sys::fs::real_uid() == 0 {
+    if robosled_sys::fs::real_uid() == 0 {
         return;
     }
     let s = Scratch::new("unreadable");
@@ -358,14 +358,14 @@ fn an_unreadable_entry_is_the_systems_error() {
         let (code, _, err) = status(&s.state(), &[], Stdio::piped());
         mode(0o700);
         let want = format!(
-            "coreslot: status: open {}: permission denied; ",
+            "robosled: status: open {}: permission denied; ",
             p.display()
         );
         assert!(code == 3 && err.starts_with(&want), "{entry}: {code} {err}");
     }
 }
 
-/// With a live hold, `mem` carries the reserve as set and what everything outside coreslot uses:
+/// With a live hold, `mem` carries the reserve as set and what everything outside robosled uses:
 /// the machine less the headroom and the holds' footprints. Mutation: leave the footprints out of
 /// `outside`, and `outside_mib` is off by the first hold's 1.5 GiB. A room below 0 admits nothing:
 /// report it unclamped, and `admits_mib` is below 0.
@@ -376,7 +376,7 @@ fn status_json_reserve_and_outside() {
     let sec = st.enter(Duration::from_secs(5)).ok().unwrap();
     ok(sec.update_settings(|x| x.reserve_pct = 25));
     drop(sec);
-    let headroom = [("CORESLOT_TESTHOOK_HEADROOM_MIB", Path::new("1024"))];
+    let headroom = [("ROBOSLED_TESTHOOK_HEADROOM_MIB", Path::new("1024"))];
     let json = || run(&s.state(), &["--json"], &headroom, Stdio::piped());
     let doc: Value = serde_json::from_str(&busy(&s.state(), json).1).unwrap();
     let n = |k: &str| doc["mem"][k].as_u64().unwrap();
@@ -430,8 +430,8 @@ mod docker {
     fn docker_run(s: &Scratch, vm: u8, sock: Option<&Path>, args: &[&str]) -> (i32, String) {
         let readings = format!("DockerVMState {vm}\nDockerVMFootprintMiB 4096\n");
         std::fs::write(s.0.join("readings"), readings).unwrap();
-        let mut env = vec![("CORESLOT_TESTHOOK_DIR", s.0.as_path())];
-        env.extend(sock.map(|p| ("CORESLOT_TESTHOOK_DOCKER_SOCKET", p)));
+        let mut env = vec![("ROBOSLED_TESTHOOK_DIR", s.0.as_path())];
+        env.extend(sock.map(|p| ("ROBOSLED_TESTHOOK_DOCKER_SOCKET", p)));
         let (code, out, _) = run(&s.state(), args, &env, Stdio::piped());
         (code, out)
     }
@@ -467,7 +467,7 @@ mod docker {
     fn only_docker_reads_the_engine() {
         let (s, e) = (Scratch::new("ok"), db().serve());
         let (code, text) = docker_run(&s, 1, Some(&e.sock), &[]);
-        assert!(code == 0 && text.contains("\ndocker: not read; `coreslot status --docker` reads"));
+        assert!(code == 0 && text.contains("\ndocker: not read; `robosled status --docker` reads"));
         let (_, doc) = docker_run(&s, 1, Some(&e.sock), &["--json"]);
         assert!(
             serde_json::from_str::<Value>(&doc)

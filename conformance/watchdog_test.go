@@ -1,4 +1,4 @@
-//go:build coreslot_testhooks && unix
+//go:build robosled_testhooks && unix
 
 package conformance
 
@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/core-slot/coreslot/internal/store"
-	"github.com/core-slot/coreslot/internal/watch"
-	"github.com/core-slot/coreslot/internal/wire"
+	"github.com/robosled/robosled/internal/store"
+	"github.com/robosled/robosled/internal/watch"
+	"github.com/robosled/robosled/internal/wire"
 )
 
 // The watchdog's traces step the machine readings of every run through the readings hook: the
@@ -153,7 +153,7 @@ func spared(t *testing.T, e Env, start func() *Proc) {
 }
 
 // A label with no completed run is a victim of the floor round, and its run asks for memory freed
-// outside coreslot. Mutation: a floor round that lists learned jobs only leaves B's command alive.
+// outside robosled. Mutation: a floor round that lists learned jobs only leaves B's command alive.
 func TestColdLabelStoppedAtTheFloor(t *testing.T) {
 	e := State(t)
 	e.WriteConfig(watchConfig(""))
@@ -168,8 +168,8 @@ func TestColdLabelStoppedAtTheFloor(t *testing.T) {
 	e.ReleaseChild("B")
 	a.ExitCode(0)
 	b.ExitCode(0)
-	if out := b.Stderr(); !strings.Contains(out, "free memory outside coreslot (close something)") {
-		t.Errorf("stderr:\n%s\nwant the stop to ask for memory freed outside coreslot", out)
+	if out := b.Stderr(); !strings.Contains(out, "free memory outside robosled (close something)") {
+		t.Errorf("stderr:\n%s\nwant the stop to ask for memory freed outside robosled", out)
 	}
 }
 
@@ -276,11 +276,11 @@ func TestKeptRunSaysSo(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.Eventually(startWait, "K says it was kept", func() bool {
-		return strings.Contains(r.Stderr(), "coreslot: kept `"+bins.child+" hold "+e.MarkDir+" K` running (memory red, about 9 s left, 80% done, until ")
+		return strings.Contains(r.Stderr(), "robosled: kept `"+bins.child+" hold "+e.MarkDir+" K` running (memory red, about 9 s left, 80% done, until ")
 	})
 	e.ReleaseChild("K")
 	r.ExitCode(0)
-	if n := strings.Count(r.Stderr(), "coreslot: kept "); n != 1 {
+	if n := strings.Count(r.Stderr(), "robosled: kept "); n != 1 {
 		t.Errorf("stderr says kept %d times, want once:\n%s", n, r.Stderr())
 	}
 }

@@ -10,7 +10,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/core-slot/coreslot/internal/wire"
+	"github.com/robosled/robosled/internal/wire"
 )
 
 // maxNameAttempts bounds the seq retries of a publication whose final name exists.

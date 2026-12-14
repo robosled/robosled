@@ -9,15 +9,15 @@ use std::io::{self, ErrorKind, PipeReader, PipeWriter, Read, Write};
 use std::os::fd::AsFd;
 use std::time::{Duration, Instant};
 
-use coreslot_core::config::{Paths, file};
-use coreslot_core::engine::report::Snapshot;
-use coreslot_core::engine::ticket::Waiting;
-use coreslot_core::needs::Where;
-use coreslot_core::spec::{PoolName, Untrusted, WallNs};
-use coreslot_core::wire::escape::escape_human;
-use coreslot_core::wire::names::TicketName;
-use coreslot_sys::event::EventLoop;
-use coreslot_sys::spawn::{Child, Exit, Group, Search, SpawnSpec, set_nonblocking};
+use robosled_core::config::{Paths, file};
+use robosled_core::engine::report::Snapshot;
+use robosled_core::engine::ticket::Waiting;
+use robosled_core::needs::Where;
+use robosled_core::spec::{PoolName, Untrusted, WallNs};
+use robosled_core::wire::escape::escape_human;
+use robosled_core::wire::names::TicketName;
+use robosled_sys::event::EventLoop;
+use robosled_sys::spawn::{Child, Exit, Group, Search, SpawnSpec, set_nonblocking};
 use serde_json::json;
 
 use super::corner::class;
@@ -39,7 +39,7 @@ const BACKOFF: Duration = Duration::from_secs(60);
 const BACKOFF_MAX: Duration = Duration::from_secs(600);
 const SIGKILL: i32 = 9;
 /// What a line about `[pool]` starts with.
-const IN_CONFIG: &str = "coreslot: [pool] in config.toml";
+const IN_CONFIG: &str = "robosled: [pool] in config.toml";
 /// With its wait here unknown, a run goes to a peer only after waiting this long.
 const FLOOR: Duration = Duration::from_secs(60);
 /// What the wait here must exceed beyond the shipping and a longer run there, in seconds.
@@ -65,7 +65,7 @@ const SSH_OPTIONS: [&str; 17] = [
     "-o",
     "ControlPath=none",
 ];
-/// The ssh that runs `coreslot <sub>` on `host` (`pool-serve` for a session): the program, its
+/// The ssh that runs `robosled <sub>` on `host` (`pool-serve` for a session): the program, its
 /// arguments, and an environment of exactly `HOME`, `USER`, `PATH` and `SSH_AUTH_SOCK` from
 /// `remote_env`, absent ones omitted. The login shell gives the owner's `PATH`; the README's
 /// install places follow as fallbacks.
@@ -76,7 +76,7 @@ pub fn ssh_command(
 ) -> (OsString, Vec<OsString>, Vec<(OsString, OsString)>) {
     let mut args: Vec<OsString> = SSH_OPTIONS.iter().map(OsString::from).collect();
     let remote = format!(
-        r#"exec $SHELL -lc 'PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.cargo/bin:$HOME/.local/bin" exec coreslot {sub}'"#
+        r#"exec $SHELL -lc 'PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.cargo/bin:$HOME/.local/bin" exec robosled {sub}'"#
     );
     args.extend([host.into(), remote.into()]);
     // Adversary: an honest variable carried by ssh's `SendEnv`. Anchor: this vector, which
@@ -372,7 +372,7 @@ impl<'a> Pool<'a> {
         let dir = std::env::current_dir().ok()?;
         let (repo, subdir) = match repo_id(&dir) {
             Ok(id) => id,
-            Err(e) => return say(&format!("coreslot: this run stays here: {}", e.0)),
+            Err(e) => return say(&format!("robosled: this run stays here: {}", e.0)),
         };
         let argv = opts.argv.iter().map(|a| a.to_str().map(str::to_owned));
         let restart = opts.restart == Some(true);
@@ -508,7 +508,7 @@ impl<'a> Pool<'a> {
             self.sessions.remove(&name);
             if let Turn::Declined(why) = turn {
                 // Peer to home, a caller bug there and no adversary: its text is escaped.
-                say::<()>(&format!("coreslot: waiting here; {name}: {why}"));
+                say::<()>(&format!("robosled: waiting here; {name}: {why}"));
                 self.kept.declined.insert(name);
             } else {
                 self.kept.back_off(&name, now);
@@ -560,7 +560,7 @@ impl<'a> Pool<'a> {
         })
     }
 
-    /// Starts `coreslot pool-stage` for the peer `name` in the run's directory: on its stdin the
+    /// Starts `robosled pool-stage` for the peer `name` in the run's directory: on its stdin the
     /// line `{host, request, bases}`, on its stdout the commit it shipped; its stderr goes nowhere,
     /// since `go` names the files a snapshot leaves here.
     fn stage(&mut self, name: &str, now: Instant) -> io::Result<()> {

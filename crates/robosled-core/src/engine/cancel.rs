@@ -249,7 +249,7 @@ pub(crate) mod tests {
     #[test]
     fn a_cancel_by_label_reads_the_holds() {
         use std::os::unix::fs::PermissionsExt;
-        if coreslot_sys::fs::real_uid() == 0 {
+        if robosled_sys::fs::real_uid() == 0 {
             return;
         }
         let s = Scratch::new();

@@ -1,6 +1,6 @@
 //go:build unix
 
-// Package store is coreslot's filesystem layer: the state directory layout and its policy
+// Package store is robosled's filesystem layer: the state directory layout and its policy
 // (PROTOCOL.md section 4), the admission section (8), atomic publication (11), gen and FORMAT
 // (7.6, 7.8), reconciliation (10.4), lock probing (6), holds, the degraded record (7.9) and the
 // run log (20). It decides nothing about admission: the engine combines it with

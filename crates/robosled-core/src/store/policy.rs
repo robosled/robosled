@@ -8,7 +8,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
-use coreslot_sys::fs::{Dir, Kind, Stat, real_uid};
+use robosled_sys::fs::{Dir, Kind, Stat, real_uid};
 
 use crate::errors::StateError;
 use crate::spec::{HoldName, TicketId};
@@ -159,7 +159,7 @@ pub(crate) fn is_ignored(d: &Dir, e: Entry, name: &OsStr) -> bool {
 pub(crate) mod tests {
     use super::*;
     use crate::store::{Ignored, Store};
-    use coreslot_sys::fs::OpenHow;
+    use robosled_sys::fs::OpenHow;
     use std::os::unix::fs::{PermissionsExt, symlink};
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU32, Ordering};
@@ -172,7 +172,7 @@ pub(crate) mod tests {
         pub(crate) fn new() -> Scratch {
             static N: AtomicU32 = AtomicU32::new(0);
             let n = N.fetch_add(1, Ordering::Relaxed);
-            let name = format!("coreslot-store-{}-{n}", std::process::id());
+            let name = format!("robosled-store-{}-{n}", std::process::id());
             let path = std::env::temp_dir().join(name);
             let _ = std::fs::remove_dir_all(&path);
             std::fs::create_dir(&path).unwrap();
@@ -402,7 +402,7 @@ pub(crate) mod tests {
         let s = Scratch::new();
         put(&s.state(), "dir", 0o700);
         put(&s.state().join("admit.lock"), "file", 0o600);
-        std::fs::write(s.state().join("FORMAT"), b"coreslot-protocol 9\n").unwrap();
+        std::fs::write(s.state().join("FORMAT"), b"robosled-protocol 9\n").unwrap();
         let store = open(&s);
         assert!(store.names(Entry::Queue).ok().unwrap().is_empty());
         assert_eq!(store.count_ignored(), Ignored::default());

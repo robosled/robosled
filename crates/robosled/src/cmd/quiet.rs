@@ -1,7 +1,7 @@
-//! `coreslot quiet` and `coreslot no-stop`: a job's marks (PROTOCOL.md section 7.18).
+//! `robosled quiet` and `robosled no-stop`: a job's marks (PROTOCOL.md section 7.18).
 
-use coreslot_core::engine::Engine;
-use coreslot_core::engine::marks::{MarkKind, Marked, Target};
+use robosled_core::engine::Engine;
+use robosled_core::engine::marks::{MarkKind, Marked, Target};
 
 use crate::cli::Mark;
 use crate::cmd::cancel::{request, said};
@@ -46,5 +46,5 @@ fn marked(Mark { id, off }: Mark, kind: MarkKind, io: &mut Io) -> ExitStatus {
         (MarkKind::Quiet, Marked::Removed(_)) => format!("quiet window removed from {id}"),
         (MarkKind::NoStop, Marked::Removed(_)) => format!("do-not-stop removed from {id}"),
     };
-    said(io, &format!("coreslot: {line}"))
+    said(io, &format!("robosled: {line}"))
 }
