@@ -38,7 +38,8 @@ printed and let them add it.
 Then run `robosled setup`. It changes nothing: it prints the commands that install the hook for Claude
 Code or Codex, if either is on `PATH`, and the paragraph other agents add to their instructions file.
 Show the user what it printed. Run `robosled setup --apply` only after they agree to the plugin commands
-it lists. In Codex the hook runs only once the user trusts it in `/hooks`; tell them so.
+it lists. In Codex the hook runs only once the user trusts it in `/hooks`, and again after each update of
+the plugin; tell them so.
 
 ## 3. Wrap the heavy commands you run
 
