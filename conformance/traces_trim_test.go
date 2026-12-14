@@ -8,8 +8,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/robosled/robosled/internal/store"
 )
 
 // trimDoc is the part of `status --json` a trim trace reads.
@@ -74,7 +72,7 @@ func TestTraceTrimAdmitsWaiter(t *testing.T) {
 	waiter := e.Run("waiter", "--mem", "3G")
 	e.Eventually(startWait, "the waiter says it waits", func() bool { return strings.Contains(waiter.Stderr(), "waiting for") })
 	var reason any
-	for _, m := range jsonLines(t, filepath.Join(e.Dir, store.TelemetryDir, store.EventsFile)) {
+	for _, m := range jsonLines(t, filepath.Join(e.Dir, TelemetryDir, EventsFile)) {
 		if m["e"] == "waiting" && m["label"] == "waiter" {
 			reason = m["reason"]
 		}
@@ -92,7 +90,7 @@ func TestTraceTrimAdmitsWaiter(t *testing.T) {
 	// at the run's next tick.
 	e.Eventually(startWait, "the hold outlives its window", func() bool {
 		h, ok := e.Hold("big")
-		return ok && time.Duration(store.NowNS()-h.StartNS) > 3*time.Second
+		return ok && time.Duration(time.Now().UnixNano()-h.StartNS) > 3*time.Second
 	})
 	if _, ok := e.Started("waiter"); ok {
 		t.Fatal("the waiter started before the trim")

@@ -3,6 +3,8 @@
 package conformance
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -12,8 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/robosled/robosled/internal/store"
-	"github.com/robosled/robosled/internal/watch"
 	"github.com/robosled/robosled/internal/wire"
 )
 
@@ -40,9 +40,7 @@ func (e Env) Learn(labels ...string) {
 	e.t.Helper()
 	share := 0.1
 	for _, l := range labels {
-		if err := e.Engine().Store().AppendRun(store.RunRecord{TimeNS: store.NowNS(), Label: l, TickShare: &share}); err != nil {
-			e.t.Fatal(err)
-		}
+		e.AppendRuns(RunRecord{TimeNS: time.Now().UnixNano(), Label: l, TickShare: &share})
 	}
 }
 
@@ -57,33 +55,29 @@ func (e Env) WaitTicked(label string) string {
 	e.Eventually(startWait, label+" writes its tree into its hold and a sample lists it", func() bool {
 		h, ok := e.Hold(label)
 		name = h.Name
-		data, err := os.ReadFile(filepath.Join(e.Dir, store.HoldsDir, h.Name))
+		data, err := os.ReadFile(filepath.Join(e.Dir, HoldsDir, h.Name))
 		if !ok || err != nil {
 			return false
 		}
 		if body, err := wire.DecodeHold(data); err != nil || body.SampledNS == 0 {
 			return false
 		}
-		_, smp, at, err := e.Engine().Store().ReadWatch()
-		return err == nil && at > 0 && slices.Contains(smp.Live, name)
+		w := e.readWatch()
+		return w.SampledNS > 0 && slices.Contains(w.Sample.Live, name)
 	})
 	return name
 }
 
 // Watch reads the shared detector.
-func (e Env) Watch() watch.Detector {
+func (e Env) Watch() Detector {
 	e.t.Helper()
-	d, _, _, err := e.Engine().Store().ReadWatch()
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	return d
+	return e.readWatch().Detector
 }
 
 // WaitRound waits for a stop round after the one at sinceNS and returns the detector.
-func (e Env) WaitRound(sinceNS int64) watch.Detector {
+func (e Env) WaitRound(sinceNS int64) Detector {
 	e.t.Helper()
-	var d watch.Detector
+	var d Detector
 	e.Eventually(startWait, "a stop round", func() bool {
 		d = e.Watch()
 		return d.LastRoundNS != sinceNS
@@ -142,7 +136,7 @@ func spared(t *testing.T, e Env, start func() *Proc) {
 	e.SetReadings(floor(1024))
 	d := e.WaitRound(0)
 	e.SetReadings(calm(1024))
-	if len(d.Stop) != 0 || d.Level != watch.Floor || !alive(kid.PID) {
+	if len(d.Stop) != 0 || d.Level != levelFloor || !alive(kid.PID) {
 		t.Errorf("round at %v lists %v; B's command alive %v; want a floor round listing nothing, B alive",
 			d.Level, d.Stop, alive(kid.PID))
 	}
@@ -200,14 +194,12 @@ func TestHoldCarriesTheKeepEstimate(t *testing.T) {
 	e.WriteConfig(watchConfig(""))
 	user, sys, share := 3.0, 1.0, 0.1
 	for range 10 {
-		if err := e.Engine().Store().AppendRun(store.RunRecord{TimeNS: store.NowNS(), Label: "B", UserS: &user, SysS: &sys, TickShare: &share}); err != nil {
-			t.Fatal(err)
-		}
+		e.AppendRuns(RunRecord{TimeNS: time.Now().UnixNano(), Label: "B", UserS: &user, SysS: &sys, TickShare: &share})
 	}
 	b := e.Run("B", "--mem", "100M")
 	e.WaitStarted("B")
 	name := e.WaitTicked("B")
-	data, err := os.ReadFile(filepath.Join(e.Dir, store.HoldsDir, name))
+	data, err := os.ReadFile(filepath.Join(e.Dir, HoldsDir, name))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +225,7 @@ func TestHoldCarriesCPUAndStall(t *testing.T) {
 		if !ok {
 			return false
 		}
-		data, err := os.ReadFile(filepath.Join(e.Dir, store.HoldsDir, info.Name))
+		data, err := os.ReadFile(filepath.Join(e.Dir, HoldsDir, info.Name))
 		if err != nil {
 			return false
 		}
@@ -257,21 +249,31 @@ func TestKeptRunSaysSo(t *testing.T) {
 	r := e.Run("K", "--mem", "100M")
 	e.WaitStarted("K")
 	hold := e.WaitTicked("K")
-	sec, err := e.Engine().Store().Enter(t.Context())
+	// watch.json is replaced inside the section (PROTOCOL.md section 7.11), its other keys kept.
+	sec, err := enterSection(t.Context(), e.Dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, smp, at, err := e.Engine().Store().ReadWatch()
-	if err == nil && smp.Host.WallNS == 0 { // a record of round 0 is never announced
+	round := e.readWatch().Sample.Host.WallNS
+	var w map[string]any
+	body, err := os.ReadFile(filepath.Join(e.Dir, WatchFile))
+	if err == nil {
+		dec := json.NewDecoder(bytes.NewReader(body))
+		dec.UseNumber() // the detector's own integers stay as they were
+		err = dec.Decode(&w)
+	}
+	if err == nil && round == 0 { // a record of round 0 is never announced
 		err = errors.New("no stored sample to place the round at")
 	}
 	if err == nil {
-		round := smp.Host.WallNS
-		d.LastRoundNS, d.Stop = round, nil
-		d.Kept = map[string]watch.Kept{hold: {DeadlineNS: round + 9e9, LeftS: 9, Done: 0.8, RoundNS: round}}
-		err = sec.SetWatch(d, smp, at)
+		d := w["detector"].(map[string]any)
+		d["last_round_ns"], d["stop"] = round, []string{}
+		d["kept"] = map[string]any{hold: map[string]any{"deadline_ns": round + 9e9, "left_s": 9, "done": 0.8, "round_ns": round}}
+		if body, err = json.Marshal(w); err == nil {
+			err = replaceFile(e.Dir, WatchFile, body)
+		}
 	}
-	sec.Leave()
+	sec.Close()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -318,16 +320,11 @@ func TestObserveKillsNothing(t *testing.T) {
 func TestNormalShareComesFromTickShares(t *testing.T) {
 	e := State(t)
 	e.WriteConfig(watchConfig(""))
-	log := e.Engine().Store()
 	user, sys := 0.5, 0.5
 	for i, share := range []float64{0.1, 0.5, 0.2} {
-		if err := log.AppendRun(store.RunRecord{TimeNS: store.NowNS() + int64(i), Label: "ticked", TickShare: &share}); err != nil {
-			t.Fatal(err)
-		}
+		e.AppendRuns(RunRecord{TimeNS: time.Now().UnixNano() + int64(i), Label: "ticked", TickShare: &share})
 	}
-	if err := log.AppendRun(store.RunRecord{TimeNS: store.NowNS(), Label: "timed", UserS: &user, SysS: &sys}); err != nil {
-		t.Fatal(err)
-	}
+	e.AppendRuns(RunRecord{TimeNS: time.Now().UnixNano(), Label: "timed", UserS: &user, SysS: &sys})
 	for _, label := range []string{"ticked", "timed"} {
 		e.Run(label, "--mem", "100M")
 		e.WaitStarted(label)
@@ -355,23 +352,24 @@ func TestRunLearnsItsTickShareForTheNextRun(t *testing.T) {
 	// tick had time, and the detector that tick returned (sampled after the hold was written,
 	// which did not change meanwhile) is green with its gate closed.
 	hold := func() (wire.Hold, bool) {
-		data, err := os.ReadFile(filepath.Join(e.Dir, store.HoldsDir, name))
+		data, err := os.ReadFile(filepath.Join(e.Dir, HoldsDir, name))
 		h, derr := wire.DecodeHold(data) // the run rewrites its hold in place: a read can be torn
 		return h, err == nil && derr == nil
 	}
 	e.Eventually(startWait, "a gate-closed tick that had time", func() bool {
 		h, ok := hold()
-		d, _, at, err := e.Engine().Store().ReadWatch()
+		w := e.readWatch()
+		d, at := w.Detector, w.SampledNS
 		again, ok2 := hold()
-		return ok && ok2 && err == nil && again.SampledNS == h.SampledNS && h.SampledNS > 0 &&
+		return ok && ok2 && again.SampledNS == h.SampledNS && h.SampledNS > 0 &&
 			h.DUserNS+h.DSysNS+h.DPageWaitNS > 0 && at >= h.SampledNS && len(d.Window) > 0 && !d.Gate &&
-			d.Level == watch.Green
+			d.Level == levelGreen
 	})
 	e.ReleaseChild("learner")
 	first.ExitCode(0)
-	runs, _, err := e.Engine().Store().ReadRuns()
-	if err != nil || len(runs) != 1 || runs[0].TickShare == nil {
-		t.Fatalf("run log %+v, %v; want one run with a tick_share", runs, err)
+	runs := e.Runs()
+	if len(runs) != 1 || runs[0].TickShare == nil {
+		t.Fatalf("run log %+v; want one run with a tick_share", runs)
 	}
 	e.Start("run", "--restart=yes", "--label", "learner", "--mem", "100M", "--", bins.child, "hold", e.MarkDir, "next")
 	e.WaitStarted("next")
@@ -413,7 +411,7 @@ func TestContainerWaitsOnRealShortage(t *testing.T) {
 	}
 
 	e.SetReadings(floor(1024))
-	e.Eventually(startWait, "the level is at the floor", func() bool { return e.Watch().Level == watch.Floor })
+	e.Eventually(startWait, "the level is at the floor", func() bool { return e.Watch().Level == levelFloor })
 	e.WriteConfig(watchConfig(""))
 	time.Sleep(observeWait)
 	noHold(t, e, "D", "D started at the floor")

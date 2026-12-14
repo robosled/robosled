@@ -16,8 +16,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/robosled/robosled/internal/memsample"
-	"github.com/robosled/robosled/internal/store"
 	"github.com/robosled/robosled/internal/wire"
 )
 
@@ -78,8 +76,7 @@ type admission struct {
 type Sampler struct {
 	mu          sync.Mutex
 	dir         string
-	scratch     string // where a configuration is written before it is renamed into place
-	st          *store.Store
+	scratch     string               // where a configuration is written before it is renamed into place
 	room        int64                // what the configuration leaves while no hold is live
 	prevRoom    int64                // the room at the previous sample
 	before      observation          // the previous sample
@@ -102,20 +99,13 @@ func NewSampler(t *testing.T, e Env, roomMiB int64) *Sampler {
 	}
 	s := &Sampler{dir: e.Dir, scratch: t.TempDir(), admissions: map[string]admission{},
 		inodes: map[string][2]uint64{}, prev: map[string]Violation{}, reported: map[string]bool{}}
-	var err error
-	if s.st, err = store.Open(e.Dir); err != nil {
-		t.Fatal(err)
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), startWait)
 	defer cancel()
-	sec, err := s.st.Enter(ctx)
+	sec, err := enterSection(ctx, e.Dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer sec.Leave()
-	if _, ok, err := sec.Format(); err != nil || !ok {
-		t.Fatalf("FORMAT: understood %v, %v", ok, err)
-	}
+	defer sec.Close()
 	if err := s.writeConfig(roomMiB); err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +128,7 @@ func (s *Sampler) writeConfig(roomMiB int64) error {
 	if err := os.Chtimes(tmp, m, m); err != nil {
 		return err
 	}
-	return os.Rename(tmp, filepath.Join(s.dir, store.ConfigFile))
+	return os.Rename(tmp, filepath.Join(s.dir, ConfigFile))
 }
 
 // Room returns what the configuration leaves now while no hold is live.
@@ -153,11 +143,11 @@ func (s *Sampler) Room() int64 {
 func (s *Sampler) SetRoom(ctx context.Context, roomMiB int64) (reserved int64, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	sec, err := s.st.Enter(ctx)
+	sec, err := enterSection(ctx, s.dir)
 	if err != nil {
 		return 0, err
 	}
-	defer sec.Leave()
+	defer sec.Close()
 	if err := s.writeConfig(roomMiB); err != nil {
 		return 0, err
 	}
@@ -180,13 +170,13 @@ func (s *Sampler) Sample(ctx context.Context) ([]Violation, error) {
 	if wait := time.Until(s.before.at.Add(sampleGap)); wait > 0 {
 		time.Sleep(wait)
 	}
-	sec, err := s.st.Enter(ctx)
+	sec, err := enterSection(ctx, s.dir)
 	if err != nil {
 		s.missed++
 		return nil, err
 	}
 	obs, err := s.observe()
-	sec.Leave()
+	sec.Close()
 	if err != nil {
 		s.missed++
 		return nil, err
@@ -232,23 +222,16 @@ func (s *Sampler) Violations() (v []Violation, samples, missed int) {
 // observe lists the holds and reads the live ones. The caller is inside the section.
 func (s *Sampler) observe() (observation, error) {
 	obs := observation{at: time.Now(), listed: map[string]bool{}}
-	entries, _, err := s.st.List(store.HoldsDir)
+	names, err := listEntries(s.dir, HoldsDir, wire.ParseName, &Report{Ignored: map[string]int{}})
 	if err != nil {
 		return obs, err
 	}
-	for _, en := range entries {
-		obs.listed[en.Name] = true
-		dead, err := s.st.Probe(store.HoldsDir, en.Name)
-		if errors.Is(err, fs.ErrNotExist) || (err == nil && dead) {
-			continue
-		}
-		if err != nil {
-			return obs, err
-		}
-		path := filepath.Join(s.dir, store.HoldsDir, en.Name)
-		data, err := os.ReadFile(path)
+	for _, name := range names {
+		obs.listed[name] = true
+		path := filepath.Join(s.dir, HoldsDir, name)
+		data, _, dead, err := readEntry(path)
 		fi, serr := os.Stat(path)
-		if errors.Is(err, fs.ErrNotExist) || errors.Is(serr, fs.ErrNotExist) {
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(serr, fs.ErrNotExist) || (err == nil && dead) {
 			continue
 		}
 		if err != nil {
@@ -259,11 +242,11 @@ func (s *Sampler) observe() (observation, error) {
 		}
 		h, err := wire.DecodeHold(data)
 		if err != nil {
-			obs.malformed = append(obs.malformed, en.Name)
+			obs.malformed = append(obs.malformed, name)
 			continue
 		}
 		st := fi.Sys().(*syscall.Stat_t)
-		obs.holds = append(obs.holds, liveHold{Name: en.Name, Body: h, inode: [2]uint64{uint64(st.Dev), uint64(st.Ino)}})
+		obs.holds = append(obs.holds, liveHold{Name: name, Body: h, inode: [2]uint64{uint64(st.Dev), uint64(st.Ino)}})
 	}
 	return obs, nil
 }
@@ -302,7 +285,7 @@ func (s *Sampler) check(obs observation) map[string]Violation {
 		}
 	}
 	s.admissions = map[string]admission{}
-	if obs.at.Sub(s.before.at) < time.Duration(memsample.PeriodNS) {
+	if obs.at.Sub(s.before.at) < periodNS {
 		room, witnesses := max(s.room, s.prevRoom), []string(nil)
 		for _, b := range s.before.holds {
 			if h, ok := live[b.Name]; ok {
@@ -337,12 +320,12 @@ func (s *Sampler) check(obs observation) map[string]Violation {
 func (s *Sampler) Leftovers(ctx context.Context) (holds []string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	sec, err := s.st.Enter(ctx)
+	sec, err := enterSection(ctx, s.dir)
 	if err != nil {
 		return nil, err
 	}
 	obs, err := s.observe()
-	sec.Leave()
+	sec.Close()
 	if err != nil {
 		return nil, err
 	}
@@ -364,10 +347,14 @@ func fakeHold(label string, needMiB int64) wire.Hold {
 func fakeHolds(t *testing.T, e Env, holds ...wire.Hold) (close func()) {
 	t.Helper()
 	var files []*os.File
-	inSection(t, e, func(sec *store.Section) {
+	inSection(t, e, func() {
 		for _, h := range holds {
-			h.PID, h.StartNS = os.Getpid(), store.NowNS()
-			f, _, err := sec.PublishHold(h, store.NextSeq())
+			h.PID, h.StartNS = os.Getpid(), time.Now().UnixNano()
+			body, err := wire.Encode(h)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f, err := writeHold(e.Dir, h.StartNS, h.Label, body)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -386,10 +373,9 @@ func fakeHolds(t *testing.T, e Env, holds ...wire.Hold) (close func()) {
 func fakeRawHold(t *testing.T, e Env, label string, body []byte) (close func()) {
 	t.Helper()
 	var f *os.File
-	inSection(t, e, func(sec *store.Section) {
+	inSection(t, e, func() {
 		var err error
-		name := wire.HoldName(store.NowNS(), os.Getpid(), store.NextSeq(), label)
-		if f, err = sec.Publish(store.HoldsDir, name, body, true); err != nil {
+		if f, err = writeHold(e.Dir, time.Now().UnixNano(), label, body); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -397,21 +383,17 @@ func fakeRawHold(t *testing.T, e Env, label string, body []byte) (close func()) 
 }
 
 // inSection runs build inside the admission section and bumps gen after it.
-func inSection(t *testing.T, e Env, build func(*store.Section)) {
+func inSection(t *testing.T, e Env, build func()) {
 	t.Helper()
-	st, err := store.Open(e.Dir)
-	if err != nil {
-		t.Fatal(err)
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), startWait)
 	defer cancel()
-	sec, err := st.Enter(ctx)
+	sec, err := enterSection(ctx, e.Dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer sec.Leave()
-	build(sec)
-	if err := sec.BumpGen(); err != nil {
+	defer sec.Close()
+	build()
+	if err := bumpGen(e.Dir); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -530,7 +512,7 @@ func TestSamplerCatchesAViolation(t *testing.T) {
 	})
 	t.Run("a live hold with a malformed body is reported (I2)", func(t *testing.T) {
 		release := fakeRawHold(t, e, "m", []byte(`{"label":"m"}`))
-		entries, _ := os.ReadDir(filepath.Join(e.Dir, store.HoldsDir))
+		entries, _ := os.ReadDir(filepath.Join(e.Dir, HoldsDir))
 		name := ""
 		for _, en := range entries {
 			if strings.HasSuffix(en.Name(), "-m") {
@@ -545,7 +527,7 @@ func TestSamplerCatchesAViolation(t *testing.T) {
 		release := fakeHolds(t, e, fakeHold("i", 128))
 		name := holdNamed(t, e, "i")
 		settle() // the sampler has seen the hold's inode
-		path := filepath.Join(e.Dir, store.HoldsDir, name)
+		path := filepath.Join(e.Dir, HoldsDir, name)
 		body, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)

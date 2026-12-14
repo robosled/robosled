@@ -238,7 +238,7 @@ func TestLocalPathMatcher(t *testing.T) {
 		"/hom|e/ana/.local/state/robosled",
 		"HOME=/hom|e/tester GOPATH=/hom|e/tester/go",
 		"/tmp/b/waiters -robosled /tmp/b/robosled",
-		"github.com/robosled/robosled/internal/engine/wait.go",
+		"github.com/robosled/robosled/internal/wire/names.go",
 		"golang.org/x/sys@v0.49.0/unix/syscall_bsd.go",
 		"runtime/proc.go",
 		"macOS keeps home directories under /Use|rs/.",

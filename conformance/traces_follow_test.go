@@ -4,8 +4,7 @@ package conformance
 
 import (
 	"testing"
-
-	"github.com/robosled/robosled/internal/store"
+	"time"
 )
 
 // A learned run whose command uses far less than its need follows what it uses once its label's
@@ -24,10 +23,7 @@ func TestTraceFollowAdmitsWaiter(t *testing.T) {
 	e.SetReadings(readings)
 	peakKiB, windowS := int64(4<<20), 1.0
 	for range 3 {
-		rec := store.RunRecord{TimeNS: store.NowNS(), Label: "big", MemPeakKiB: &peakKiB, MemWindowS: &windowS}
-		if err := e.Engine().Store().AppendRun(rec); err != nil {
-			t.Fatal(err)
-		}
+		e.AppendRuns(RunRecord{TimeNS: time.Now().UnixNano(), Label: "big", MemPeakKiB: &peakKiB, MemWindowS: &windowS})
 	}
 
 	big := e.Run("big")

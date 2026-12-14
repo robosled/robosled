@@ -6,8 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/robosled/robosled/internal/store"
 )
 
 // A head that does not fit waits, and a ticket behind it waits behind it; `robosled start` on the
@@ -42,7 +40,7 @@ func TestTraceStartBehindTheHead(t *testing.T) {
 		t.Error("the head started beside the forced start")
 	}
 	pass := ""
-	for _, m := range jsonLines(t, filepath.Join(e.Dir, store.TelemetryDir, store.EventsFile)) {
+	for _, m := range jsonLines(t, filepath.Join(e.Dir, TelemetryDir, EventsFile)) {
 		if m["e"] == "admitted" && m["label"] == "behind" {
 			pass, _ = m["pass"].(string)
 		}

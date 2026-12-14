@@ -4,7 +4,6 @@ package conformance
 
 import (
 	"bytes"
-	"context"
 	"fmt"
 	"io"
 	"os"
@@ -21,23 +20,9 @@ import (
 
 	"github.com/creack/pty"
 	"golang.org/x/sys/unix"
-
-	"github.com/robosled/robosled/internal/engine"
-	"github.com/robosled/robosled/internal/spec"
-	"github.com/robosled/robosled/internal/store"
 )
 
 // ---------------------------------------------------------------- helpers
-
-// startWith starts argv like StartCommand, with files as its descriptors from 3 on and
-// extraEnv appended to e's environment.
-func (e Env) startWith(files []*os.File, extraEnv []string, argv ...string) *Proc {
-	e.t.Helper()
-	cmd := exec.Command(argv[0], argv[1:]...)
-	cmd.Env = append(e.environ(), extraEnv...)
-	cmd.ExtraFiles = files
-	return e.startCmd(cmd, nil)
-}
 
 // ptyProc is a process whose controlling terminal is a PTY; the test reads all its output.
 type ptyProc struct {
@@ -254,8 +239,8 @@ func TestOneOfEightLeavesSeven(t *testing.T) {
 		t.Fatalf("hold %+v: want 128 MiB", h)
 	}
 	checkDescriptors(t, e, r, h.Name)
-	if free := e.Status().Mem.FreeMiB; free != 896 {
-		t.Errorf("free %d MiB; want 896", free)
+	if got := e.Status().Mem.ReservedMiB; got != 128 {
+		t.Errorf("%d MiB reserved; want 128", got)
 	}
 	seven := e.Run("seven", "--no-wait", "--mem", "896M")
 	e.WaitStarted("seven")
@@ -326,71 +311,6 @@ func TestFailedSpawnFreesEverything(t *testing.T) {
 	}
 	// Everything is free for the next request.
 	e.Start("run", "--restart=yes", "--no-wait", "--mem", "512M", "--", "true").ExitCode(0)
-}
-
-// Close closes the process's copies without unlocking, so a command that inherited the grant
-// keeps it until it exits, and repeated Close calls return nil and change nothing, even after
-// another grant reuses the descriptor numbers.
-//
-// Mutations: Close releases with LOCK_UN (the command's hold is freed by the first Close);
-// a repeated Close closes again (no closed guard and os.ErrClosed reported): it returns an
-// error.
-func TestRepeatedClose(t *testing.T) {
-	e := State(t)
-	e.WriteConfig(roomConfig(256))
-	c := e.Engine()
-	admit := func(label string) *engine.Grant {
-		t.Helper()
-		w, err := c.EnqueueContext(context.Background(), spec.Request{Label: label, NeedMiB: 256})
-		if err != nil {
-			t.Fatal(err)
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), startWait)
-		defer cancel()
-		g, err := w.Wait(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return g
-	}
-
-	g := admit("lib")
-	p := e.startWith(g.Files(), g.Env(), bins.child, "hold", e.MarkDir, "lib-child")
-	r := e.WaitStarted("lib-child")
-	h, _ := e.Hold("lib")
-	checkDescriptors(t, e, r, h.Name)
-	for i := range 2 {
-		if err := g.Close(); err != nil {
-			t.Errorf("Close %d: %v", i+1, err)
-		}
-	}
-	if got := memReserved(e); got != 256 {
-		t.Errorf("%d MiB reserved after Close while the command holds the hold, want 256", got)
-	}
-	e.ReleaseChild("lib-child")
-	p.ExitCode(0)
-	e.Eventually(startWait, "the reservation is free once the command exited", func() bool { return memReserved(e) == 0 })
-	if err := g.Close(); err != nil {
-		t.Errorf("Close 3: %v", err)
-	}
-
-	// A second grant in this process; the first grant's Close leaves it alone.
-	g2 := admit("lib2")
-	if err := g.Close(); err != nil {
-		t.Errorf("Close 4: %v", err)
-	}
-	if _, ok := e.Hold("lib2"); !ok || memReserved(e) != 256 {
-		t.Errorf("the second grant lost its hold to the first grant's Close (%d MiB reserved)", memReserved(e))
-	}
-	for i := range 2 {
-		if err := g2.Close(); err != nil {
-			t.Errorf("second grant, Close %d: %v", i+1, err)
-		}
-	}
-	// The first grant's hold stayed live while its command held fd 3 (Close found it locked and
-	// left it); once the command exited it was dead, and a repeated Close removes nothing.
-	e.Reconcile()
-	settled(t, e)
 }
 
 // ---------------------------------------------------------------- signals
@@ -525,7 +445,7 @@ func TestSignalTraces(t *testing.T) {
 		}
 		var l map[string]any
 		e.Eventually(startWait, "the run-log line", func() bool {
-			if _, err := os.Stat(filepath.Join(e.Dir, store.LogDir, store.RunLog)); err != nil {
+			if _, err := os.Stat(filepath.Join(e.Dir, LogDir, RunLog)); err != nil {
 				return false
 			}
 			for _, line := range runLog(t, e) {

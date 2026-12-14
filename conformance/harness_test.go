@@ -4,7 +4,7 @@
 // and the helper in conformance/child, both built with the robosled_testhooks tag, against
 // temporary state directories whose paths contain a space. A trace pauses a process at a named
 // test-hook point, stops, continues or kills it, and reads the state directory through the
-// engine's Snapshot.
+// suite's own reader (state_test.go).
 package conformance
 
 import (
@@ -28,10 +28,6 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/robosled/robosled/internal/config"
-	"github.com/robosled/robosled/internal/engine"
-	"github.com/robosled/robosled/internal/store"
-	"github.com/robosled/robosled/internal/testhooks"
 	"github.com/robosled/robosled/internal/wire"
 )
 
@@ -217,19 +213,12 @@ type Env struct {
 	HookDir string
 	MarkDir string
 	OutDir  string // the processes' stdout and stderr files
-	shared  *shared
 
 	pause  []string      // ROBOSLED_TESTHOOK_PAUSE of the next Start
 	offset time.Duration // ROBOSLED_TESTHOOK_REALTIME_OFFSET of the next Start
 	// headroomMiB replaces confHeadroomMiB for e's processes when set, for a trace whose bound
 	// (the machine's memory less the reserve) must hold a need.
 	headroomMiB int64
-}
-
-type shared struct {
-	once   sync.Once
-	engine *engine.Engine
-	err    error
 }
 
 // State returns a fresh environment. The state directory itself does not exist yet, as on a
@@ -239,8 +228,7 @@ func State(t *testing.T) Env {
 	Build(t)
 	base := t.TempDir()
 	e := Env{t: t, Dir: filepath.Join(base, "Application Support", "robosled"),
-		HookDir: filepath.Join(base, "hooks"), MarkDir: filepath.Join(base, "marks"), OutDir: filepath.Join(base, "out"),
-		shared: &shared{}}
+		HookDir: filepath.Join(base, "hooks"), MarkDir: filepath.Join(base, "marks"), OutDir: filepath.Join(base, "out")}
 	for _, d := range []string{e.HookDir, e.MarkDir, e.OutDir} {
 		if err := os.Mkdir(d, 0o700); err != nil {
 			t.Fatal(err)
@@ -278,7 +266,7 @@ func (e Env) SetReadings(nums map[string]int64) {
 // readings is what the readings file sets now, empty when there is none.
 func (e Env) readings() map[string]int64 {
 	nums := map[string]int64{}
-	body, _ := os.ReadFile(filepath.Join(e.HookDir, testhooks.ReadingsFile))
+	body, _ := os.ReadFile(filepath.Join(e.HookDir, readingsFile))
 	for _, line := range strings.Split(string(body), "\n") {
 		if name, v, ok := strings.Cut(line, " "); ok {
 			if n, err := strconv.ParseInt(v, 10, 64); err == nil {
@@ -295,7 +283,7 @@ func (e Env) writeReadings(nums map[string]int64) {
 	for name, n := range nums {
 		fmt.Fprintf(&b, "%s %d\n", name, n)
 	}
-	path := filepath.Join(e.HookDir, testhooks.ReadingsFile)
+	path := filepath.Join(e.HookDir, readingsFile)
 	if err := os.WriteFile(path+".partial", []byte(b.String()), 0o600); err != nil {
 		e.t.Fatal(err)
 	}
@@ -331,7 +319,7 @@ func (e Env) WriteConfig(body string) {
 	if found {
 		e.writeReadings(settings)
 	}
-	if err := os.WriteFile(filepath.Join(e.Dir, store.ConfigFile), []byte(kept.String()), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(e.Dir, ConfigFile), []byte(kept.String()), 0o600); err != nil {
 		e.t.Fatal(err)
 	}
 }
@@ -370,7 +358,7 @@ func (e Env) Offset(d time.Duration) Env {
 // a process was started with (Offset).
 func (e Env) StepClock(d time.Duration) {
 	e.t.Helper()
-	path := filepath.Join(e.HookDir, testhooks.OffsetFile)
+	path := filepath.Join(e.HookDir, offsetFile)
 	if err := os.WriteFile(path+".partial", []byte(d.String()+"\n"), 0o600); err != nil {
 		e.t.Fatal(err)
 	}
@@ -401,12 +389,6 @@ func (e Env) environ() []string {
 func (e Env) Start(args ...string) *Proc {
 	e.t.Helper()
 	return e.StartCommand(append([]string{bins.robosled}, args...)...)
-}
-
-// StartChild starts the helper child directly with args.
-func (e Env) StartChild(args ...string) *Proc {
-	e.t.Helper()
-	return e.StartCommand(append([]string{bins.child}, args...)...)
 }
 
 // StartCommand starts argv in its own process group with e's environment, its output going
@@ -555,66 +537,45 @@ func (e Env) ReleaseChild(name string) {
 	}
 }
 
-// Engine is the test process's own engine over the state directory.
-func (e Env) Engine() *engine.Engine {
-	e.t.Helper()
-	e.shared.once.Do(func() {
-		st, err := store.Open(e.Dir)
-		if err != nil {
-			e.shared.err = err
-			return
-		}
-		cfg := filepath.Join(e.Dir, store.ConfigFile)
-		e.shared.engine = engine.New(st, cfg, config.ReadMachine, engine.Clock{})
-	})
-	if e.shared.err != nil {
-		e.t.Fatalf("open %s: %v", e.Dir, e.shared.err)
-	}
-	return e.shared.engine
-}
-
-// Report is the engine's snapshot of the state directory.
-type Report = engine.Report
-
-// Status reads the state directory through the engine's Snapshot. Snapshot reads outside the
-// section and only probes admit.lock with one non-blocking attempt to enter (left at once when
-// it succeeds), so it never waits and works while a process is stopped inside the section; the
-// probe can make another client's single attempt find the section busy for that instant.
+// Status reads the state directory through the suite's own reader. It reads outside the
+// section and only probes admit.lock with one non-blocking attempt, released at once, so it never
+// waits and works while a process is stopped inside the section; the probe can make another
+// client's single attempt find the section busy for that instant.
 func (e Env) Status() Report {
 	e.t.Helper()
-	r, err := e.Engine().Snapshot()
+	r, err := readState(e.Dir)
 	if err != nil {
-		e.t.Fatalf("snapshot: %v", err)
+		e.t.Fatalf("read %s: %v", e.Dir, err)
 	}
 	return r
 }
 
 // Ticket returns the queue entry labeled label.
-func (e Env) Ticket(label string) (engine.TicketInfo, bool) {
+func (e Env) Ticket(label string) (TicketInfo, bool) {
 	e.t.Helper()
 	for _, tk := range e.Status().Tickets {
 		if tk.Label == label {
 			return tk, true
 		}
 	}
-	return engine.TicketInfo{}, false
+	return TicketInfo{}, false
 }
 
 // Hold returns the live hold labeled label.
-func (e Env) Hold(label string) (engine.HolderInfo, bool) {
+func (e Env) Hold(label string) (HolderInfo, bool) {
 	e.t.Helper()
 	for _, h := range e.Status().Holds {
 		if h.Label == label {
 			return h, true
 		}
 	}
-	return engine.HolderInfo{}, false
+	return HolderInfo{}, false
 }
 
 // WaitTicket waits until a live ticket labeled label is in the queue.
-func (e Env) WaitTicket(label string) engine.TicketInfo {
+func (e Env) WaitTicket(label string) TicketInfo {
 	e.t.Helper()
-	var tk engine.TicketInfo
+	var tk TicketInfo
 	e.Eventually(startWait, "the ticket of "+label+" is queued", func() bool {
 		var ok bool
 		tk, ok = e.Ticket(label)
@@ -624,9 +585,9 @@ func (e Env) WaitTicket(label string) engine.TicketInfo {
 }
 
 // WaitHold waits until a live hold labeled label exists.
-func (e Env) WaitHold(label string, within time.Duration) engine.HolderInfo {
+func (e Env) WaitHold(label string, within time.Duration) HolderInfo {
 	e.t.Helper()
-	var h engine.HolderInfo
+	var h HolderInfo
 	e.Eventually(within, "the hold of "+label+" is published", func() bool {
 		var ok bool
 		h, ok = e.Hold(label)
@@ -657,33 +618,31 @@ func (e Env) Tmps(dir string, pid int) []string {
 // AllTmps lists every temporary file of the layout.
 func (e Env) AllTmps() []string {
 	var all []string
-	for _, d := range []string{"", store.QueueDir, store.HoldsDir, store.CancelDir} {
+	for _, d := range []string{"", QueueDir, HoldsDir, CancelDir} {
 		names, _ := filepath.Glob(filepath.Join(e.Dir, d, ".tmp-*"))
 		all = append(all, names...)
 	}
 	return all
 }
 
-// Reconcile forces a reconciliation now: the helper enters the section and reconciles as a
-// client whose clock is 60 s ahead, so that it is due and every temporary file is old enough.
-// It returns how many entries it removed.
-func (e Env) Reconcile() int {
+// noTicket is a ticket id no trace's run has: a pid of 1 is init's.
+const noTicket = "00000000000000000000-0000000001-000000"
+
+// Reconcile forces a reconciliation now: a cancel request for a ticket nobody has, from a client
+// whose clock is 60 s ahead, enters the section, reconciles there because the last one is due and
+// every temporary file old enough, and is then refused (PROTOCOL.md section 10.4).
+func (e Env) Reconcile() {
 	e.t.Helper()
-	p := e.Pausing().StartChild("reconcile", e.Dir, "60s")
-	if code := p.Wait(); code != 0 {
-		e.t.Fatalf("forced reconciliation exited %d: %s", code, p.Stderr())
+	p := e.Offset(time.Minute).Start("cancel", noTicket)
+	if code := p.Wait(); code != exitRefusal {
+		e.t.Fatalf("forced reconciliation exited %d, want %d: %s", code, exitRefusal, p.Stderr())
 	}
-	var n int
-	if _, err := fmt.Sscanf(p.Stdout(), "removed %d", &n); err != nil {
-		e.t.Fatalf("forced reconciliation printed %q", p.Stdout())
-	}
-	return n
 }
 
 // HoldBody reads the body of the hold named name.
 func (e Env) HoldBody(name string) wire.Hold {
 	e.t.Helper()
-	data, err := os.ReadFile(filepath.Join(e.Dir, store.HoldsDir, name))
+	data, err := os.ReadFile(filepath.Join(e.Dir, HoldsDir, name))
 	if err != nil {
 		e.t.Fatal(err)
 	}

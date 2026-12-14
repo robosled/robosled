@@ -1,40 +1,27 @@
 //go:build robosled_testhooks && unix
 
-// Command child is the conformance suite's helper process. It is the command a robosled run
-// starts, reporting what it inherited and holding its grant until the test releases it, and a
-// direct protocol client for the steps the CLI does not offer (publishing a cancel request,
-// a forced reconciliation, sitting inside the admission section). It is built only with the
-// robosled_testhooks tag, like the binaries it runs beside, and every mode has a hard deadline
-// so that no helper outlives a failed test for long.
+// Command child is the conformance suite's helper process: the command a robosled run starts,
+// reporting what it inherited and holding its grant until the test releases it. It is built only
+// with the robosled_testhooks tag, like the binaries it runs beside, and every mode has a hard
+// deadline so that no helper outlives a failed test for long.
 //
 //	child hold MARKDIR NAME          report to MARKDIR/NAME.started, exit 0 once MARKDIR/NAME.release exists
-//	child cancel STATEDIR TICKET-ID  publish a cancel request for TICKET-ID
-//	child reconcile STATEDIR OFFSET  reconcile now, as a clock OFFSET (a Go duration) ahead would
-//	child section STATEDIR MARKER    enter the admission section, create MARKER, stay until MARKER.release exists
 //	child signals MARKDIR NAME       as hold, also logging every SIGINT, SIGQUIT, SIGTERM and SIGHUP to
 //	                                 MARKDIR/NAME.signals and a tick to MARKDIR/NAME.ticks every 50 ms; one
 //	                                 second after the first signal it dies of that signal
 package main
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"golang.org/x/sys/unix"
-
-	"github.com/robosled/robosled/internal/config"
-	"github.com/robosled/robosled/internal/engine"
-	"github.com/robosled/robosled/internal/store"
-	"github.com/robosled/robosled/internal/wire"
 )
 
 // deadline bounds every mode: a helper whose test died never lingers longer than this.
@@ -54,22 +41,13 @@ func main() {
 	// lands among them.
 	fds := openFDs()
 	if len(os.Args) < 2 {
-		fail("usage: child hold|cancel|reconcile|section|signals ...")
+		fail("usage: child hold|signals ...")
 	}
 	args := os.Args[2:]
 	switch os.Args[1] {
 	case "hold":
 		need(args, 2)
 		hold(args[0], args[1], fds)
-	case "cancel":
-		need(args, 2)
-		cancel(args[0], args[1])
-	case "reconcile":
-		need(args, 2)
-		reconcile(args[0], args[1])
-	case "section":
-		need(args, 2)
-		section(args[0], args[1])
 	case "signals":
 		need(args, 2)
 		signals(args[0], args[1], fds)
@@ -153,72 +131,6 @@ func hold(markDir, name string, fds map[int][2]uint64) {
 	}
 	writeAtomic(filepath.Join(markDir, name+".started"), data)
 	waitFor(filepath.Join(markDir, name+".release"))
-}
-
-func open(dir string) (*engine.Engine, *store.Store) {
-	st, err := store.Open(dir)
-	if err != nil {
-		fail(err.Error())
-	}
-	e := engine.New(st, filepath.Join(dir, store.ConfigFile), config.ReadMachine, engine.Clock{})
-	return e, st
-}
-
-func cancel(dir, idText string) {
-	id, ok := wire.ParseID(idText)
-	if !ok {
-		fail("not a ticket id: " + idText)
-	}
-	e, _ := open(dir)
-	err := e.CancelContext(context.Background(), id)
-	switch {
-	case err == nil:
-		fmt.Println("cancel requested")
-	case errors.Is(err, engine.ErrNoTicket):
-		fmt.Println("no such ticket")
-		os.Exit(5)
-	default:
-		fail(err.Error())
-	}
-}
-
-func reconcile(dir, offsetText string) {
-	offset, err := time.ParseDuration(offsetText)
-	if err != nil {
-		fail(err.Error())
-	}
-	_, st := open(dir)
-	ctx, stop := context.WithTimeout(context.Background(), time.Minute)
-	defer stop()
-	sec, err := st.Enter(ctx)
-	if err != nil {
-		fail(err.Error())
-	}
-	defer sec.Leave()
-	if _, understood, err := sec.Format(); err != nil || !understood {
-		fail(fmt.Sprintf("FORMAT not understood (%v)", err))
-	}
-	removed, err := sec.ReconcileIfDue(store.NowNS() + int64(offset))
-	if err != nil {
-		fail(err.Error())
-	}
-	fmt.Println("removed", strconv.Itoa(removed))
-}
-
-func section(dir, marker string) {
-	_, st := open(dir)
-	ctx, stop := context.WithTimeout(context.Background(), time.Minute)
-	defer stop()
-	sec, err := st.Enter(ctx)
-	if err != nil {
-		fail(err.Error())
-	}
-	defer sec.Leave()
-	if _, _, err := sec.Format(); err != nil {
-		fail(err.Error())
-	}
-	writeAtomic(marker, []byte(strconv.Itoa(os.Getpid())))
-	waitFor(marker + ".release")
 }
 
 // signals is hold that also records the signals a run delivers: each SIGINT, SIGQUIT, SIGTERM

@@ -4,7 +4,6 @@ package conformance
 
 import (
 	"bufio"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,9 +16,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/robosled/robosled/internal/engine"
-	"github.com/robosled/robosled/internal/spec"
-	"github.com/robosled/robosled/internal/store"
 	"golang.org/x/sys/unix"
 )
 
@@ -27,12 +23,12 @@ import (
 // 11 s; the traces allow twice that, because OS scheduling of the processes involved is not part
 // of the claim. That bound cannot tell a waiter that watches the front window from one that does
 // not (a missed window costs about 10 s more per successor, and a tighter bound would flake on a
-// loaded host): the front window is enforced by the Go engine tests (wait_test.go), not here.
+// loaded host): the front window is enforced by the engine's election tests, not here.
 const (
 	stalledHeadBound = 22 * time.Second
-	pollBound        = 100 * time.Millisecond // an engine Poll while the section is held
-	noWaitBound      = 2 * time.Second        // --no-wait refusing while the section is held
-	waitExpiryBound  = time.Second            // Wait returning after its deadline
+	noWaitBound      = 2 * time.Second  // --no-wait refusing while the section is held
+	waiterTimeout    = 15 * time.Second // a waiter's --timeout while the section is held
+	waitExpiryBound  = time.Second      // a waiter exiting after its --timeout
 	// observeWait lets every waiter observe a change: a waiter elects once a second, and a
 	// head before each admission attempt, at most 2 s apart.
 	observeWait = 5 * time.Second
@@ -42,7 +38,7 @@ const exitRefusal = 75
 
 // ---------------------------------------------------------------- helpers
 
-func admittedAt(h engine.HolderInfo) time.Time { return time.Unix(0, h.StartNS) }
+func admittedAt(h HolderInfo) time.Time { return time.Unix(0, h.StartNS) }
 
 // noHold fails the test when a live hold labeled label exists.
 func noHold(t *testing.T, e Env, label, why string) {
@@ -74,7 +70,7 @@ func stat(t *testing.T, path string) [2]uint64 {
 // command: fd 3 is the hold's file, nothing is open beyond it, and the environment names it.
 func checkDescriptors(t *testing.T, e Env, r ChildReport, holdName string) {
 	t.Helper()
-	if got := r.FDs[3]; got != stat(t, filepath.Join(e.Dir, store.HoldsDir, holdName)) {
+	if got := r.FDs[3]; got != stat(t, filepath.Join(e.Dir, HoldsDir, holdName)) {
 		t.Errorf("fd 3 is %v, not the hold %s", got, holdName)
 	}
 	if r.Env["ROBOSLED_HOLD"] != holdName {
@@ -108,7 +104,7 @@ func sortedKeys[V any](m map[string]V) []string {
 // runLog reads log/runs.jsonl.
 func runLog(t *testing.T, e Env) []map[string]any {
 	t.Helper()
-	f, err := os.Open(filepath.Join(e.Dir, store.LogDir, store.RunLog))
+	f, err := os.Open(filepath.Join(e.Dir, LogDir, RunLog))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +215,7 @@ func TestStateDirWithSpace(t *testing.T) {
 	}
 	// The canceled ticket stays dead until a reconciliation, at most once per 30 s.
 	rep := e.Status()
-	live := slices.DeleteFunc(rep.Tickets, func(tk engine.TicketInfo) bool { return tk.Dead })
+	live := slices.DeleteFunc(rep.Tickets, func(tk TicketInfo) bool { return tk.Dead })
 	if len(rep.Holds) != 0 || len(live) != 0 || rep.Degraded != nil {
 		t.Errorf("state after the runs: holds %v, live tickets %v, degraded %v", rep.Holds, live, rep.Degraded)
 	}
@@ -233,7 +229,7 @@ func TestStateDirWithSpace(t *testing.T) {
 // and returns the function that leaves it.
 func holdSection(e Env) (leave func()) {
 	e.t.Helper()
-	f, err := os.OpenFile(filepath.Join(e.Dir, store.AdmitLock), os.O_RDWR|os.O_CREATE, 0o600)
+	f, err := os.OpenFile(filepath.Join(e.Dir, AdmitLock), os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -262,13 +258,14 @@ func TestFreshMachineRunsQuietly(t *testing.T) {
 		t.Errorf("environment %v, want a grant", r.Env)
 	}
 	rep := e.Status()
-	if want := int64(confHeadroomMiB); rep.Mem.FreeMiB != want {
-		t.Errorf("mem %+v, want %d MiB free", rep.Mem, want)
+	if len(rep.Holds) != 0 || len(rep.DeadHolds) != 0 || len(rep.Tickets) != 0 || rep.Mem.ReservedMiB != 0 {
+		t.Errorf("left behind: holds %v, dead holds %v, tickets %v, %d MiB reserved",
+			rep.Holds, rep.DeadHolds, rep.Tickets, rep.Mem.ReservedMiB)
 	}
-	if rep.Degraded != nil || rep.ConfigError != "" || rep.FormatError != "" || rep.Format != store.Format {
-		t.Errorf("degraded %v, config error %v, format %d %v", rep.Degraded, rep.ConfigError, rep.Format, rep.FormatError)
+	if rep.Degraded != nil || rep.FormatError != "" || rep.Format != ourFormat {
+		t.Errorf("degraded %v, format %d %v", rep.Degraded, rep.Format, rep.FormatError)
 	}
-	for _, name := range []string{store.ConfigFile, store.DegradedFile} {
+	for _, name := range []string{ConfigFile, DegradedFile} {
 		if _, err := os.Stat(filepath.Join(e.Dir, name)); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("%s exists after a quiet run (%v)", name, err)
 		}
@@ -552,7 +549,7 @@ func TestArrivalBeforeAndAfterElection(t *testing.T) {
 	autoPub()
 	e.ReleaseChild("P")
 	p.ExitCode(0)
-	h.CatchPublication("publish.after-create", store.HoldsDir)
+	h.CatchPublication("publish.after-create", HoldsDir)
 	p2 := e.Offset(-time.Hour).Run("P2", "--mem", "256M")
 	time.Sleep(time.Second) // P2 starts and tries to enter the section H holds
 	if rep := e.Status(); !rep.Section.Held || rep.Section.PID != h.PID() {
@@ -646,18 +643,16 @@ func publishTicket(t *testing.T, e Env, point string, killed bool) {
 	x := e.Run("X", "--mem", "256M")
 	e.WaitHold("X", startWait)
 	w := e.Pausing(point).Run("W", "--mem", "128M")
-	w.CatchPublication(point, store.QueueDir)
+	w.CatchPublication(point, QueueDir)
 	if _, ok := e.Ticket("W"); ok {
 		t.Fatal("W's ticket is visible before its publication completed")
 	}
 	if killed {
 		w.Kill()
-		if tmps := e.Tmps(store.QueueDir, w.PID()); len(tmps) != 1 {
+		if tmps := e.Tmps(QueueDir, w.PID()); len(tmps) != 1 {
 			t.Fatalf("the killed writer left %v in queue/", tmps)
 		}
-		if n := e.Reconcile(); n < 1 {
-			t.Errorf("the reconciliation removed %d entries", n)
-		}
+		e.Reconcile()
 		restored(t, e, nil, []string{"X"}, nil, 256)
 		z := e.Run("Z", "--mem", "128M")
 		e.WaitTicket("Z")
@@ -671,9 +666,7 @@ func publishTicket(t *testing.T, e Env, point string, killed bool) {
 	w.Release(point)
 	defer w.AutoRelease(point)()
 	e.WaitTicket("W")
-	if n := e.Reconcile(); n != 0 {
-		t.Errorf("the reconciliation removed %d entries with nothing dead", n)
-	}
+	e.Reconcile()
 	if tk, ok := e.Ticket("W"); !ok || tk.Dead {
 		t.Fatal("the reconciliation lost W's live ticket")
 	}
@@ -690,21 +683,19 @@ func publishTicket(t *testing.T, e Env, point string, killed bool) {
 
 func publishHold(t *testing.T, e Env, point string, killed bool) {
 	w := e.Pausing(point).Run("W", "--mem", "128M")
-	w.CatchPublication(point, store.HoldsDir) // inside the admitting section, the reservation decided
+	w.CatchPublication(point, HoldsDir) // inside the admitting section, the reservation decided
 	if rep := e.Status(); len(rep.Holds) != 0 || len(rep.DeadHolds) != 0 {
 		t.Fatalf("a hold is visible before W's publication completed: holds %v, dead %v", rep.Holds, rep.DeadHolds)
 	}
 	if killed {
 		w.Kill()
-		if tmps := e.Tmps(store.HoldsDir, w.PID()); len(tmps) != 1 {
+		if tmps := e.Tmps(HoldsDir, w.PID()); len(tmps) != 1 {
 			t.Fatalf("the killed writer left %v in holds/", tmps)
 		}
 		if tk, ok := e.Ticket("W"); !ok || !tk.Dead {
 			t.Fatalf("the killed writer's ticket: %+v (present %v), want dead", tk, ok)
 		}
-		if n := e.Reconcile(); n < 2 {
-			t.Errorf("the reconciliation removed %d entries, want the ticket and the temporary", n)
-		}
+		e.Reconcile()
 		restored(t, e, nil, nil, nil, 0)
 		e.Start("run", "--restart=yes", "--no-wait", "--mem", "256M", "--", "true").ExitCode(0)
 		return
@@ -713,9 +704,7 @@ func publishHold(t *testing.T, e Env, point string, killed bool) {
 	defer w.AutoRelease(point)()
 	r := e.WaitStarted("W")
 	e.WaitHold("W", startWait)
-	if n := e.Reconcile(); n != 0 {
-		t.Errorf("the reconciliation removed %d entries with nothing dead", n)
-	}
+	e.Reconcile()
 	h, ok := e.Hold("W")
 	if !ok || h.NeedMiB != 128 || r.Env["ROBOSLED_HOLD"] != h.Name {
 		t.Fatalf("after the reconciliation W's hold is %+v (present %v), its command saw %v", h, ok, r.Env)
@@ -739,30 +728,26 @@ func publishCancel(t *testing.T, e Env, point string, killed bool) {
 	w.Stop()
 	sectionFreeOf(t, e, w.PID())
 
-	k := e.Pausing(point).StartChild("cancel", e.Dir, tk.ID)
-	k.CatchPublication(point, store.CancelDir)
+	k := e.Pausing(point).Start("cancel", tk.ID)
+	k.CatchPublication(point, CancelDir)
 	if rep := e.Status(); len(rep.Cancels) != 0 {
 		t.Fatalf("a cancel request is visible before its publication completed: %v", rep.Cancels)
 	}
 	if killed {
 		k.Kill()
-		if tmps := e.Tmps(store.CancelDir, k.PID()); len(tmps) != 1 {
+		if tmps := e.Tmps(CancelDir, k.PID()); len(tmps) != 1 {
 			t.Fatalf("the killed canceller left %v in cancel/", tmps)
 		}
-		if n := e.Reconcile(); n < 1 {
-			t.Errorf("the reconciliation removed %d entries", n)
-		}
+		e.Reconcile()
 		restored(t, e, []string{"V", "W"}, []string{"X"}, nil, 256)
 		w.Cont()
-		e.Pausing().StartChild("cancel", e.Dir, tk.ID).ExitCode(0)
+		e.Start("cancel", tk.ID).ExitCode(0)
 		w.ExitCode(exitRefusal)
 	} else {
 		k.Release(point)
 		defer k.AutoRelease(point)()
 		k.ExitCode(0)
-		if n := e.Reconcile(); n != 0 {
-			t.Errorf("the reconciliation removed %d entries with nothing dead", n)
-		}
+		e.Reconcile()
 		rep := e.Status()
 		if !slices.Contains(rep.Cancels, tk.ID) {
 			t.Fatalf("the reconciliation lost the cancel request of W's live ticket: cancels %v", rep.Cancels)
@@ -828,8 +813,8 @@ func TestFullDirectoryFailsOpen(t *testing.T) {
 	e := State(t)
 	e.WriteConfig(roomConfig(512))
 	e.Start("run", "--restart=yes", "--no-wait", "--", "true").ExitCode(0)
-	q := filepath.Join(e.Dir, store.QueueDir)
-	for i := range store.MaxEntries {
+	q := filepath.Join(e.Dir, QueueDir)
+	for i := range maxEntries {
 		f, err := os.OpenFile(filepath.Join(q, fmt.Sprintf("junk-%05d", i)), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 		if err != nil {
 			t.Fatal(err)
@@ -851,8 +836,8 @@ func TestFullDirectoryFailsOpen(t *testing.T) {
 	if rep.Degraded == nil || !strings.Contains(rep.Degraded.Reason, "full") {
 		t.Errorf("degraded %+v, want the full queue recorded", rep.Degraded)
 	}
-	if rep.Ignored[store.QueueDir] != store.MaxEntries || len(rep.Tickets) != 0 {
-		t.Errorf("queue: %d ignored, tickets %v", rep.Ignored[store.QueueDir], rep.Tickets)
+	if rep.Ignored[QueueDir] != maxEntries || len(rep.Tickets) != 0 {
+		t.Errorf("queue: %d ignored, tickets %v", rep.Ignored[QueueDir], rep.Tickets)
 	}
 	e.ReleaseChild("F")
 	f.ExitCode(0)
@@ -869,48 +854,31 @@ func TestFullDirectoryFailsOpen(t *testing.T) {
 
 // ---------------------------------------------------------------- stopped in the section
 
-// A helper stopped inside the admission section blocks every admission (the one exception to
-// I5), but no caller hangs on it: Poll returns at once, --no-wait refuses within 2 s, and a
-// Wait whose deadline passes returns within 1 s, leaving a dead ticket.
+// A run stopped inside the admission section blocks every admission (the one exception to I5),
+// but no caller hangs on it: --no-wait refuses within 2 s, naming the holder, and a waiting run
+// whose --timeout passes is refused within 1 s of it, leaving its ticket dead: removing it needs
+// the section.
 func TestStoppedInSectionDoesNotHangCallers(t *testing.T) {
 	e := State(t)
 	e.WriteConfig(roomConfig(128))
-	c := e.Engine()
-	poller, err := c.EnqueueContext(context.Background(), spec.Request{Label: "poller", NeedMiB: 128})
-	if err != nil {
-		t.Fatal(err)
-	}
-	waiter, err := c.EnqueueContext(context.Background(), spec.Request{Label: "waiter", NeedMiB: 128})
-	if err != nil {
-		t.Fatal(err)
-	}
+	x := e.Run("X", "--mem", "128M")
+	e.WaitHold("X", startWait)
+	deadline := time.Now().Add(waiterTimeout)
+	w := e.Run("waiter", "--mem", "128M", "--timeout", waiterTimeout.String())
+	e.WaitTicket("waiter")
 
-	marker := filepath.Join(e.MarkDir, "section")
-	s := e.StartChild("section", e.Dir, marker)
-	e.Eventually(startWait, "the helper enters the section", func() bool {
-		_, err := os.Stat(marker)
-		return err == nil
-	})
+	// S stops inside the section of its enqueue, which names it in admit.lock; X's death then
+	// leaves the held section the only thing that keeps the waiter out.
+	const point = "publish.after-create"
+	s := e.Pausing(point).Run("S", "--mem", "128M")
+	s.CatchPublication(point, QueueDir)
 	s.Stop()
 	if rep := e.Status(); !rep.Section.Held || rep.Section.PID != s.PID() {
-		t.Fatalf("section %+v, want held by the stopped helper (pid %d)", rep.Section, s.PID())
+		t.Fatalf("section %+v, want held by the stopped run (pid %d)", rep.Section, s.PID())
 	}
-
-	// The poller is the head: its first Poll tries the section once, later ones on the head's
-	// backoff.
-	for i := range 6 {
-		start := time.Now()
-		r, err := poller.Poll()
-		d := time.Since(start)
-		if d >= pollBound {
-			t.Errorf("Poll %d took %v, bound %v (load: %s)", i, d, pollBound, uptime())
-		} else {
-			t.Logf("Poll %d took %v", i, d)
-		}
-		if _, ok := r.(engine.Admitted); ok || err != nil {
-			t.Fatalf("Poll %d: admitted %v, err %v", i, ok, err)
-		}
-		time.Sleep(300 * time.Millisecond)
+	x.Kill()
+	if time.Now().After(deadline) {
+		t.Fatalf("the section was held only after the waiter's timeout had passed (load: %s)", uptime())
 	}
 
 	start := time.Now()
@@ -931,33 +899,27 @@ func TestStoppedInSectionDoesNotHangCallers(t *testing.T) {
 		t.Errorf("--no-wait stderr %q does not name the section's holder (%q)", n.Stderr(), want)
 	}
 
-	// The poller withdraws, so the waiter is the head and tries the section on every attempt.
-	if err := poller.Withdraw(); err != nil {
-		t.Fatal(err)
-	}
-	deadline := time.Now().Add(2 * time.Second)
-	ctx, cancel := context.WithDeadline(context.Background(), deadline)
-	defer cancel()
-	_, err = waiter.Wait(ctx)
+	code = w.Wait()
 	if late := time.Since(deadline); late >= waitExpiryBound {
-		t.Errorf("Wait returned %v after its deadline, bound %v (load: %s)", late, waitExpiryBound, uptime())
+		t.Errorf("the waiter exited %v after its timeout, bound %v (load: %s)", late, waitExpiryBound, uptime())
 	} else {
-		t.Logf("Wait returned %v after its deadline", late)
+		t.Logf("the waiter exited %v after its timeout", late)
 	}
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("Wait: %v, want the deadline", err)
+	if code != exitRefusal {
+		t.Errorf("the waiter exited %d, want %d; stderr:\n%s", code, exitRefusal, w.Stderr())
 	}
-	// Removing a withdrawn ticket needs the section, so the tickets stay, dead.
-	for _, label := range []string{"poller", "waiter"} {
-		if tk, ok := e.Ticket(label); !ok || !tk.Dead {
-			t.Errorf("the withdrawn %s: ticket present %v, dead %v; want a dead ticket", label, ok, tk.Dead)
-		}
+	if _, ok := e.Started("waiter"); ok {
+		t.Error("the waiter's command ran while the section was held")
+	}
+	if tk, ok := e.Ticket("waiter"); !ok || !tk.Dead {
+		t.Errorf("the waiter's ticket: present %v, dead %v; want a dead ticket", ok, tk.Dead)
 	}
 
 	s.Cont()
-	if err := os.WriteFile(marker+".release", nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	s.Release(point)
+	defer s.AutoRelease(point)()
+	e.WaitStarted("S")
+	e.ReleaseChild("S")
 	s.ExitCode(0)
 }
 

@@ -90,8 +90,9 @@ changed; every other event runs all of them.
   enables it, and CI fails when a release binary contains the string `ROBOSLED_TESTHOOK`: a hook
   must not be reachable from an environment a repository or an agent supplies.
 - **Conformance.** [`conformance/`](conformance) drives real processes through the queue traces,
-  against temporary state directories whose paths contain a space. It runs a binary built with
-  the hooks, named by `ROBOSLED_BIN`:
+  against temporary state directories whose paths contain a space, and reads those through a
+  reader of its own that follows `PROTOCOL.md`, never through the binary. It runs a binary built
+  with the hooks, named by `ROBOSLED_BIN`:
 
   ```sh
   cargo build --locked -p robosled --features testhooks

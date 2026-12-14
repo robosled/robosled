@@ -20,8 +20,6 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/robosled/robosled/internal/store"
 )
 
 // The kill-storm: randomized CLI clients, some of them nested runs, queue for mem while the storm kills them with SIGKILL, stops and continues them, cancels them, and
@@ -345,7 +343,7 @@ func (st *storm) life(ctx context.Context, c *stormClient) {
 
 // ticketID returns the id of c's ticket while it is queued.
 func (st *storm) ticketID(c *stormClient) (string, bool) {
-	entries, _ := os.ReadDir(filepath.Join(st.e.Dir, store.QueueDir))
+	entries, _ := os.ReadDir(filepath.Join(st.e.Dir, QueueDir))
 	for _, en := range entries {
 		if n := en.Name(); strings.HasSuffix(n, "-"+c.name) && len(n) > 38 {
 			return n[:38], true
