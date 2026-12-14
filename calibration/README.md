@@ -140,7 +140,9 @@ cargo build --release --locked
 python3 calibration/cost.py target/release/robosled --seconds 120 --runs 1 4 8
 ```
 
-Measured with the Go client of the day on the Air (`Mac16,12`, 10 cores, not idle: its load
+On 1.0.0, measured the same way on the same Air on 2026-12-14: 0.097 to 0.237 % of one core per run
+([records](https://github.com/robosled/evidence/tree/main/1.0/cost)). The first measurement, with the
+Go client of the day on the Air (`Mac16,12`, 10 cores, not idle: its load
 average was about 3) on 2026-11-02, in the record `records/Mac16,12-27.2-2026-11-02-cost`
 (`cost.jsonl` has every run's reading, `meta.json` the checkout it was built from), over windows of
 114 s in which all N runs ticked:
