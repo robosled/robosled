@@ -93,21 +93,39 @@ impl Sampler {
     }
 
     fn list(&mut self) -> Result<&[ProcEntry], ListingFailed> {
+        self.listing().map_err(|_| ListingFailed)
+    }
+
+    fn listing(&mut self) -> std::io::Result<&[ProcEntry]> {
         if (self.fail_listing)().is_some_and(|n| self.failed < n) {
             self.failed += 1;
-            return Err(ListingFailed);
+            return Err(std::io::Error::other("injected listing failure"));
         }
         crate::store::count(crate::store::Count::ProcTable);
-        self.table.refresh().map_err(|_| ListingFailed)
+        self.table.refresh()
     }
 
     /// The footprint and times of `root` and every process below it, from one listing and one
     /// read of each process. A process that cannot be read (it exited after the listing) is
     /// skipped. The tree is kept for [`Sampler::container_client`].
     pub fn tree(&mut self, root: ProcRoot) -> Reading<Tree> {
-        let (tree, last) = match self.list() {
+        let (tree, last) = match self.listing() {
             Ok(procs) => tree_in(procs, &root, |pid| proc::proc_usage(pid).ok()),
-            Err(ListingFailed) => (Reading::Failed, (Vec::new(), false)),
+            #[cfg(target_os = "macos")]
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+                let Ok(procs) = proc::command_tree(root.pid.get()) else {
+                    self.last = (Vec::new(), false);
+                    return Reading::Failed;
+                };
+                let mut denied = false;
+                let (tree, last) = tree_in(&procs, &root, |pid| {
+                    let usage = proc::proc_usage(pid);
+                    denied |= matches!(&usage, Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied);
+                    usage.ok()
+                });
+                (if denied { Reading::Failed } else { tree }, last)
+            }
+            Err(_) => (Reading::Failed, (Vec::new(), false)),
         };
         self.last = last;
         tree
@@ -194,7 +212,7 @@ fn descendants(root: i32, children: &HashMap<i32, Vec<i32>>) -> Vec<i32> {
 fn tree_in(
     procs: &[ProcEntry],
     root: &ProcRoot,
-    read: impl Fn(i32) -> Option<ProcUsage>,
+    read: impl FnMut(i32) -> Option<ProcUsage>,
 ) -> (Reading<Tree>, (Vec<i32>, bool)) {
     if !alive_in(procs, root) {
         return (Reading::Exited, (Vec::new(), false));
@@ -208,7 +226,7 @@ fn tree_in(
 }
 
 /// The tree of `pids`, each read once by `read`; `None` when not one of them could be read.
-fn tree_sum(pids: &[i32], read: impl Fn(i32) -> Option<ProcUsage>) -> Option<Tree> {
+fn tree_sum(pids: &[i32], mut read: impl FnMut(i32) -> Option<ProcUsage>) -> Option<Tree> {
     let (mut kib, mut shared) = (0u64, 0u64);
     let mut times = Vec::new();
     for &pid in pids {
@@ -347,13 +365,23 @@ pub fn gap(prev: &HostSample, cur: &HostSample) -> bool {
 /// `MemAvailable` (Linux), and there the room under this process's cgroup limits when that is
 /// smaller.
 pub fn headroom() -> Option<Mib> {
-    let mib = Mib(host::headroom_kib().ok()? >> 10);
-    if !cfg!(target_os = "linux") {
-        return Some(mib);
+    headroom_sample().map(|(mib, _)| mib)
+}
+
+/// The Mach fallback carries a sample marker. Live counters need no confirmation of freshness.
+pub(crate) fn headroom_sample() -> Option<(Mib, Option<u64>)> {
+    #[cfg(target_os = "macos")]
+    {
+        let (kib, marker) = host::headroom_sample().ok()?;
+        Some((Mib(kib >> 10), marker))
     }
-    let own = std::fs::read("/proc/self/cgroup").ok();
-    let room = own.and_then(|own| cgroup_room(&own, |p| std::fs::read(p)));
-    Some(room.map_or(mib, |r| mib.min(r)))
+    #[cfg(target_os = "linux")]
+    {
+        let mib = Mib(host::headroom_kib().ok()? >> 10);
+        let own = std::fs::read("/proc/self/cgroup").ok();
+        let room = own.and_then(|own| cgroup_room(&own, |p| std::fs::read(p)));
+        Some((room.map_or(mib, |r| mib.min(r)), None))
+    }
 }
 
 /// The machine's physical memory, never a cgroup's limit.

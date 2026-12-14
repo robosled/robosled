@@ -122,6 +122,83 @@ impl ProcTable {
     }
 }
 
+/// A sandbox may deny KERN_PROC_ALL but allow reads of a command and its children.
+/// Walk parent links, not process groups: a worker can create a group of its own.
+/// A denied read fails the listing. Only a child that has left this parent is skipped.
+pub fn command_tree(root: i32) -> io::Result<Vec<ProcEntry>> {
+    let Some(first) = pid_entry(root)? else {
+        return Ok(Vec::new());
+    };
+    let mut entries = vec![first];
+    let mut seen = std::collections::HashSet::from([root]);
+    let mut children = vec![0; 32];
+    let mut i = 0;
+    while let Some(parent) = entries.get(i) {
+        let pid = parent.pid;
+        i += 1;
+        for &child in child_pids(pid, &mut children)? {
+            if seen.insert(child)
+                && let Some(row) = pid_entry(child)?
+                && row.ppid == pid
+            {
+                entries.push(row);
+            }
+        }
+    }
+    Ok(entries)
+}
+
+// SAFETY: proc_bsdinfo contains only integers and fixed arrays of bytes.
+unsafe impl Plain for libc::proc_bsdinfo {}
+
+fn pid_entry(pid: i32) -> io::Result<Option<ProcEntry>> {
+    // SAFETY: every field of proc_bsdinfo admits zero.
+    let mut row: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    match pidinfo(pid, libc::PROC_PIDTBSDINFO, std::slice::from_mut(&mut row)) {
+        Err(e) if e.raw_os_error() == Some(libc::ESRCH) => return Ok(None),
+        Ok(0) => return Ok(None),
+        Ok(n) if n == size_of_val(&row) && row.pbi_pid.cast_signed() == pid => {}
+        Ok(_) => return Err(invalid("unexpected PROC_PIDTBSDINFO answer")),
+        Err(e) => return Err(e),
+    }
+    let mut name = [0; 32];
+    let mut name_len = 0;
+    for (to, &b) in name
+        .iter_mut()
+        .zip(row.pbi_comm.iter().take_while(|&&b| b != 0))
+    {
+        *to = b.cast_unsigned();
+        name_len += 1;
+    }
+    let start = row
+        .pbi_start_tvsec
+        .saturating_mul(1_000_000_000)
+        .saturating_add(row.pbi_start_tvusec.saturating_mul(1000));
+    Ok(Some(ProcEntry {
+        pid,
+        ppid: row.pbi_ppid.cast_signed(),
+        uid: row.pbi_uid,
+        start_ns: i64::try_from(start).map_err(|_| invalid("process start time"))?,
+        name,
+        name_len,
+    }))
+}
+
+/// libproc takes a byte count and returns a pid count. A full buffer may be truncated.
+fn child_pids(pid: i32, buf: &mut Vec<i32>) -> io::Result<&[i32]> {
+    loop {
+        let bytes =
+            c_int::try_from(size_of_val(buf.as_slice())).map_err(|_| invalid("pid buffer"))?;
+        // SAFETY: buf is exclusively borrowed, with capacity for the supplied byte count.
+        let n =
+            libproc(|| unsafe { libc::proc_listchildpids(pid, buf.as_mut_ptr().cast(), bytes) })?;
+        if n < buf.len() {
+            return Ok(&buf[..n]);
+        }
+        buf.resize(buf.len() * 2, 0);
+    }
+}
+
 fn entry(p: &KinfoProc) -> ProcEntry {
     let mut name = [0; 32];
     let mut name_len = 0;
@@ -512,6 +589,40 @@ mod tests {
         assert_eq!(table.raw.capacity(), cap, "a steady table reallocated");
         child.kill().expect("kill");
         child.wait().expect("wait");
+    }
+
+    // A worker can leave its parent's group without leaving the command's tree.
+    // Mutation: stop after listing root's children and the grandchild disappears.
+    #[test]
+    fn scoped_listing_follows_a_worker_into_another_group() {
+        use std::os::unix::process::CommandExt;
+
+        let mut child = Command::new("/bin/sh")
+            .args([
+                "-c",
+                "sleep 30 & worker=$!; echo $worker; read done; kill $worker; wait",
+            ])
+            .process_group(0)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("spawn shell");
+        let mut line = String::new();
+        BufReader::new(child.stdout.take().expect("stdout"))
+            .read_line(&mut line)
+            .expect("worker pid");
+        let worker: i32 = line.trim().parse().expect("worker pid");
+        let me = std::process::id().cast_signed();
+        let entries = command_tree(me);
+        drop(child.stdin.take());
+        child.wait().expect("wait");
+        let entries = entries.expect("listing");
+        assert!(
+            entries
+                .iter()
+                .any(|e| e.pid == worker && e.ppid == pid(&child))
+        );
+        assert!(entries.iter().any(|e| e.pid == pid(&child) && e.ppid == me));
     }
 
     const CHILD_ENV: &str = "ROBOSLED_SYS_TEST_TOUCH_64_MIB";

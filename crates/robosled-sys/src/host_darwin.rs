@@ -25,7 +25,9 @@ struct VmStatistics64Rev1 {
     free_count: u32,
     _active_inactive: [u32; 2],
     wire_count: u32,
-    _zero_fill_to_purges: [u64; 9],
+    _zero_fill_to_pageouts: [u64; 4],
+    faults: u64,
+    _cow_faults_to_purges: [u64; 4],
     purgeable_count: u32,
     speculative_count: u32,
     decompressions: u64,
@@ -40,6 +42,7 @@ struct VmStatistics64Rev1 {
 }
 const _: () = assert!(size_of::<VmStatistics64Rev1>() == 38 * 4);
 const _: () = assert!(std::mem::offset_of!(VmStatistics64Rev1, wire_count) == 3 * 4);
+const _: () = assert!(std::mem::offset_of!(VmStatistics64Rev1, faults) == 48);
 const _: () = assert!(std::mem::offset_of!(VmStatistics64Rev1, purgeable_count) == 22 * 4);
 const _: () = assert!(std::mem::offset_of!(VmStatistics64Rev1, swapins) == 112);
 const _: () = assert!(std::mem::offset_of!(VmStatistics64Rev1, compressor_page_count) == 32 * 4);
@@ -191,7 +194,9 @@ fn vm_stats() -> io::Result<VmStatistics64Rev1> {
     const HOST_VM_INFO64: i32 = 4;
     // SAFETY: a #[repr(C)] struct of integers, for which all zeroes is a valid value.
     let mut v: VmStatistics64Rev1 = unsafe { std::mem::zeroed() };
-    host_stats(HOST_VM_INFO64, &mut v)?;
+    if host_stats(HOST_VM_INFO64, &mut v)? != size_of::<VmStatistics64Rev1>() / 4 {
+        return Err(invalid("HOST_VM_INFO64: short answer"));
+    }
     Ok(v)
 }
 
@@ -224,7 +229,17 @@ fn cpu_ticks() -> io::Result<CpuTicks> {
 /// The pages of `HOST_VM_INFO64` by kind, a read of their own, times the page size.
 fn vm_parts() -> io::Result<VmParts> {
     let v = vm_stats()?;
-    let page_kib = sysctl_num(c"vm.pagesize")? >> 10;
+    parts(&v)
+}
+
+fn parts(v: &VmStatistics64Rev1) -> io::Result<VmParts> {
+    // SAFETY: _SC_PAGESIZE is a valid sysconf selector. libSystem knows the page size
+    // even in a sandbox that denies access to vm.pagesize.
+    let bytes = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+    if bytes < 1024 {
+        return Err(invalid("sysconf _SC_PAGESIZE"));
+    }
+    let page_kib = (bytes as u64) >> 10;
     let kib = |pages: u32| u64::from(pages).saturating_mul(page_kib);
     Ok(VmParts {
         wired_kib: kib(v.wire_count),
@@ -240,6 +255,29 @@ fn vm_parts() -> io::Result<VmParts> {
 /// The memory the kernel can hand out without paging anything anonymous out: free, speculative,
 /// purgeable and file-backed pageable pages, times the page size.
 pub fn headroom_kib() -> io::Result<u64> {
+    headroom_sample().map(|(kib, _)| kib)
+}
+
+/// A live reading needs no marker. For a possibly cached Mach answer, include the
+/// cumulative fault count from the very same snapshot so admission can detect reuse.
+pub fn headroom_sample() -> io::Result<(u64, Option<u64>)> {
+    match sysctl_headroom_kib() {
+        Ok(kib) => Ok((kib, None)),
+        Err(_) => {
+            let v = vm_stats()?;
+            Ok((mach_headroom(&parts(&v)?), Some(v.faults)))
+        }
+    }
+}
+
+fn mach_headroom(p: &VmParts) -> u64 {
+    // HOST_VM_INFO64 already includes speculative pages in free_count.
+    p.free_kib
+        .saturating_add(p.purgeable_kib)
+        .saturating_add(p.external_kib)
+}
+
+fn sysctl_headroom_kib() -> io::Result<u64> {
     let size = sysctl_num(c"vm.pagesize")?;
     let mut pages: u64 = 0;
     for name in [
@@ -361,6 +399,21 @@ mod tests {
         };
         assert_eq!(kr, 0, "mach_port_get_refs");
         refs
+    }
+
+    // Mutation: add speculative_kib to free_kib a second time.
+    #[test]
+    fn mach_headroom_counts_speculative_pages_once() {
+        let v = VmParts {
+            wired_kib: 1024,
+            compressor_kib: 512,
+            internal_kib: 256,
+            free_kib: 128,
+            speculative_kib: 64,
+            purgeable_kib: 32,
+            external_kib: 16,
+        };
+        assert_eq!(mach_headroom(&v), 176);
     }
 
     #[test]
