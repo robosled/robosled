@@ -1,14 +1,14 @@
-# coreslot for Claude Code
+# coreslot for Claude Code and Codex
 
-A Claude Code plugin with one `PreToolUse` hook. When an agent is about to run a heavy test or
-build command bare, the hook refuses it once and offers the same command back under coreslot:
+One plugin with one `PreToolUse` hook, for Claude Code and Codex. When an agent is about to run
+a heavy test or build command bare, the hook refuses it once and offers the same command back under coreslot:
 
 ```text
-Claude:  go test -race ./...
+agent:   go test -race ./...
 hook:    coreslot: several agents share this machine's memory, and this command is one of the
          heavy ones. Run it with the `coreslot run --restart=yes --` prefix inserted, ...
          coreslot run --restart=yes -- go test -race ./...
-Claude:  coreslot run --restart=yes -- go test -race ./...
+agent:   coreslot run --restart=yes -- go test -race ./...
 ```
 
 The offered command starts when the machine has the memory for it, so four sessions that each
@@ -29,27 +29,34 @@ command you type: the hook only refuses, it never approves anything.
    brew install core-slot/tap/coreslot
    ```
 
-2. Add the plugin, in Claude Code:
+2. Add the plugin to Claude Code:
 
-   ```text
-   /plugin marketplace add core-slot/coreslot
-   /plugin install coreslot@coreslot
+   ```sh
+   claude plugin marketplace add robosled/robosled
+   claude plugin install coreslot@coreslot
    ```
 
-   On Claude Code 2.1.275 or later one line does both:
-   `/plugin install coreslot --marketplace core-slot/coreslot`. The marketplace entry serves the
-   plugin from the release tag it names, not from `main`.
+   The marketplace entry serves the plugin from the release tag it names, not from `main`.
 
 There is nothing to configure: coreslot learns how much memory each command needs from its past
 runs.
 
-The plugin expects a coreslot newer than 0.4.1, whose `coreslot run` takes
-`--restart`. The hook runs nothing, not even `coreslot` (the one on `PATH` may be a repository's
-own), so it does not check: its refusal says that an older coreslot answers that `-restart` is an
-unknown flag, and that the command then runs with `coreslot run -- ` (or after updating coreslot).
+The hook needs `python3` (3.9 or newer) and nothing else. Without `python3` the agent's hook
+call fails and the command runs without the guard; `coreslot doctor` reports it. The hook does
+nothing on a machine where `coreslot` is not on `PATH`, and runs nothing, not even `coreslot`
+(the one on `PATH` may be a repository's own).
 
-The hook needs `python3` (3.9 or newer) and nothing else. It does nothing on a machine where
-`coreslot` is not on `PATH`.
+### Codex
+
+Codex reads the same plugin from this repository:
+
+```sh
+codex plugin marketplace add robosled/robosled
+codex plugin add coreslot@coreslot
+```
+
+Codex asks you once, in `/hooks`, to trust the plugin's hook before it runs it. Each Codex
+subagent is refused once, like each Claude Code subagent.
 
 ### Without the plugin system
 
@@ -116,7 +123,7 @@ every file whose last refusal is more than seven days old.
 
 Two things to know about a waiting command:
 
-- The wait counts against the Bash tool's timeout. When memory is short, a suite that waited for
+- The wait counts against the agent's shell tool timeout. When memory is short, a suite that waited for
   it may need a longer timeout than the same suite run bare: run it in the background or raise
   the limit.
 - When memory runs short, coreslot stops the newest commands and restarts them by itself, so a

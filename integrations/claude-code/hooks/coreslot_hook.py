@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Refuse a heavy Bash command once, and offer it back under coreslot's memory guard.
 
-A Claude Code `PreToolUse` hook on `Bash`. When a command runs one of the heavy shapes of the
-shape file (`go test ./...`, `cargo test`, `pytest -n`, ...) and `coreslot` is on `PATH`, it
-denies the call with the same command offered back: `coreslot run --restart=yes -- ` inserted at
+A `PreToolUse` hook on the shell tool (`Bash`), one plugin for Claude Code and Codex: Codex reads
+the same `.claude-plugin/` files and sends the same payload. When a command runs one of the
+heavy shapes of the shape file (`go test ./...`, `cargo test`, `pytest -n`, ...) and `coreslot`
+is on `PATH`, it denies the call with the same command offered back: `coreslot run --restart=yes -- ` inserted at
 the program word of every recognised segment, every other byte unchanged. The model then runs
 the offered command, which starts when the machine has the memory for it instead of piling onto
 a machine that is already short; it goes through the user's permission rules like any other
@@ -380,10 +381,6 @@ def respond(stdin: str, home: Path, has_coreslot: bool) -> str:
             "This command matched a shape of your own shape file, not one of coreslot's "
             "defaults: check that it is safe to run twice before you keep `--restart=yes`.\n"
         )
-    how += (
-        "If coreslot answers that -restart is an unknown flag, it is older than this plugin: run "
-        "the command with `coreslot run -- ` instead, or update coreslot.\n"
-    )
     reason = (
         "coreslot: several agents share this machine's memory, and this command is one of the "
         f"heavy ones. {how}"

@@ -1,4 +1,4 @@
-"""Tests of the Claude Code hook: `python3 -m unittest` in integrations/claude-code.
+"""Tests of the agent hook (Claude Code and Codex): `python3 -m unittest` in integrations/claude-code.
 
 Each invariant test names, in its docstring, the mutation of `coreslot_hook.py` that turns it red.
 """
@@ -38,6 +38,25 @@ def payload(command: str, session: str = "s1", agent: str = "", tool: str = "Bas
             "cwd": "/tmp",
         }
     )
+
+
+def codex_payload(command: str, session: str = "019b-thread", agent: str | None = None) -> str:
+    """Stdin as Codex 0.177 sends it: `transcript_path` null, `agent_id` only inside a subagent."""
+    document = {
+        "session_id": session,
+        "turn_id": "turn-1",
+        "transcript_path": None,
+        "cwd": "/tmp",
+        "hook_event_name": "PreToolUse",
+        "model": "gpt-5.5-codex",
+        "permission_mode": "default",
+        "tool_name": "Bash",
+        "tool_input": {"command": command},
+        "tool_use_id": "call-1",
+    }
+    if agent is not None:
+        document.update(agent_id=agent, agent_type="worker")
+    return json.dumps(document)
 
 
 def offered(command: str) -> str | None:
@@ -160,10 +179,27 @@ class Responding(unittest.TestCase):
     def reason(self, command: str, **kwargs) -> str:
         return self.respond(payload(command, **kwargs))["hookSpecificOutput"]["permissionDecisionReason"]
 
-    def test_the_refusal_says_what_to_do_with_an_older_coreslot(self) -> None:
-        """Mutation: drop the older-coreslot sentence -> red."""
-        self.assertIn("If coreslot answers that -restart is an unknown flag, it is older than this "
-                      "plugin: run the command with `coreslot run -- ` instead", self.reason("go test ./..."))
+    def test_reason_names_no_agent(self) -> None:
+        """Claude Code and Codex read the same reason. Mutation: put "Claude" or the older-coreslot
+        sentence back in the reason -> red."""
+        reason = self.reason("go test ./...")
+        self.assertNotIn("Claude", reason)
+        self.assertNotIn("-restart is an unknown flag", reason)
+
+    def test_codex_payload_is_refused_once(self) -> None:
+        """Mutation: pass when `transcript_path` is null -> Codex is never refused."""
+        decision = self.respond(codex_payload("cargo test"))["hookSpecificOutput"]
+        self.assertEqual(decision["permissionDecision"], "deny")
+        self.assertIn("\ncoreslot run --restart=yes -- cargo test\n", decision["permissionDecisionReason"])
+        self.assertIsNone(self.respond(codex_payload("cargo test")))
+
+    def test_codex_subagents_refused_once_each(self) -> None:
+        """Two Codex subagents of one session each get their own refusal, once.
+        Mutation: key the record on the session alone -> the second subagent passes unrefused."""
+        self.assertIsNotNone(self.respond(codex_payload("cargo test", agent="a1")))
+        self.assertIsNotNone(self.respond(codex_payload("cargo test", agent="a2")))
+        self.assertIsNone(self.respond(codex_payload("cargo test", agent="a1")))
+        self.assertIsNone(self.respond(codex_payload("cargo test", agent="a2")))
 
     def test_the_refusal_says_when_to_choose_no(self) -> None:
         """Mutation: drop the `--restart=no` advice from the reason -> red."""
