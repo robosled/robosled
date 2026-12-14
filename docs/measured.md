@@ -1,7 +1,7 @@
 # Measured: parallel agents on a 16 GiB Mac and on Linux
 
 Every number here was measured on Robosled 1.0.0 with its default settings (no reserve; the Linux
-burn-in also turned the local telemetry record on): the release candidate, whose binary inputs are those of the tagged release. The records, the
+burn-in and the watchdog demo also turned the local telemetry record on): the release candidate, whose binary inputs are those of the tagged release. The records, the
 harness and the analysis of each run are in
 [robosled/evidence, 1.0](https://github.com/robosled/evidence/tree/main/1.0). The 16-agent run's and
 the watchdog demo's claims were registered before they ran and judged by a script committed with them;
@@ -33,7 +33,7 @@ The records: [robosled/evidence, 1.0/air-16](https://github.com/robosled/evidenc
 **The limits of that run.** The load is the one tuned for the earlier 0.15.1 run until no-Robosled sets
 failed checks and Robosled's did not; it was not changed for this one. Six of Vue's tests assert
 wall-clock times and fail under CPU contention in both arms; Robosled gates memory, not CPU. They were
-set apart after that run's first smoke, when they were Robosled's only failures. Counting
+set apart after the first smoke of the earlier 0.15.1 run, when they were Robosled's only failures. Counting
 them, 14 of Robosled's 20 Vue runs failed against 18 of 20 without it, and
 14 failed checks against 37 overall. Without Robosled the other failures
 are timing under CPU and memory contention together (test timeouts, the 600 s limit), and the run has no
@@ -128,7 +128,7 @@ Three memory hogs that each grow to 6 GiB start under a label that had learned 2
 admitted and the Air runs short. Each of 3 demos passed: the watchdog stopped hogs 2 and 3 once
 each, never hog 1, and both ran again to exit 0; no hog gave up. macOS's memory pressure sat at warn or
 above for 21 to 27 s of each demo, and swap grew by 2,778 to 3,263 MiB. The demos ran on 2026-12-14,
-right after the 16-agent run, on Robosled 1.0.0 with its default settings. The records:
+right after the 16-agent run, on Robosled 1.0.0 with its default settings and the local telemetry record on. The records:
 [robosled/evidence, 1.0/demo](https://github.com/robosled/evidence/tree/main/1.0/demo).
 
 ## What Robosled itself costs

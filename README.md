@@ -103,8 +103,8 @@ label's need is learned from.
 
 ## Measured: parallel agents on a 16 GiB Mac and on Linux
 
-All on Robosled 1.0.0 with its default settings (the Linux burn-in also kept the local telemetry
-record):
+All on Robosled 1.0.0 with its default settings (the Linux burn-in and the watchdog demo also
+kept the local telemetry record):
 
 - **16 agents on a 16 GiB MacBook Air:** 30 of 160 checks failed in ten sets without Robosled and none
   with it, six Vue tests that assert wall-clock times counted apart; fewer failures in 10 of 10 pairs.
