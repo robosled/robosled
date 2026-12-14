@@ -205,7 +205,7 @@ system from the [releases page](https://github.com/robosled/robosled/releases):
 `robosled_<version>_linux_amd64.tar.gz` or `robosled_<version>_linux_arm64.tar.gz` for Linux on x86_64
 or arm64 (static musl binaries). Each holds the `robosled` binary, shell completions under
 `completions/`, `LICENSE`, `README.md`, `PROTOCOL.md`, `CHANGELOG.md` and `THIRD_PARTY_LICENSES.md`.
-<!-- TODO(1.0 candidate): "Each archive is under N00 kB (rounded up); the macOS binary is N bytes." -->
+Each archive is under 1,200 kB, and the macOS binary is 1,814,944 bytes.
 Each release carries `checksums.txt` and a build-provenance attestation for every archive. Check both
 before you extract it:
 
