@@ -109,7 +109,9 @@ kept the local telemetry record):
 - **16 agents on a 16 GiB MacBook Air:** 30 of 160 checks failed in ten sets without Robosled and none
   with it, six Vue tests that assert wall-clock times counted apart; fewer failures in 10 of 10 pairs.
   Swap grew 2.1 to 4.5 GiB a set without it and not at all with it.
-<!-- TODO(1.0 runs): 19 agents in WSL2 (failed of 190 per arm, out-of-memory kills). -->
+- **19 agents in WSL2 on a Windows PC (31 GiB):** 55 of 190 checks failed without Robosled and 2 with
+  it, neither from memory; fewer failures in 10 of 10 pairs. The kernel's out-of-memory killer acted 15
+  times without it and never with it.
 - **Linux, 16 GiB VMs** (two AWS EC2 instances and GitHub-hosted runner jobs, x86_64 and arm64), with
   and without swap: in 24 sets no check under Robosled failed or was killed by the kernel; without it
   every set overloaded (on GitHub's runners: ended by the kit's guard at 2 GiB available).
@@ -159,7 +161,9 @@ memory is free; Robosled admits each command by its learned need against the fre
 Yes: Linux x86_64 and arm64, and in WSL2. On 16 GiB Linux VMs (EC2 and GitHub-hosted runners), x86_64
 and arm64, with and without swap, no check run under Robosled failed or was killed by the kernel, while
 without it every set overloaded, on GitHub's runners as the kit's guard defines it
-([Native Linux](docs/measured.md#native-linux)). Without swap,
+([Native Linux](docs/measured.md#native-linux)). In WSL2 on a Windows PC, 19 agents failed 2 checks
+of 190 under Robosled, neither from memory, against 55 without it
+([WSL2](docs/measured.md#nineteen-agents-in-wsl2-on-a-windows-pc)). Without swap,
 admission is what protects you: in those runs a hog that grew far past its need met the kernel's
 out-of-memory killer before the watchdog acted, and the kernel took a Robosled run started with
 `--restart=yes` (`oom_score_adj` 500) every time. Such a run exits 137 and is not run again.
