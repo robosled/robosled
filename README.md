@@ -17,8 +17,8 @@ laptop freezes, the kernel kills a run
 ([one such report](https://github.com/anthropics/claude-code/issues/101193)).
 On a 16 GiB Mac, 16 agents started real checks 2 s apart, ten times with Robosled and ten without:
 30 checks failed without it and none with it (six Vue tests that assert wall-clock times, which fail
-under CPU load either way, counted apart), swap never grew, and each set finished in a median 0.46 of
-the time. In WSL2 on a 31 GiB Windows PC, 19 agents failed 55 checks without it and 2 with it, neither
+under CPU load either way, counted apart), swap never grew, and sets finished more than twice as fast (a median
+0.46 of the time, faster in 10 of 10 pairs). In WSL2 on a 31 GiB Windows PC, 19 agents failed 55 checks without it and 2 with it, neither
 from memory, and the kernel's out-of-memory killer struck 15 times without it and never with it. Every
 claim was registered before the runs and held in 10 of 10 pairs
 ([how it was measured](docs/measured.md)).
@@ -119,8 +119,9 @@ watchdog demo also kept the local telemetry record.)
   with it, six Vue tests that assert wall-clock times counted apart (14 against 37 counting them); fewer
   failures in 10 of 10 pairs (p = 0.001). Without it swap grew 2.1 to 4.5 GiB a set and macOS's memory
   pressure sat at warn or above for 256 to 525 s; with it swap never grew and pressure never reached
-  warn. It was faster too: agents got their verdict in a median 0.33 of the time, and every set finished
-  sooner, in a median 0.46 of the time (0.33 to 0.54).
+  warn. It was faster too: in this run agents got their verdict more than three times as fast (a median
+  0.33 of the time) and sets finished more than twice as fast (a median 0.46 of the time, 0.33 to 0.54),
+  faster in 10 of 10 pairs.
 - **19 agents in WSL2 on a Windows PC (31 GiB, 8 GiB swap):** 55 of 190 checks failed without Robosled
   and 2 with it, neither from memory; fewer failures in 10 of 10 pairs (p = 0.001). Without it, in every
   set, available memory hit 0 MiB and swap grew by 8,088 to 8,112 MiB, and the kernel's out-of-memory

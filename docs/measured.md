@@ -26,7 +26,7 @@ The records: [robosled/evidence, 1.0/air-16](https://github.com/robosled/evidenc
 - **Failed checks:** 30 of 160 without Robosled (2 to 4 a set, all non-zero exits: 19 of FastAPI's
   suites, 11 of Vue's), none of 160 with it, Vue's six wall-clock tests counted apart (below). Fewer
   failures held in 10 of 10 pairs (one-sided sign test, p = 0.001).
-- **Time: faster, not slower.** No check hit the 600 s limit in either arm, so every time is complete.
+- **Time: more than twice as fast.** No check hit the 600 s limit in either arm, so every time is complete.
   The mean time from an agent's arrival to its verdict was a median 0.33 of no Robosled's (0.22 to 0.44:
   lower in 10 of 10 pairs, against a registered bound of 1.04 times), and the whole set finished in a
   median 0.46 of the time (0.33 to 0.54). Robosled's queue peaked at 5 to 12 waiting checks a set.
