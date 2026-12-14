@@ -27,35 +27,24 @@ _spec.loader.exec_module(hook)
 SHAPES = hook.load_shapes(hook.DEFAULT_SHAPES)
 
 
-def payload(command: str, session: str = "s1", agent: str = "", tool: str = "Bash") -> str:
-    return json.dumps(
-        {
-            "session_id": session,
-            "agent_id": agent,
-            "hook_event_name": "PreToolUse",
-            "tool_name": tool,
-            "tool_input": {"command": command},
-            "cwd": "/tmp",
-        }
-    )
-
-
-def codex_payload(command: str, session: str = "019b-thread", agent: str | None = None) -> str:
-    """Stdin as Codex 0.177 sends it: `transcript_path` null, `agent_id` only inside a subagent."""
+def payload(command: str, session: str = "s1", agent: str = "", tool: str = "Bash",
+            codex: bool = False) -> str:
+    """Stdin as Claude Code sends it or, with `codex`, as Codex 0.177 does: `transcript_path` null,
+    `agent_id` only inside a subagent."""
     document = {
         "session_id": session,
-        "turn_id": "turn-1",
-        "transcript_path": None,
-        "cwd": "/tmp",
         "hook_event_name": "PreToolUse",
-        "model": "gpt-5.5-codex",
-        "permission_mode": "default",
-        "tool_name": "Bash",
+        "tool_name": tool,
         "tool_input": {"command": command},
-        "tool_use_id": "call-1",
+        "cwd": "/tmp",
     }
-    if agent is not None:
-        document.update(agent_id=agent, agent_type="worker")
+    if not codex:
+        document["agent_id"] = agent
+    else:
+        document.update(turn_id="turn-1", transcript_path=None, model="gpt-5.5-codex",
+                        permission_mode="default", tool_use_id="call-1")
+        if agent:
+            document.update(agent_id=agent, agent_type="worker")
     return json.dumps(document)
 
 
@@ -188,18 +177,10 @@ class Responding(unittest.TestCase):
 
     def test_codex_payload_is_refused_once(self) -> None:
         """Mutation: pass when `transcript_path` is null -> Codex is never refused."""
-        decision = self.respond(codex_payload("cargo test"))["hookSpecificOutput"]
+        decision = self.respond(payload("cargo test", codex=True))["hookSpecificOutput"]
         self.assertEqual(decision["permissionDecision"], "deny")
         self.assertIn("\nrobosled run --restart=yes -- cargo test\n", decision["permissionDecisionReason"])
-        self.assertIsNone(self.respond(codex_payload("cargo test")))
-
-    def test_codex_subagents_refused_once_each(self) -> None:
-        """Two Codex subagents of one session each get their own refusal, once.
-        Mutation: key the record on the session alone -> the second subagent passes unrefused."""
-        self.assertIsNotNone(self.respond(codex_payload("cargo test", agent="a1")))
-        self.assertIsNotNone(self.respond(codex_payload("cargo test", agent="a2")))
-        self.assertIsNone(self.respond(codex_payload("cargo test", agent="a1")))
-        self.assertIsNone(self.respond(codex_payload("cargo test", agent="a2")))
+        self.assertIsNone(self.respond(payload("cargo test", codex=True)))
 
     def test_the_refusal_says_when_to_choose_no(self) -> None:
         """Mutation: drop the `--restart=no` advice from the reason -> red."""
@@ -233,12 +214,24 @@ class Responding(unittest.TestCase):
             self.assertNotIn(gone, reason.replace("robosled", ""))
 
     def test_an_identical_retry_passes_for_that_session_and_agent_only(self) -> None:
-        """Mutation: make refused_before always return False -> the retry is refused again."""
-        self.assertIsNotNone(self.respond(payload("go test ./...")))
-        self.assertIsNone(self.respond(payload("go test ./...")))
-        self.assertIsNotNone(self.respond(payload("go test ./...", agent="sub")))
-        self.assertIsNotNone(self.respond(payload("go test ./...", session="s2")))
-        self.assertIsNotNone(self.respond(payload("go test -race ./...")))
+        """In Claude Code's payload and Codex's, each agent of a session is refused once. Mutations:
+        make refused_before always return False -> the retry is refused again; key the record on the
+        session alone -> the second agent passes unrefused."""
+        for codex in (False, True):
+            with self.subTest(codex=codex):
+                self.home = Path(tempfile.mkdtemp())
+
+                def sent(command: str = "go test ./...", **kwargs) -> dict | None:
+                    return self.respond(payload(command, codex=codex, **kwargs))
+
+                self.assertIsNotNone(sent())
+                self.assertIsNone(sent())
+                self.assertIsNotNone(sent(agent="a1"))
+                self.assertIsNotNone(sent(agent="a2"))
+                self.assertIsNone(sent(agent="a1"))
+                self.assertIsNone(sent(agent="a2"))
+                self.assertIsNotNone(sent(session="s2"))
+                self.assertIsNotNone(sent("go test -race ./..."))
 
     def test_the_ledger_holds_digests_not_commands(self) -> None:
         self.respond(payload("go test -run SecretName ./..."))
