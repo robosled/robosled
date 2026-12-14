@@ -112,7 +112,9 @@ All on Robosled 1.0.0 with its default settings:
 - **Linux, four 16 GiB machines** (GitHub-hosted runners and AWS EC2, x86_64 and arm64), with and
   without swap: in 24 sets no check under Robosled failed or was killed by the kernel; without it every
   set overloaded.
-<!-- TODO(1.0 runs): the watchdog demo (3 of 3?); its own cost (share of one core per run). -->
+- **The watchdog, on the same Air:** in 3 of 3 demos it stopped the two youngest of three memory hogs
+  once each, never the oldest, and both ran again to exit 0.
+- **Its own cost, on the Air:** 0.097 to 0.237 % of one core per run, with 1, 4 or 8 runs at once.
 
 How each was run, its limits and every number: [docs/measured.md](docs/measured.md).
 

@@ -112,21 +112,23 @@ kit, its pass rules and every file it collected: [robosled/evidence, 1.0/burnin]
 ## The watchdog
 
 Three memory hogs that each grow to 6 GiB start under a label that had learned 256 MiB, so all three are
-admitted and the Air runs short. {{D: "Each of 3 demos passed: the watchdog stopped hogs 2 and 3 once
-each, never hog 1, and both ran again to exit 0." or as it came out}} {{D.warn sentence, if notable}} The records:
+admitted and the Air runs short. Each of 3 demos passed: the watchdog stopped hogs 2 and 3 once
+each, never hog 1, and both ran again to exit 0; no hog gave up. macOS's memory pressure sat at warn or
+above for 21 to 27 s of each demo, and swap grew by 2,778 to 3,263 MiB. The demos ran on 2026-12-14,
+right after the 16-agent run, on Robosled 1.0.0 with its default settings. The records:
 [robosled/evidence, 1.0/demo](https://github.com/robosled/evidence/tree/main/1.0/demo).
 
 ## What Robosled itself costs
 
-On the same Air, {{cost.date}}, N concurrent `robosled run --restart=yes --mem 64M -- sleep 120`, each
+On the same Air, 2026-12-14, N concurrent `robosled run --restart=yes --mem 64M -- sleep 120`, each
 `robosled` process's own CPU time over a window in which all N ran, as a share of one core (the
-machine's load average was {{cost.load}}):
+machine's one-minute load average was 2.10 before and 1.38 after):
 
 | concurrent runs | CPU per run, share of one core |
 |---|---|
-| 1 | {{cost.1}} |
-| 4 | {{cost.4}} |
-| 8 | {{cost.8}} |
+| 1 | 0.219 % |
+| 4 | 0.105 to 0.237 % |
+| 8 | 0.097 to 0.193 % |
 
 [`calibration/cost.py`](../calibration/cost.py) measures it; the records:
 [robosled/evidence, 1.0/cost](https://github.com/robosled/evidence/tree/main/1.0/cost).
