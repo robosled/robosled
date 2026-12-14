@@ -65,17 +65,20 @@ const SSH_OPTIONS: [&str; 17] = [
     "-o",
     "ControlPath=none",
 ];
-/// The login shell gives the owner's `PATH`; the README's install places follow as fallbacks.
-const REMOTE: &str = r#"exec $SHELL -lc 'PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.cargo/bin:$HOME/.local/bin" exec coreslot pool-serve'"#;
-
-/// The ssh of a session to `host`: the program, its arguments, and an environment of exactly
-/// `HOME`, `USER`, `PATH` and `SSH_AUTH_SOCK` from `remote_env`, absent ones omitted.
+/// The ssh that runs `coreslot <sub>` on `host` (`pool-serve` for a session): the program, its
+/// arguments, and an environment of exactly `HOME`, `USER`, `PATH` and `SSH_AUTH_SOCK` from
+/// `remote_env`, absent ones omitted. The login shell gives the owner's `PATH`; the README's
+/// install places follow as fallbacks.
 pub fn ssh_command(
     host: &str,
     remote_env: &[(OsString, OsString)],
+    sub: &str,
 ) -> (OsString, Vec<OsString>, Vec<(OsString, OsString)>) {
     let mut args: Vec<OsString> = SSH_OPTIONS.iter().map(OsString::from).collect();
-    args.extend([host.into(), REMOTE.into()]);
+    let remote = format!(
+        r#"exec $SHELL -lc 'PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.cargo/bin:$HOME/.local/bin" exec coreslot {sub}'"#
+    );
+    args.extend([host.into(), remote.into()]);
     // Adversary: an honest variable carried by ssh's `SendEnv`. Anchor: this vector, which
     // nothing a command or repository writes can reach.
     let kept = ["HOME", "USER", "PATH", "SSH_AUTH_SOCK"];
@@ -436,7 +439,7 @@ impl<'a> Pool<'a> {
 
     /// Starts ssh to `host` with the request queued, its age counted from the first arrival.
     fn open(&self, host: &str, now: Instant) -> io::Result<Session> {
-        let (program, args, env) = ssh_command(host, &self.env);
+        let (program, args, env) = ssh_command(host, &self.env, "pool-serve");
         let ((in_r, in_w), (out_r, out_w), (err_r, err_w)) =
             (io::pipe()?, io::pipe()?, io::pipe()?);
         // One thread serves every session between the wait's steps: no session may block it.

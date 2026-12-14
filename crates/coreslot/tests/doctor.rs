@@ -1,5 +1,6 @@
 //! `coreslot doctor`, `doctor --clear` and `doctor --reset` as the binary prints them, over state
-//! directories built with the store's own functions under a temporary `CORESLOT_STATE_DIR`.
+//! directories built with the store's own functions under a temporary `CORESLOT_STATE_DIR`, with
+//! `PATH` the test's directory of fake programs, `bin`.
 
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -7,7 +8,7 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use coreslot_core::errors::StateError;
-use coreslot_core::spec::{HoldName, Label, Mib, Pid, WallNs};
+use coreslot_core::spec::{FORMAT, HoldName, Label, Mib, Pid, WallNs};
 use coreslot_core::store::Store;
 use coreslot_core::wire::bodies::{Hold, Ticket};
 
@@ -19,8 +20,15 @@ impl Scratch {
         let dir =
             std::env::temp_dir().join(format!("coreslot-doctor-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir(&dir).unwrap();
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
         Scratch(dir)
+    }
+
+    /// The fake program `bin/<name>`: `/bin/sh` running `body`.
+    fn fake(&self, name: &str, body: &str) {
+        let p = self.0.join("bin").join(name);
+        std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&p, PermissionsExt::from_mode(0o755)).unwrap();
     }
 
     fn state(&self) -> PathBuf {
@@ -40,13 +48,15 @@ impl Drop for Scratch {
     }
 }
 
-/// `coreslot doctor <args>` with `CORESLOT_STATE_DIR` set to `state` and 1536 MiB of headroom: its
-/// exit code, stdout and stderr. It is killed, and the test fails, past 30 s.
+/// `coreslot doctor <args>` with `CORESLOT_STATE_DIR` set to `state`, `PATH` its sibling `bin` and
+/// 1536 MiB of headroom: its exit code, stdout and stderr. It is killed, and the test fails, past
+/// 30 s.
 fn doctor(state: &Path, args: &[&str]) -> (i32, String, String) {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_coreslot"));
     cmd.arg("doctor")
         .args(args)
-        .env("CORESLOT_STATE_DIR", state);
+        .env("CORESLOT_STATE_DIR", state)
+        .env("PATH", state.parent().unwrap().join("bin"));
     cmd.env("CORESLOT_TESTHOOK_HEADROOM_MIB", "1536");
     let mut child = cmd
         .stdout(std::process::Stdio::piped())
@@ -474,4 +484,175 @@ fn reset_leaves_corner() {
     for rel in kept {
         assert!(s.state().join(rel).exists(), "{rel}");
     }
+}
+
+/// A healthy state directory with `claude` listing `list`: doctor's exit code and stdout.
+fn with_claude(name: &str, list: &str) -> (i32, String) {
+    let s = Scratch::new(name);
+    drop(ok(Store::open(&s.state())));
+    s.fake("claude", &format!("echo '{list}'"));
+    let (code, out, _) = doctor(&s.state(), &[]);
+    (code, out)
+}
+
+const PLUGIN: &str = "plugin coreslot@coreslot";
+const NOT: &str = "not installed (coreslot setup)";
+const NO_PYTHON: &str =
+    "python3: not found; the hook cannot run (on macOS: xcode-select --install)";
+
+/// With only `claude` on `PATH`, doctor names claude and not codex; without `python3`, it says
+/// the hook cannot run, which is no problem (`missing_python_is_info_only`). Mutations: list both
+/// agents; count the missing `python3` as a problem (exit 1).
+#[test]
+fn agents_section_names_found_agents() {
+    let (code, out) = with_claude("agents", "[]");
+    let ok = out.contains("\nclaude: plugin ") && !out.contains("codex");
+    assert!(ok && code == 0 && out.contains(NO_PYTHON), "{out}");
+}
+
+/// The plugin is installed when an entry has exactly its id and is enabled: in Claude Code's
+/// array, or in Codex's `installed`; another marketplace's plugin of that name is not it.
+/// Mutation: match the id by its prefix (the `coreslot@other` row says installed).
+#[test]
+fn plugin_enabled_and_absent_named() {
+    let rows = [
+        (
+            r#"[{"id":"coreslot@coreslot","enabled":true}]"#,
+            "installed",
+        ),
+        (r#"[{"id":"coreslot@other","enabled":true}]"#, NOT),
+        (r#"[{"id":"coreslot@coreslot","enabled":false}]"#, NOT),
+    ];
+    for (list, want) in rows {
+        let (out, line) = (with_claude("plugin", list).1, format!("{PLUGIN} {want}\n"));
+        assert!(out.contains(&format!("\nclaude: {line}")), "{out}");
+    }
+    let s = Scratch::new("codex");
+    let list = r#"{"installed":[{"pluginId":"coreslot@coreslot","enabled":true}],"available":[]}"#;
+    s.fake("codex", &format!("echo '{list}'"));
+    let out = doctor(&s.state(), &[]).1;
+    assert!(
+        out.contains(&format!("\ncodex: {PLUGIN} installed\n")),
+        "{out}"
+    );
+}
+
+/// A `plugin list` that does not end is given up after 10 s with its whole process group, the
+/// shape of an agent's wrapper whose own child holds the output: doctor ends within 12 s, says it
+/// could not tell, and the child is gone. Mutations: no time limit (doctor runs on for 30 s); kill
+/// the direct child alone (its child lives on).
+#[test]
+fn slow_plugin_list_could_not_tell() {
+    let s = Scratch::new("slow");
+    let script = "/bin/sleep 30 & echo $! > \"$0.child\"; /bin/sleep 30";
+    s.fake("claude", script);
+    let started = Instant::now();
+    let (code, out, _) = doctor(&s.state(), &[]);
+    assert!(started.elapsed() < Duration::from_secs(12), "{out}");
+    let said = "\nclaude: plugin coreslot@coreslot could not tell (no answer within 10s)\n";
+    assert!(code == 0 && out.contains(said), "{out}");
+    let child = std::fs::read_to_string(s.0.join("bin/claude.child")).unwrap();
+    let kill = |sig| {
+        let mut kill = Command::new("/bin/kill");
+        kill.args([sig, child.trim()]).status().unwrap()
+    };
+    let gone = Instant::now() + Duration::from_secs(2);
+    while kill("-0").success() && Instant::now() < gone {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let left = kill("-0").success();
+    kill("-9");
+    assert!(!left, "the plugin list's child outlived doctor");
+}
+
+/// A `python3` older than 3.9 is named; 3.10 is newer, compared as numbers. Mutation: compare the
+/// version as a string (`"3.10" < "3.9"`).
+#[test]
+fn old_python_named() {
+    for (version, want) in [("3.8.10", "the hook needs 3.9 or newer"), ("3.10.1", "ok")] {
+        let s = Scratch::new("python");
+        s.fake("claude", "echo '[]'");
+        s.fake("python3", &format!("echo 'Python {version}'"));
+        let (out, line) = (doctor(&s.state(), &[]).1, format!("{version}: {want}"));
+        assert!(out.contains(&format!("\npython3 {line}\n")), "{out}");
+    }
+}
+
+/// Without an agent, `python3` is not checked. Mutation: always check it.
+#[test]
+fn no_agent_no_python_check() {
+    let s = Scratch::new("no-agent");
+    s.fake("python3", "echo 'Python 3.8.10'");
+    let out = doctor(&s.state(), &[]).1;
+    assert!(!out.contains("python3"), "{out}");
+}
+
+/// A state directory whose configuration pools the host `alpha` and a fake `ssh` that writes its
+/// arguments to `bin/ssh.argv` and answers as `bin/ssh.mode` says.
+fn pooled(name: &str) -> Scratch {
+    let s = Scratch::new(name);
+    drop(ok(Store::open(&s.state())));
+    let pool = "[pool]\nname = \"here\"\n[pool.hosts]\nalpha = \"alpha.example\"\n";
+    s.write("config.toml", pool);
+    let ssh = format!(
+        r#"for a in "$@"; do printf '%s\n' "$a"; done > "$0.argv"
+read mode < "$0.mode"
+case "$mode" in
+127) exit 127 ;;
+255) echo 'ssh: connection refused' >&2; exit 255 ;;
+other) echo 'robosled 9 (protocol formats: 99)' ;;
+*) echo 'coreslot 9 (protocol formats: {FORMAT})' ;;
+esac"#
+    );
+    s.fake("ssh", &ssh);
+    s
+}
+
+/// Each pool peer is named with what its probe found: its coreslot, none on its `PATH` (127),
+/// unreachable (255), or another format; doctor's exit status is the same in each. Mutation:
+/// take 127 for a reachable peer.
+#[test]
+fn pool_peer_without_robosled_named() {
+    const OTHER: &str = "not this version's format";
+    let s = pooled("pool");
+    let rows = [
+        ("ok", format!("coreslot 9 (protocol formats: {FORMAT})")),
+        ("127", "no coreslot on its PATH".into()),
+        ("255", "unreachable (ssh: connection refused)".into()),
+        (
+            "other",
+            format!("answers robosled 9 (protocol formats: 99), {OTHER}"),
+        ),
+    ];
+    for (mode, want) in rows {
+        std::fs::write(s.0.join("bin/ssh.mode"), mode).unwrap();
+        let ((code, out, _), line) = (doctor(&s.state(), &[]), format!("alpha: {want}\n"));
+        assert!(
+            code == 0 && out.contains(&format!("\npool peer {line}")),
+            "{out}"
+        );
+    }
+}
+
+/// The probe goes over the pool's own ssh: its options, the host, and the login-shell wrapper of
+/// `pool-serve` with `version` in its place. Mutation: send a bare `coreslot version`.
+#[test]
+fn pool_probe_uses_the_login_shell_wrapper() {
+    let s = pooled("wrapper");
+    std::fs::write(s.0.join("bin/ssh.mode"), "ok").unwrap();
+    doctor(&s.state(), &[]);
+    let argv = std::fs::read_to_string(s.0.join("bin/ssh.argv")).unwrap();
+    let args: Vec<&str> = argv.lines().collect();
+    let remote = r#"exec $SHELL -lc 'PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.cargo/bin:$HOME/.local/bin" exec coreslot version'"#;
+    assert_eq!(args[args.len() - 2..], ["alpha.example", remote], "{argv}");
+    assert!(args.contains(&"BatchMode=yes") && args.contains(&"ConnectTimeout=3"));
+}
+
+/// Without `[pool]` there is no pool section and no ssh. Mutation: always probe.
+#[test]
+fn no_pool_no_ssh() {
+    let s = pooled("no-pool");
+    std::fs::remove_file(s.state().join("config.toml")).unwrap();
+    let out = doctor(&s.state(), &[]).1;
+    assert!(!out.contains("pool peer") && !s.0.join("bin/ssh.argv").exists());
 }

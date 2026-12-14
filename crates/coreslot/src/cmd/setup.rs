@@ -1,0 +1,189 @@
+//! `coreslot setup [--apply]`: the commands that install coreslot's hook for the coding agents on
+//! `PATH`, and for every other agent the lines for the instructions file it reads; `--apply` runs
+//! those commands, then `doctor`. The agents, their plugin and the hook's `python3`, which `doctor` reports too.
+
+use std::ffi::{OsStr, OsString};
+use std::io::{self, ErrorKind};
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+use coreslot_core::spec::Untrusted;
+use coreslot_core::wire::escape::escape_human;
+use coreslot_sys::spawn::{Captured, Exit, Input, Output, capture, is_executable};
+use serde_json::Value;
+
+use crate::cli::DoctorOpts;
+use crate::exit::{ExitStatus, Io};
+
+type Env = (OsString, OsString);
+
+/// What an agent without the plugin adds to the instructions file it reads.
+pub const AGENTS_SNIPPET: &str = "Heavy commands (test suites, builds, type checks) run under \
+coreslot, which starts each one when the
+machine has the memory it needs: `coreslot run --restart=yes -- <command>`. Use --restart=no for a
+command that changes anything outside its own output (migrations, deploys, pushes). If coreslot says
+a command was stopped for memory, it runs it again by itself: do not run it again or change code.";
+
+/// The plugin's id in both agents.
+const PLUGIN: &str = "coreslot@coreslot";
+
+/// An agent that loads the plugin's hook: its program, and the commands that install the plugin,
+/// in order, each split on its spaces.
+pub type Agent = (&'static str, [&'static str; 2]);
+pub const AGENTS: [Agent; 2] = [
+    (
+        "claude",
+        [
+            "claude plugin marketplace add robosled/robosled",
+            "claude plugin install coreslot@coreslot",
+        ],
+    ),
+    (
+        "codex",
+        [
+            "codex plugin marketplace add robosled/robosled",
+            "codex plugin add coreslot@coreslot",
+        ],
+    ),
+];
+
+/// Whether the plugin is installed and enabled, as the agent's own `plugin list --json` says.
+pub enum PluginState {
+    Enabled,
+    Absent,
+    CouldNotTell(String),
+}
+
+/// The first executable file named `name` in an absolute entry of `path`.
+fn find(name: &str, path: &OsStr) -> Option<PathBuf> {
+    let dirs = std::env::split_paths(path).filter(|d| d.is_absolute());
+    dirs.map(|d| d.join(name)).find(|p| is_executable(p))
+}
+
+/// The agents with a program on `path`.
+pub fn detect_agents(path: &OsStr) -> Vec<Agent> {
+    AGENTS
+        .into_iter()
+        .filter(|a| find(a.0, path).is_some())
+        .collect()
+}
+
+/// `program args` to its end with stdin `/dev/null`, in a process group of its own that is killed
+/// after 10 s: an agent's program can be a wrapper whose own child holds the output open.
+pub(crate) fn captured(program: &OsStr, args: &[OsString], env: &[Env]) -> io::Result<Captured> {
+    let limit = Duration::from_secs(10);
+    capture(
+        program,
+        args,
+        env,
+        Input::Null,
+        Output::Captured,
+        limit,
+        1 << 20,
+    )
+}
+
+/// [`captured`] of `program args`: its output when it exits 0, else why it gave none.
+fn answer(program: &OsStr, args: &[&str], env: &[Env]) -> Result<Captured, String> {
+    let args: Vec<OsString> = args.iter().map(OsString::from).collect();
+    match captured(program, &args, env) {
+        Ok(c) if c.exit == Exit::Code(0) => Ok(c),
+        Ok(c) => Err(format!("{:?}: {}", c.exit, last_line(&c.stderr))),
+        Err(e) if e.kind() == ErrorKind::TimedOut => Err("no answer within 10s".into()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// The last line of `bytes`, escaped for a terminal.
+pub(crate) fn last_line(bytes: &[u8]) -> String {
+    let line = bytes.trim_ascii().rsplit(|&b| b == b'\n').next();
+    escape_human(&Untrusted::new(line.unwrap_or_default().to_vec()))
+}
+
+/// The plugin's state in `agent`, from its `plugin list --json` run with `env`. Claude Code lists
+/// an array of `{id, enabled}`; Codex an object whose `installed` array holds `{pluginId, enabled}`.
+pub fn plugin_state(agent: Agent, env: &[Env]) -> PluginState {
+    let out = match answer(agent.0.as_ref(), &["plugin", "list", "--json"], env) {
+        Ok(c) => c.stdout,
+        Err(why) => return PluginState::CouldNotTell(why),
+    };
+    let v: Value = serde_json::from_slice(&out).unwrap_or_default();
+    let (list, key) = match agent.0 {
+        "claude" => (v.as_array(), "id"),
+        _ => (v.get("installed").and_then(Value::as_array), "pluginId"),
+    };
+    let Some(list) = list else {
+        return PluginState::CouldNotTell("its list is not in the shape known".into());
+    };
+    let ours = |e: &Value| e[key] == PLUGIN && e["enabled"] == true;
+    match list.iter().any(ours) {
+        true => PluginState::Enabled,
+        false => PluginState::Absent,
+    }
+}
+
+/// The `python3` the hook runs with, found on `path`: its version and whether the hook can use it.
+pub fn python_line(path: &OsStr) -> String {
+    let Some(python) = find("python3", path) else {
+        return "python3: not found; the hook cannot run (on macOS: xcode-select --install)".into();
+    };
+    let env: Vec<Env> = std::env::vars_os().collect();
+    let out = match answer(python.as_os_str(), &["--version"], &env) {
+        Ok(c) => [c.stdout, c.stderr].concat(),
+        Err(why) => return format!("python3: could not tell its version ({why})"),
+    };
+    let text = String::from_utf8_lossy(&out);
+    let version = text.trim().strip_prefix("Python ").unwrap_or_default();
+    let mut parts = version.split('.').map(|p| p.parse::<u32>().ok());
+    match (parts.next().flatten(), parts.next().flatten()) {
+        (Some(major), Some(minor)) if (major, minor) >= (3, 9) => format!("python3 {version}: ok"),
+        (Some(_), Some(_)) => format!("python3 {version}: the hook needs 3.9 or newer"),
+        _ => format!("python3: could not tell its version ({})", last_line(&out)),
+    }
+}
+
+/// Prints the commands for the agents found and the snippet for the others; with `apply`, runs the
+/// commands in order, each with stdin `/dev/null`, stops at the first that fails (1), and after
+/// them all runs `doctor`, whose status it exits with.
+pub fn run(apply: bool, io: &mut Io) -> ExitStatus {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let agents = detect_agents(&path);
+    let mut text = String::new();
+    for (name, commands) in &agents {
+        text += &format!("For {name}:\n");
+        for c in commands {
+            text += &format!("  {c}\n");
+        }
+    }
+    text += &format!(
+        "\nFor any other agent, add this to the instructions file it reads:\n\n{AGENTS_SNIPPET}\n\n\
+         or install the skill: npx skills add robosled/robosled"
+    );
+    if let Err(s) = io.out(&text) {
+        return s;
+    }
+    if !apply {
+        return ExitStatus::Ok;
+    }
+    for (name, commands) in agents {
+        let program = find(name, &path).unwrap_or_default();
+        for c in commands {
+            let args = c.split(' ').skip(1);
+            let status = Command::new(&program)
+                .args(args)
+                .stdin(Stdio::null())
+                .status();
+            let failed = match status {
+                Ok(s) if s.success() => continue,
+                Ok(s) => s
+                    .code()
+                    .map_or("was killed by a signal".into(), |n| format!("exited {n}")),
+                Err(e) => format!("did not start: {e}"),
+            };
+            let said = io.err(&format!("coreslot: setup: {c} {failed}"));
+            return said.err().unwrap_or(ExitStatus::DoctorProblem);
+        }
+    }
+    crate::cmd::doctor::run(&DoctorOpts::default(), io)
+}
