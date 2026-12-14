@@ -1,7 +1,7 @@
 # `status --json`
 
-The document `robosled status --json` prints. A consumer ignores a key it does not know. While
-robosled is at `v0` a minor release may also remove a key without raising `"schema"`, and the
+The document `robosled status --json` prints. A consumer ignores a key it does not know. From
+1.0 a key is removed only together with a raised `"schema"`, and the
 [changelog](../CHANGELOG.md) says so. Every key is
 listed below, one table per object. Times named `_ns` are Unix nanoseconds by the wall clock; `_s`
 is seconds; `_mib` is MiB. Integers may be large: a reader tolerates any non-negative value (a
