@@ -10,16 +10,16 @@ import (
 var (
 	// ErrCanceled is returned when the ticket was canceled (a cancel request was found) or
 	// withdrawn by its owner before admission.
-	ErrCanceled = errors.New("coreslot: canceled")
+	ErrCanceled = errors.New("robosled: canceled")
 	// ErrRefused is returned when the operation cannot be done here, such as publishing into a
 	// state directory whose format this client does not implement.
-	ErrRefused = errors.New("coreslot: refused")
+	ErrRefused = errors.New("robosled: refused")
 	// ErrAlreadyAdmitted is returned when a withdrawal or cancellation came after the admission;
 	// it has no effect, because cancellation never revokes a grant.
-	ErrAlreadyAdmitted = errors.New("coreslot: already admitted")
+	ErrAlreadyAdmitted = errors.New("robosled: already admitted")
 	// ErrNoTicket is returned when no ticket with the given id is in the queue (it was admitted,
 	// withdrawn or never existed); a cancel request is not published.
-	ErrNoTicket = errors.New("coreslot: no such ticket in the queue")
+	ErrNoTicket = errors.New("robosled: no such ticket in the queue")
 )
 
 // SectionBusyError is the end of a caller's context while another client held the admission

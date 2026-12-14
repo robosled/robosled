@@ -3,7 +3,7 @@
 # refuses a download whose checksum differs.
 [workspace]
 resolver = "3"
-members = ["crates/coreslot-sys", "crates/coreslot-core", "crates/coreslot"]
+members = ["crates/robosled-sys", "crates/robosled-core", "crates/robosled"]
 
 [workspace.package]
 version = "0.19.0"
@@ -13,8 +13,8 @@ license = "MIT"
 publish = false
 
 [workspace.dependencies]
-coreslot-sys = { path = "crates/coreslot-sys" }
-coreslot-core = { path = "crates/coreslot-core" }
+robosled-sys = { path = "crates/robosled-sys" }
+robosled-core = { path = "crates/robosled-core" }
 libc = "0.2"
 rustix = { version = "1.1.6", features = ["fs", "event", "process", "time"] }
 serde = { version = "1.0.229", features = ["derive"] }

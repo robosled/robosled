@@ -9,8 +9,8 @@ import (
 	"runtime"
 	"slices"
 
-	"github.com/core-slot/coreslot/internal/memsample"
-	"github.com/core-slot/coreslot/internal/watch"
+	"github.com/robosled/robosled/internal/memsample"
+	"github.com/robosled/robosled/internal/watch"
 )
 
 // maxWatchBytes bounds watch.json, which grows with the live holds.

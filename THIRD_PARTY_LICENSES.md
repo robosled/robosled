@@ -1,8 +1,8 @@
 # Third-party licenses
 
-The `coreslot` binary links the crates below in addition to this repository's own code (MIT,
+The `robosled` binary links the crates below in addition to this repository's own code (MIT,
 `LICENSE`), on at least one of the systems a release is built for. Each crate is available under
-the MIT license, and it is under that license that coreslot uses it; each crate's MIT text
+the MIT license, and it is under that license that robosled uses it; each crate's MIT text
 follows. The Rust standard library is compiled in as well, under the Rust project's MIT or
 Apache-2.0 license. The conformance suite's Go modules are test code and in no build product.
 

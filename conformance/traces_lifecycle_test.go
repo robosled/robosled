@@ -1,4 +1,4 @@
-//go:build coreslot_testhooks && unix
+//go:build robosled_testhooks && unix
 
 package conformance
 
@@ -17,11 +17,11 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/core-slot/coreslot/internal/engine"
-	"github.com/core-slot/coreslot/internal/spec"
-	"github.com/core-slot/coreslot/internal/state"
-	"github.com/core-slot/coreslot/internal/store"
-	"github.com/core-slot/coreslot/internal/wire"
+	"github.com/robosled/robosled/internal/engine"
+	"github.com/robosled/robosled/internal/spec"
+	"github.com/robosled/robosled/internal/state"
+	"github.com/robosled/robosled/internal/store"
+	"github.com/robosled/robosled/internal/wire"
 )
 
 // suspendFor is how long the suspend traces keep every waiter stopped: longer than the 10 s
@@ -48,7 +48,7 @@ func writeConfigAtomic(e Env, body string) {
 func writeFormat(e Env, n string) {
 	e.t.Helper()
 	tmp := filepath.Join(e.MarkDir, "FORMAT.partial")
-	if err := os.WriteFile(tmp, []byte("coreslot-protocol "+n+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(tmp, []byte("robosled-protocol "+n+"\n"), 0o600); err != nil {
 		e.t.Fatal(err)
 	}
 	if err := os.Rename(tmp, filepath.Join(e.Dir, store.FormatFile)); err != nil {
@@ -629,7 +629,7 @@ func TestUnknownFormatRunsUnbudgeted(t *testing.T) {
 	n := e.Run("N", "--mem", "128M")
 	for _, name := range []string{"W1", "W2", "N"} {
 		r := e.WaitStarted(name)
-		if r.Env["CORESLOT_UNBUDGETED"] == "" || r.Env["CORESLOT_HOLD"] != "" {
+		if r.Env["ROBOSLED_UNBUDGETED"] == "" || r.Env["ROBOSLED_HOLD"] != "" {
 			t.Errorf("%s's command environment %v", name, r.Env)
 		}
 		if _, ok := r.FDs[3]; ok {
@@ -650,7 +650,7 @@ func TestUnknownFormatRunsUnbudgeted(t *testing.T) {
 	}
 	sampler.check(t, 5, 256)
 	for _, p := range []*Proc{w1, w2, n} {
-		if !strings.Contains(p.Stderr(), "state format 1 is not supported; run coreslot doctor --reset") {
+		if !strings.Contains(p.Stderr(), "state format 1 is not supported; run robosled doctor --reset") {
 			t.Errorf("%s did not print the format notice: %q", p.name, p.Stderr())
 		}
 	}

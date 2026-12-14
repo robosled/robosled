@@ -3,8 +3,8 @@
 package engine
 
 import (
-	"github.com/core-slot/coreslot/internal/config"
-	"github.com/core-slot/coreslot/internal/watch"
+	"github.com/robosled/robosled/internal/config"
+	"github.com/robosled/robosled/internal/watch"
 )
 
 // WaitReason names why a ticket's last admission attempt did not admit it.
@@ -18,7 +18,7 @@ const (
 	ReasonVMRoomShort, ReasonDockerNoReading WaitReason = "vm_room_short", "docker_no_reading"
 	ReasonYielding                           WaitReason = "yielding" // a long head that fits lets short jobs go first
 	ReasonQuiet                              WaitReason = "quiet"    // a quiet job runs: no other job is admitted
-	// With no hold live, a head over the room waits while memory outside coreslot grows (idle.go).
+	// With no hold live, a head over the room waits while memory outside robosled grows (idle.go).
 	ReasonIdleGrowing WaitReason = "idle_growing"
 )
 
@@ -48,7 +48,7 @@ type Outcome struct {
 	DockerUngated                    string  // why a request with a Docker need is not gated
 	YieldUntilNS                     int64   // a yielding head's deadline
 	YieldEnded                       string  // why the head's yield ended: record, deadline, clock, overrun, headship, no_taker
-	IdleWaitedS                      float64 // how long the head waited for memory outside coreslot to stop growing; 0 when it did not
+	IdleWaitedS                      float64 // how long the head waited for memory outside robosled to stop growing; 0 when it did not
 }
 
 // watchGate says what the watch state could tell an attempt with holds live.

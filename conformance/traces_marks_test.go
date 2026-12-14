@@ -1,4 +1,4 @@
-//go:build coreslot_testhooks && unix
+//go:build robosled_testhooks && unix
 
 package conformance
 
@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/core-slot/coreslot/internal/store"
-	"github.com/core-slot/coreslot/internal/wire"
+	"github.com/robosled/robosled/internal/store"
+	"github.com/robosled/robosled/internal/wire"
 )
 
 // Two jobs run; a quiet job waits for room with two more behind it. When a running job ends the

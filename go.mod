@@ -1,4 +1,4 @@
-module github.com/core-slot/coreslot
+module github.com/robosled/robosled
 
 go 1.26.0
 

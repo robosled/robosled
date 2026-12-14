@@ -18,9 +18,9 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/core-slot/coreslot/internal/spec"
-	"github.com/core-slot/coreslot/internal/testhooks"
-	"github.com/core-slot/coreslot/internal/wire"
+	"github.com/robosled/robosled/internal/spec"
+	"github.com/robosled/robosled/internal/testhooks"
+	"github.com/robosled/robosled/internal/wire"
 )
 
 // seq is the last seq of this process's publication counter (PROTOCOL.md section 7.1), shared
@@ -361,10 +361,10 @@ func (sec *Section) BumpGen() error {
 
 // ---------------------------------------------------------------- FORMAT
 
-const formatPrefix = "coreslot-protocol "
+const formatPrefix = "robosled-protocol "
 
 // Format reads FORMAT, which every entry does before changing anything (PROTOCOL.md section
-// 8). When FORMAT is absent it writes `coreslot-protocol 6`. It reports the format n and
+// 8). When FORMAT is absent it writes `robosled-protocol 6`. It reports the format n and
 // whether this client implements it (Understood). A malformed FORMAT is a *StateError. When the
 // format is understood it also rewrites admit.lock's informational body to name this holder; when
 // it is not, it writes nothing at all.
@@ -438,7 +438,7 @@ func (e *FormatError) Error() string {
 	if e.Err != nil {
 		return e.Err.Error()
 	}
-	return fmt.Sprintf("state format %d is not supported; run coreslot doctor --reset%s", e.N, e.Suffix)
+	return fmt.Sprintf("state format %d is not supported; run robosled doctor --reset%s", e.N, e.Suffix)
 }
 
 func (e *FormatError) Unwrap() error { return e.Err }

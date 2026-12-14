@@ -1,5 +1,5 @@
 {
-  "description": "Offers heavy test and build commands back under coreslot's memory guard",
+  "description": "Offers heavy test and build commands back under robosled's memory guard",
   "hooks": {
     "PreToolUse": [
       {
@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/coreslot_hook.py\"",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/robosled_hook.py\"",
             "timeout": 10
           }
         ]

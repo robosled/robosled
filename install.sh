@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs the coreslot release for this machine into ~/.local/bin (or --to DIR), never with sudo:
+# Installs the robosled release for this machine into ~/.local/bin (or --to DIR), never with sudo:
 #
 #   curl -fsSL https://raw.githubusercontent.com/robosled/robosled/main/install.sh | sh
 #   curl -fsSL https://raw.githubusercontent.com/robosled/robosled/main/install.sh | sh -s -- --version v1.0.0 --to DIR
@@ -29,7 +29,7 @@
 #   says the provenance was not checked; when GitHub's API does not answer, it installs with a
 #   warning that it could not be.
 #
-# CORESLOT_INSTALL_BASE replaces https://github.com/robosled/robosled/releases, for tests only.
+# ROBOSLED_INSTALL_BASE replaces https://github.com/robosled/robosled/releases, for tests only.
 set -eu
 
 say() { printf '%s\n' "$*"; }
@@ -39,7 +39,7 @@ die() {
 }
 
 # curl over https only; the tests' file:// base too.
-fetch() { curl --proto "=https${CORESLOT_INSTALL_BASE:+,file}" --proto-redir =https "$@"; }
+fetch() { curl --proto "=https${ROBOSLED_INSTALL_BASE:+,file}" --proto-redir =https "$@"; }
 gh_checks() {
 	gh --version 2>/dev/null | awk 'NR == 1 { split($3, v, "."); ok = v[1] > 2 || (v[1] == 2 && v[2] >= 102) }
 		END { exit !ok }'
@@ -48,7 +48,7 @@ gh_checks() {
 # Called on the last line, so a download cut short runs nothing.
 main() {
 	repo=robosled/robosled
-	base=${CORESLOT_INSTALL_BASE:-https://github.com/$repo/releases}
+	base=${ROBOSLED_INSTALL_BASE:-https://github.com/$repo/releases}
 	to=$HOME/.local/bin
 	version=
 
@@ -61,7 +61,7 @@ main() {
 			;;
 		-h | --help)
 			say "usage: install.sh [--version vX.Y.Z] [--to DIR]"
-			say "Installs coreslot from github.com/$repo's releases into DIR (default ~/.local/bin)."
+			say "Installs robosled from github.com/$repo's releases into DIR (default ~/.local/bin)."
 			exit 0
 			;;
 		*) die "unknown argument: $1 (usage: install.sh [--version vX.Y.Z] [--to DIR])" ;;
@@ -90,11 +90,11 @@ main() {
 	esac
 
 	new=
-	tmp=$(mktemp -d "${TMPDIR:-/tmp}/coreslot-install.XXXXXX")
+	tmp=$(mktemp -d "${TMPDIR:-/tmp}/robosled-install.XXXXXX")
 	trap 'rm -rf "$tmp"; [ -z "$new" ] || rm -f "$new"' EXIT
 	trap 'exit 1' HUP INT TERM
 
-	archive=coreslot_${version#v}_$system.tar.gz
+	archive=robosled_${version#v}_$system.tar.gz
 	say "downloading $archive ($version)"
 	fetch -fsSL -o "$tmp/$archive" "$base/download/$version/$archive" || die "could not download $base/download/$version/$archive"
 	fetch -fsSL -o "$tmp/checksums.txt" "$base/download/$version/checksums.txt" || die "could not download $version's checksums.txt"
@@ -127,19 +127,19 @@ main() {
 		die "$archive has no provenance from $repo's release workflow at tag $version; nothing installed"
 	fi
 
-	tar -xzf "$tmp/$archive" -C "$tmp" coreslot
+	tar -xzf "$tmp/$archive" -C "$tmp" robosled
 	mkdir -p "$to"
 	to=$(cd "$to" && pwd)
-	# A file written in the same directory, then renamed over the old binary: a running coreslot keeps
+	# A file written in the same directory, then renamed over the old binary: a running robosled keeps
 	# its file, and no reader ever sees half a binary.
-	new=$to/.coreslot.new.$$
-	cp "$tmp/coreslot" "$new"
+	new=$to/.robosled.new.$$
+	cp "$tmp/robosled" "$new"
 	chmod 755 "$new"
-	mv -f "$new" "$to/coreslot"
+	mv -f "$new" "$to/robosled"
 	new=
 
 	say "$provenance"
-	say "installed $to/coreslot ($version)"
+	say "installed $to/robosled ($version)"
 	case ":$PATH:" in
 	*":$to:"*) ;;
 	*)

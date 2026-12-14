@@ -12,13 +12,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/core-slot/coreslot/internal/config"
-	"github.com/core-slot/coreslot/internal/memsample"
-	"github.com/core-slot/coreslot/internal/spec"
-	"github.com/core-slot/coreslot/internal/state"
-	"github.com/core-slot/coreslot/internal/store"
-	"github.com/core-slot/coreslot/internal/watch"
-	"github.com/core-slot/coreslot/internal/wire"
+	"github.com/robosled/robosled/internal/config"
+	"github.com/robosled/robosled/internal/memsample"
+	"github.com/robosled/robosled/internal/spec"
+	"github.com/robosled/robosled/internal/state"
+	"github.com/robosled/robosled/internal/store"
+	"github.com/robosled/robosled/internal/watch"
+	"github.com/robosled/robosled/internal/wire"
 )
 
 // fresh reports whether a reading taken at atNS, by the wall clock, is still one at nowNS.
@@ -138,7 +138,7 @@ func (t *Ticket) admitEntry(ctx context.Context, single bool, at *attempt) (g *G
 		record = rec
 	} else {
 		t.out.WatchGate = "no_holds"
-		if isHead && t.idleWait(m, need, room) { // the idle start, unless memory outside coreslot grows
+		if isHead && t.idleWait(m, need, room) { // the idle start, unless memory outside robosled grows
 			t.out.Reason = ReasonIdleGrowing
 			return nil, false, t.unnote(sec)
 		}
@@ -180,7 +180,7 @@ func (t *Ticket) admitEntry(ctx context.Context, single bool, at *attempt) (g *G
 // quietHolds is the live holds a quiet mark names (PROTOCOL.md section 12.1, step 1c); a mark naming
 // a ticket, or a hold that is not live, holds nothing back. Its adversary is
 // none: the honest jobs that would start beside the one the user wants to run alone. Its anchor is
-// quiet/<hold id>, written inside the section by `coreslot quiet` or moved there by the job's own
+// quiet/<hold id>, written inside the section by `robosled quiet` or moved there by the job's own
 // run at admission, and the hold's lock, which the kernel keeps for the job's processes; any process
 // of the user can remove the mark, so it is a convenience that fails open (a crash drops the lock, a
 // missing mark blocks nothing).
@@ -599,7 +599,7 @@ func (g *Grant) GrantMiB() int64 { return g.grantMiB }
 // is none so that fd 3 stays closed (PROTOCOL.md section 17).
 func (g *Grant) Files() []*os.File { return []*os.File{g.hold} }
 
-// Env is the CORESLOT_* environment matching Files; the caller removes every inherited context
+// Env is the ROBOSLED_* environment matching Files; the caller removes every inherited context
 // variable before appending it (PROTOCOL.md section 17).
 func (g *Grant) Env() []string { return ChildEnv(g.grantMiB, g.holdName, g.failOpen) }
 

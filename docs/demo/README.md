@@ -1,9 +1,9 @@
 # Recording the demo
 
 [`demo.sh`](demo.sh) is a 20-second terminal demo of the queue: four agents' gates each ask for 60 %
-of the machine's memory, so one runs and three wait in order, and `coreslot status` shows the
+of the machine's memory, so one runs and three wait in order, and `robosled status` shows the
 running command and the queue at each step. It runs on a scratch state directory
-(`CORESLOT_STATE_DIR` in a temporary directory), so it never touches the machine's real one. The
+(`ROBOSLED_STATE_DIR` in a temporary directory), so it never touches the machine's real one. The
 gates are `sleep`s: the demo shows the mechanics only.
 
 With [asciinema](https://asciinema.org) and its GIF renderer

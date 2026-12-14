@@ -6,7 +6,7 @@ import (
 	"errors"
 	"io/fs"
 
-	"github.com/core-slot/coreslot/internal/wire"
+	"github.com/robosled/robosled/internal/wire"
 )
 
 // Mark publishes the empty mark dir/<id> inside the section, without replacement (PROTOCOL.md

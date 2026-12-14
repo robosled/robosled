@@ -1,8 +1,8 @@
 package engine
 
 import (
-	"github.com/core-slot/coreslot/internal/config"
-	"github.com/core-slot/coreslot/internal/watch"
+	"github.com/robosled/robosled/internal/config"
+	"github.com/robosled/robosled/internal/watch"
 )
 
 // HolderInfo describes one live hold as a waiter or a snapshot sees it.
@@ -55,7 +55,7 @@ type WatchInfo struct {
 	SampledNS   int64   // when, by the wall clock, the newest sample was taken; 0 when none was
 	Fresh       bool    // the newest sample is young enough for admission to read
 	Observe     bool    // the watchdog's mode is observe: nothing is stopped
-	ModeSource  string  // "config" or "override" (coreslot watch, this machine)
+	ModeSource  string  // "config" or "override" (robosled watch, this machine)
 	ModeUntilNS int64   // when an override ends; 0 for until removed, or none
 	// ConfiguredObserve is the configuration's own mode, which an override replaces.
 	ConfiguredObserve bool

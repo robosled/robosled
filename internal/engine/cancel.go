@@ -8,8 +8,8 @@ import (
 	"io/fs"
 	"os"
 
-	"github.com/core-slot/coreslot/internal/store"
-	"github.com/core-slot/coreslot/internal/wire"
+	"github.com/robosled/robosled/internal/store"
+	"github.com/robosled/robosled/internal/wire"
 )
 
 // CancelContext publishes a cancel request for the ticket id inside the section (PROTOCOL.md

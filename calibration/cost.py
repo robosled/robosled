@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Measure the watchdog's own CPU cost: N concurrent `coreslot run --restart=yes -- sleep S`, for each N.
+"""Measure the watchdog's own CPU cost: N concurrent `robosled run --restart=yes -- sleep S`, for each N.
 
-usage: cost.py CORESLOT [--seconds 120] [--runs 1 4 8] [--out DIR]
+usage: cost.py ROBOSLED [--seconds 120] [--runs 1 4 8] [--out DIR]
 
-Each coreslot process is read twice with ps, 3 s after the last run has started its command and
+Each robosled process is read twice with ps, 3 s after the last run has started its command and
 3 s before the first one ends, so that every run is ticking throughout. Its CPU time between the
 readings (its own: ps reports the one process, not the sleep it started) is divided by the wall
 time between them: a share of one core, per run. DIR gets cost.jsonl (one line per run) and
@@ -40,7 +40,7 @@ def admitted(pid):
 
 
 def measure(binary, n, seconds, state):
-    env = {**os.environ, "CORESLOT_STATE_DIR": state}
+    env = {**os.environ, "ROBOSLED_STATE_DIR": state}
     cmd = [binary, "run", "--restart=yes", "--mem", "64M", "--", "sleep", str(seconds)]
     procs = [subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL) for _ in range(n)]
     try:
@@ -72,7 +72,7 @@ def sh(*argv):
 
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("coreslot")
+    ap.add_argument("robosled")
     ap.add_argument("--seconds", type=int, default=120)
     ap.add_argument("--runs", type=int, nargs="+", default=[1, 4, 8])
     ap.add_argument("--out")
@@ -89,7 +89,7 @@ def main(argv):
     rows = []
     for n in a.runs:
         with tempfile.TemporaryDirectory() as state:  # a fresh state directory per N
-            rows += measure(a.coreslot, n, a.seconds, state)
+            rows += measure(a.robosled, n, a.seconds, state)
         mine = [r["core_share"] for r in rows if r["runs"] == n]
         print(f"{n} runs: per run {min(mine):.3%} to {max(mine):.3%} of one core", flush=True)
     with open(os.path.join(out, "cost.jsonl"), "w") as f:

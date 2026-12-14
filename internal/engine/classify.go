@@ -5,7 +5,7 @@ package engine
 import (
 	"errors"
 
-	"github.com/core-slot/coreslot/internal/store"
+	"github.com/robosled/robosled/internal/store"
 )
 
 // reasonOf is err's text without the state error's prefix: a *store.StateError's reason, or
