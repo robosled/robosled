@@ -42,10 +42,24 @@ robosled status                                # what runs, what waits, and why
   is calm.
 - **It guards only what you start with `robosled run`.** Nothing else is queued, slowed or stopped.
 
-<!-- TODO(1.0 candidate): a terminal transcript, real output of the 1.0 binary, trimmed but not edited:
-two runs that each ask for 60 % of memory, the second one's waiting line, `robosled status` with one
-running and one waiting, and the end-of-run line of the run that waited. Lead-in: "Two agents' test
-runs that do not fit together:" -->
+Two agents' test runs that do not fit together, on a 48 GiB Mac (each asks for 60 % of its memory;
+the commands are `sleep`s):
+
+```text
+$ robosled run --restart=yes --mem 29491M --label agent1:test -- sleep 8 &
+$ robosled run --restart=yes --mem 29491M --label agent2:test -- sleep 3 &
+robosled: waiting for mem 28.8 GiB: position 1 (0s); needs 28.8 GiB, 0 MiB free; holders: agent1:test pid 33873 mem 28.8 GiB (1s); if your tool has a time limit, run this in the background or raise the limit
+$ robosled status
+…
+mem: reserved 28.8 GiB  free 0 MiB
+…
+holds:
+  agent1:test  pid 33873  mem 28.8 GiB  held 3s  footprint 1 MiB  arrived 3s ago  id 01797227991265328000-0000033873-000006
+queue:
+  1. agent2:test  pid 33876  need mem 28.8 GiB  waiting 2s  id 01797227992274413000-0000033876-000001
+…
+robosled: agent2:test peaked at 2 MiB; its need is fixed at 28.8 GiB
+```
 
 ## For coding agents: Claude Code, Codex and others
 
@@ -82,7 +96,8 @@ has no sustained level). The next run reserves the 90th percentile of those figu
 whole MiB. Before a label's first counted run it gets the machine's cold-start default, the smaller of
 4 GiB and a quarter of its memory; `--mem` or a pin in `needs.toml` replaces the learned value; and a
 run stopped for memory comes back with the 90th percentile of the peaks. A run that waited or was
-stopped ends with a line saying what its next run reserves, and `robosled stats` shows what each
+stopped ends with a line saying what it peaked at and what its next run reserves (or that its need
+is fixed), and `robosled stats` shows what each
 label's need is learned from.
 
 ## Measured: parallel agents on a 16 GB Mac and on Linux
