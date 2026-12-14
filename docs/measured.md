@@ -174,5 +174,5 @@ machine's one-minute load average was 2.10 before and 1.38 after):
 ## Earlier measurements
 
 Releases before 0.5.0 were measured against running the same work without the tool
-([the runs, their records and their limits](../evidence/air-v04/README.md)); admission has changed since,
-so those numbers are not repeated here.
+([the runs, their records and their limits](https://github.com/robosled/evidence/tree/main/air-v04));
+admission has changed since, so those numbers are not repeated here.
