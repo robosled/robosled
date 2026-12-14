@@ -101,17 +101,18 @@ stopped ends with a line saying what it peaked at and what its next run reserves
 is fixed), and `robosled stats` shows what each
 label's need is learned from.
 
-## Measured: parallel agents on a 16 GB Mac and on Linux
+## Measured: parallel agents on a 16 GiB Mac and on Linux
 
-All on Robosled 1.0.0 with its default settings:
+All on Robosled 1.0.0 with its default settings (the Linux burn-in also kept the local telemetry
+record):
 
 - **16 agents on a 16 GiB MacBook Air:** 30 of 160 checks failed in ten sets without Robosled and none
   with it, six Vue tests that assert wall-clock times counted apart; fewer failures in 10 of 10 pairs.
   Swap grew 2.1 to 4.5 GiB a set without it and not at all with it.
 <!-- TODO(1.0 runs): 19 agents in WSL2 (failed of 190 per arm, out-of-memory kills). -->
-- **Linux, four 16 GiB machines** (GitHub-hosted runners and AWS EC2, x86_64 and arm64), with and
-  without swap: in 24 sets no check under Robosled failed or was killed by the kernel; without it every
-  set overloaded.
+- **Linux, 16 GiB VMs** (two AWS EC2 instances and GitHub-hosted runner jobs, x86_64 and arm64), with
+  and without swap: in 24 sets no check under Robosled failed or was killed by the kernel; without it
+  every set overloaded (on GitHub's runners: ended by the kit's guard at 2 GiB available).
 - **The watchdog, on the same Air:** in 3 of 3 demos it stopped the two youngest of three memory hogs
   once each, never the oldest, and both ran again to exit 0.
 - **Its own cost, on the Air:** 0.097 to 0.237 % of one core per run, with 1, 4 or 8 runs at once.
@@ -130,7 +131,7 @@ than it has: it swaps, and everything slows. Robosled starts each one when its m
 No. It queues the commands agents run; the agents' own processes, idle sessions and MCP servers are
 outside it. It does avoid starting a heavy suite on a machine that is already short.
 
-### How many agents can I run on a 16 GB Mac?
+### How many agents can I run on a 16 GiB Mac?
 
 It depends on what they run, not on how many there are. Robosled lets them share the machine by starting
 heavy commands when they fit; `robosled stats` shows what each command needed.
@@ -155,9 +156,10 @@ memory is free; Robosled admits each command by its learned need against the fre
 
 ### Does it work on Linux and in WSL2?
 
-Yes: Linux x86_64 and arm64, and in WSL2. On four 16 GiB Linux machines, x86_64 and arm64, with and
-without swap, no check run under Robosled failed or was killed by the kernel, while the same checks
-without it overloaded every set ([Native Linux](docs/measured.md#native-linux)). Without swap,
+Yes: Linux x86_64 and arm64, and in WSL2. On 16 GiB Linux VMs (EC2 and GitHub-hosted runners), x86_64
+and arm64, with and without swap, no check run under Robosled failed or was killed by the kernel, while
+without it every set overloaded, on GitHub's runners as the kit's guard defines it
+([Native Linux](docs/measured.md#native-linux)). Without swap,
 admission is what protects you: in those runs a hog that grew far past its need met the kernel's
 out-of-memory killer before the watchdog acted, and the kernel took a Robosled run started with
 `--restart=yes` (`oom_score_adj` 500) every time. Such a run exits 137 and is not run again.
@@ -175,8 +177,8 @@ Run it in the background or raise the tool's time limit. `--timeout D` bounds th
 
 ### Does it fix flaky tests?
 
-No. It removes failures caused by memory overload; tests that assert wall-clock times can still fail
-under CPU load.
+No. In the 16-agent Mac run, the checks that failed without Robosled passed with it, except six Vue
+tests that assert wall-clock times, which fail under CPU load either way; other flakiness stays.
 
 ### Does it need a daemon or root, or send anything anywhere?
 
@@ -185,9 +187,11 @@ machine unless you set up a pool, which runs `ssh` to the machines you name.
 
 ### Is this coreslot?
 
-Yes: coreslot was renamed Robosled at 1.0. Nothing carries over: install `robosled`, run
-`robosled setup`, then remove `coreslot`, its plugin and its menu bar app; each label learns its need
-again. [The changelog](CHANGELOG.md) lists every renamed command, variable and path.
+Yes: coreslot was renamed Robosled at 1.0. Install `robosled`, move `config.toml`, `needs.toml` and
+`claude-code-shapes.json` from `~/.config/coreslot/` to `~/.config/robosled/` if you set them (a pin you
+do not move, `no_restart = true` included, no longer applies), run `robosled setup`, then remove
+`coreslot`, its plugin and its menu bar app; each label learns its need again.
+[The changelog](CHANGELOG.md) lists every step and every renamed command, variable and path.
 
 ## When you do not need Robosled
 
@@ -445,7 +449,8 @@ a run of its label has completed and measured its normal; until then only the fl
 `[watch] mode = "observe"` does everything but the kill. The thresholds are fixed
 ([`PROTOCOL.md` sections 22 to 24](PROTOCOL.md#23-the-watchdog)):
 [the calibration notes](calibration/README.md#what-the-defaults-rest-on) say which of them recorded
-runs of two Macs support, and the 1 GiB stop floor is a round value, not calibrated.
+runs of two Macs support (Linux is not calibrated), and the 1 GiB stop floor and the 2 GiB floor of
+swap room are round values, not calibrated.
 
 ## Configuration
 
@@ -491,11 +496,12 @@ this machine, and [`docs/status-json.md`](docs/status-json.md) describes `status
 
 - **Platforms.** macOS on Apple silicon and Linux on x86_64 and arm64; Windows in WSL2. No Intel Mac
   build.
-  On Linux a run with `--restart=yes` raises its own `oom_score_adj` to 500, so the kernel's
+  On Linux a run raises its own `oom_score_adj` to 500, so the kernel's
   out-of-memory killer takes a Robosled command before your desktop; a `--restart=no` run, a label
   with `no_restart = true` and a command named `docker`, `docker-compose` or `podman` keep theirs. A
   run the kernel kills exits 137 and is not run again, even with `--restart=yes`. Without swap the
-  watchdog stopped nothing in the burn-in; admission alone kept what Robosled started within memory
+  watchdog stopped nothing in the burn-in: admission kept the mixed checks within memory, but a run that
+  outgrew its need was killed by the kernel in all 12 such trials
   ([Native Linux](docs/measured.md#native-linux)).
 - **Not enforcement.** Robosled is cooperative admission control. It caps nothing: a command may use
   more than its need, and work you run outside it is neither queued nor stopped. A hostile process of
