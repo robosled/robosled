@@ -227,7 +227,7 @@ Or build it from a checkout with the Rust toolchain that `rust-toolchain.toml` n
 `cargo install --locked --path crates/robosled`.
 
 `brew install robosled/tap/robosled` installs the same archives, with completions. There is no build
-for Intel Macs; Windows runs it in WSL2, where the Linux numbers come from. The binaries are not signed
+for Intel Macs; Windows runs it in WSL2. The binaries are not signed
 with an Apple Developer ID. `curl` and `cargo` do not quarantine what they write, but a browser does: if
 macOS refuses to run a binary extracted from a downloaded archive, clear the attribute once with
 `xattr -d com.apple.quarantine ./robosled`. `robosled version` prints the version and the protocol
