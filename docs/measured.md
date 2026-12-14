@@ -8,7 +8,7 @@ were registered before its first counted pair and judged by a script committed w
 
 ## Sixteen agents on a 16 GiB Mac
 
-On a MacBook Air (Apple M4, 16 GiB) on {{J.date}}, Robosled 1.0.0 and no Robosled at all took turns on
+On a MacBook Air (Apple M4, 16 GiB) on 2026-12-14, Robosled 1.0.0 and no Robosled at all took turns on
 ten sets of 16 agents arriving 2 s apart. Each agent ran one real check of a public project at a pinned
 commit: ten commands of seven kinds (a VS Code type check, FastAPI's and SQLAlchemy's test suites, Vue's
 vitest suite, Caddy's `go test`, Caddy's `go build` in a `golang` container in Docker Desktop's VM, mypy
@@ -17,27 +17,26 @@ is the largest timeout an agent's tool call allows; a shorter one, such as the 1
 fail some queued checks. The arm that went first alternated, a rest came before every set, and Robosled
 learned each check's need from three alone runs before the sets. Each claim needed 9 of 10 pairs.
 
-- **Without Robosled {{J.M verdict}}:** swap grew by {{J.F.swap_min}} to {{J.F.swap_max}} GiB and
-  macOS's memory pressure sat at warn or above for {{J.F.warn_min}} to {{J.F.warn_max}} s of each set.
-- **Failed checks:** {{J.F.failed}} without Robosled ({{J.F.by_kind}}; {{J.F.per_set_min}} to
-  {{J.F.per_set_max}} a set), {{J.K.failed}} with it, Vue's six wall-clock tests counted apart (below).
-  Fewer failures held in {{J.C1.pairs}} of 10 pairs (one-sided sign test, p = {{J.C1.p}}).
-- **Time:** the mean time from an agent's arrival to its verdict was a median {{J.C2.ratio_median}} of
-  no Robosled's ({{J.C2.ratio_min}} to {{J.C2.ratio_max}}; C2 {{held/failed}} in {{J.C2.pairs}} of 10),
-  and the whole set finished in a median {{J.makespan_ratio_median}} of the time. Robosled's queue peaked
-  at {{J.K.queue_min}} to {{J.K.queue_max}} waiting checks a set.
-- **Swap and kills:** with Robosled swap {{J.C3 sentence}} and memory pressure {{J.K.warn sentence}};
-  {{J.C4 sentence: "no check was killed"}}.
+- **Without Robosled every set overloaded the Air** (10 of 10 pairs): swap grew by 2,239 to 4,686 MiB
+  and macOS's memory pressure sat at warn or above for 256 to 525 s of each set.
+- **Failed checks:** 30 of 160 without Robosled (2 to 4 a set, all non-zero exits: 19 of FastAPI's
+  suites, 11 of Vue's), none of 160 with it, Vue's six wall-clock tests counted apart (below). Fewer
+  failures held in 10 of 10 pairs (one-sided sign test, p = 0.001).
+- **Time:** the mean time from an agent's arrival to its verdict was a median 0.33 of
+  no Robosled's (0.22 to 0.44; within 1.04 times in 10 of 10 pairs), and the whole set finished in a
+  median 0.46 of the time. Robosled's queue peaked at 5 to 12 waiting checks a set.
+- **Swap and kills:** with Robosled swap did not grow in any set and memory pressure never reached warn;
+  no check was killed or gave up, and the watchdog stopped nothing.
 
 **The limits of that run.** The load is the one tuned for the earlier 0.15.1 run until no-Robosled sets
 failed checks and Robosled's did not; it was not changed for this one. Six of Vue's tests assert
 wall-clock times and fail under CPU contention in both arms; Robosled gates memory, not CPU. Counting
-them, {{J.vue.K_runs}} of Robosled's 20 Vue runs failed against {{J.vue.F_runs}} of 20 without it, and
-{{J.K.failed_any}} failed checks against {{J.F.failed_any}} overall. Without Robosled the other failures
+them, 14 of Robosled's 20 Vue runs failed against 18 of 20 without it, and
+14 failed checks against 37 overall. Without Robosled the other failures
 are timing under CPU and memory contention together (test timeouts, the 600 s limit), and the run has no
 arm with a plain cap on concurrent jobs, so it does not say how much of the result a job limit alone
 would give: Robosled's queue also cuts CPU concurrency. One machine, one mix, no Rust check, default
-settings. {{J deviations, if any}}
+settings. Docker was 29.10.1 rather than the registered 29.9.3.
 
 ## Nineteen agents in WSL2 on a Windows PC
 

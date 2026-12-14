@@ -14,8 +14,9 @@ Robosled (formerly coreslot) is a memory-aware queue for the heavy commands that
 Four agents each start `cargo test` or `npm test`, each sized for the whole machine: swap fills, the
 laptop freezes, the kernel kills a run
 ([one such report](https://github.com/anthropics/claude-code/issues/101193)).
-<!-- TODO(1.0 runs): one measured sentence from the 16-agent Mac run, e.g. "On a 16 GiB Mac, 16 agents
-started real checks 2 s apart: N failed without Robosled and M with it." -->
+On a 16 GiB Mac, 16 agents started real checks 2 s apart, ten times with Robosled and ten without:
+30 checks failed without it and none with it, six Vue tests that assert wall-clock times counted apart
+([how it was measured](docs/measured.md#sixteen-agents-on-a-16-gib-mac)).
 It manages the commands your agents run, not the agents: it does not shrink Claude Code's or Codex's own memory.
 
 No daemon, no root, and nothing leaves the machine unless you set up a pool, which runs `ssh` to
@@ -102,10 +103,16 @@ label's need is learned from.
 
 ## Measured: parallel agents on a 16 GB Mac and on Linux
 
-<!-- TODO(1.0 runs): five lines, each with its machine and 1.0.0, wording per the verdicts:
-16 agents on the Mac (failed checks per arm, pairs, swap); 19 agents in WSL2 (failed of 190 per arm,
-out-of-memory kills); Linux on GitHub-hosted runners, x86_64 and arm64 (burn-in, per the swapless
-decision); the watchdog demo (3 of 3?); its own cost (share of one core per run). -->
+All on Robosled 1.0.0 with its default settings:
+
+- **16 agents on a 16 GiB MacBook Air:** 30 of 160 checks failed in ten sets without Robosled and none
+  with it, six Vue tests that assert wall-clock times counted apart; fewer failures in 10 of 10 pairs.
+  Swap grew 2.1 to 4.5 GiB a set without it and not at all with it.
+<!-- TODO(1.0 runs): 19 agents in WSL2 (failed of 190 per arm, out-of-memory kills). -->
+- **Linux, four 16 GiB machines** (GitHub-hosted runners and AWS EC2, x86_64 and arm64), with and
+  without swap: in 24 sets no check under Robosled failed or was killed by the kernel; without it every
+  set overloaded.
+<!-- TODO(1.0 runs): the watchdog demo (3 of 3?); its own cost (share of one core per run). -->
 
 How each was run, its limits and every number: [docs/measured.md](docs/measured.md).
 
