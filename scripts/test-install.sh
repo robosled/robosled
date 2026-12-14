@@ -58,14 +58,17 @@ file://*) exec "$REAL_CURL" "$@" ;;
 *) echo "curl shim: unexpected URL $url" >&2; exit 99 ;;
 esac
 EOF
-# gh: `auth token` exits FAKE_GH_AUTH (default 0); `attestation verify` exits 0 only for the
-# repository, signer workflow and tag ref install.sh must bind, or 1 with FAKE_GH_VERIFY=fail.
+# gh: `--version` names FAKE_GH_VERSION (default 2.107.0), and one older than 2.49 has no
+# `attestation`; `auth token` exits FAKE_GH_AUTH (default 0); `attestation verify` exits 0 only for
+# the repository, signer workflow and tag ref install.sh must bind, or 1 with FAKE_GH_VERIFY=fail.
 cat >"$shims/gh" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$*" >>"$GH_LOG"
+v=${FAKE_GH_VERSION:-2.107.0}
 case "$1 $2" in
+"--version ") echo "gh version $v (2026-01-01)"; exit 0 ;;
 "auth token") [ "${FAKE_GH_AUTH:-0}" = 0 ] && echo gho_fake; exit "${FAKE_GH_AUTH:-0}" ;;
-"attestation verify") ;;
+"attestation verify") case $v in 2.[0-9].* | 2.[0-3][0-9].* | 2.4[0-8].*) echo "unknown command" >&2; exit 1 ;; esac ;;
 *) exit 2 ;;
 esac
 [ "${FAKE_GH_VERIFY-}" != fail ] || { echo "gh shim: verification failed" >&2; exit 1; }
@@ -190,6 +193,19 @@ test_unsupported_platform_refused() {
 	says "Darwin arm64, Linux x86_64 and Linux aarch64" || fail "the supported list is not printed"
 }
 
+# gh 2.45 (Ubuntu 24.04's) has no `attestation`; up to 2.101 it folds --source-ref's case and
+# matches --signer-workflow by prefix. Neither is asked; both install as without gh.
+test_old_gh_installs_and_says_unchecked() {
+	for v in 2.45.0 2.101.0; do
+		run_install FAKE_GH_VERSION=$v sh "$install_sh" --version "$tag" --to "$t/bin"
+		[ "$status" = 0 ] || fail "exit $status with gh $v"
+		installed || fail "not installed with gh $v"
+		says "provenance not checked: gh is older than 2.102" || fail "no unchecked line with gh $v"
+		! grep -q '^attestation' "$t/gh.log" || fail "attestation verify was called on gh $v"
+		rm -rf "${t:?}/bin"
+	done
+}
+
 # Review focus: ~/.local/bin missing and not on PATH.
 test_missing_bin_dir_is_created_and_named() {
 	mkdir -p "$t/home/.config/fish"
@@ -225,7 +241,8 @@ test_reinstall_replaces_atomically() {
 
 all="installs_into_to_dir bad_checksum_installs_nothing failed_attestation_installs_nothing
 attestation_binds_repo_workflow_and_tag no_gh_installs_and_says_unchecked
-logged_out_gh_installs_and_says_unchecked unreachable_github_installs_with_warning non_v_tag_refused
+logged_out_gh_installs_and_says_unchecked old_gh_installs_and_says_unchecked
+unreachable_github_installs_with_warning non_v_tag_refused
 unsupported_platform_refused missing_bin_dir_is_created_and_named reinstall_replaces_atomically"
 # shellcheck disable=SC2086 # one test name per word
 [ $# -gt 0 ] || set -- $all
