@@ -95,13 +95,16 @@ it collected: [robosled/evidence,
   machine and swap setting, with and without Robosled taking turns, 600 s limit. With Robosled, in all
   24 sets: no check failed or timed out, the kernel killed nothing, memory stall time (PSI `some`) was
   at most 2.5 s a set, and 4 to 7 checks waited at the queue's peak. Without Robosled every set
-  overloaded, as the kit defines it. On EC2 without swap the kernel's out-of-memory killer killed 2
-  checks in each set and 2 to 4 failed; with swap it grew by 4,030 to 4,095 MiB of the 4 GiB, stall time
-  was 145 to 481 s a set, 4 to 7 checks failed, and the kit's guard (available memory under 128 MiB for
-  60 s) ended 4 of the 6 sets. A GitHub-hosted runner shuts down when the kernel kills a process for
-  memory, so there the kit ended each set without Robosled once available memory stayed under 2 GiB for
-  5 s: it ended all 12 early (swap, where there was any, grew by 1 to 392 MiB; stall time was at most
-  2.4 s a set), and the 7 to 9 checks of each set that had not finished counted as failed.
+  overloaded, as the kit defines it. On EC2 without swap the kit's guard never fired: the kernel's
+  out-of-memory killer killed 2 checks in each set, and 2 to 4 failed (those 2 and up to 2 that exited
+  non-zero); with swap, swap grew by 4,030 to 4,095 MiB of the 4 GiB, stall time was 145 to 481 s a set,
+  and 4 to 7 checks failed a set. The kit's guard (available memory under 128 MiB for 60 s) ended 4 of
+  the 6 sets, and 4 to 6 of the failures in each of those were its own kills: of the 35 failures in the
+  6 sets, 21 were the guard's kills, 7 the kernel's, 1 a timeout and 6 non-zero exits. A GitHub-hosted
+  runner shuts down when the kernel kills a process for memory, so there the kit ended each set without
+  Robosled once available memory stayed under 2 GiB for 5 s: it ended all 12 early (swap, where there
+  was any, grew by 1 to 392 MiB; stall time was at most 2.4 s a set), and its 7 to 9 failures a set are
+  all checks it killed or never started: no check failed on its own, and the kernel killed nothing.
 - **Watchdog.** Three trials per machine and swap setting, each from a fresh state: a label learned a
   256 MiB normal, then three hogs of that label, each growing to 40 % of available memory plus free
   swap, started 1 s apart with `--restart=yes`. With swap, the watchdog stopped the youngest hog in
