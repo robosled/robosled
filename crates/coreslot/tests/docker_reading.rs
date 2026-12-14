@@ -71,7 +71,7 @@ fn pool_from_the_label() {
         Fake::new(&id('b')),
         Fake::new(&id('c')),
     ];
-    cs[0].labels.push(("io.github.shuntman", "runner-3".into()));
+    cs[0].labels.push(("io.github.shuntman", "main".into()));
     cs[1].labels.push(("local-ci-pool", "old".into()));
     cs[1]
         .labels
@@ -80,7 +80,7 @@ fn pool_from_the_label() {
     let rows = rows(reading(desktop(cs)));
     let pools: Vec<_> = rows.iter().map(|r| r.split(' ').nth(4).unwrap()).collect();
     let cut = format!("{:?}", "p".repeat(128));
-    assert_eq!(pools, [r#""runner-3""#, r#""""#, &cut]);
+    assert_eq!(pools, [r#""main""#, r#""""#, &cut]);
 }
 
 /// An engine's strings are kept as its bytes, escapes decoded and not checked as UTF-8, each cut

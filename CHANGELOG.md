@@ -8,6 +8,11 @@ current and the CLI surface.
 
 ## Unreleased
 
+### Changed
+
+- `status --docker` reads a container's pool from shuntman's `io.github.shuntman` label; the old
+  `local-ci-pool` label is no longer read.
+
 ## v0.19.0 (2026-12-10)
 
 `status --json` says how much memory a new request would be admitted with now, for a tool that
