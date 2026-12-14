@@ -108,6 +108,9 @@ pub fn observer_for(
 /// it lacks while a hold is live, then the memory level that holds admissions, then a restart's
 /// wait for calm; empty when none applies. A quiet window (`r`) says until whose end instead.
 pub fn reason_text(r: &WaitReason, snap: &Snapshot, req: &Request) -> String {
+    if *r == WaitReason::MemoryRefresh {
+        return "waiting for a fresh memory reading".into();
+    }
     if *r == WaitReason::Quiet {
         let until = Some(quiet_labels(snap)).filter(|q| !q.is_empty());
         let until = until.unwrap_or_else(|| "a quiet job ends".into());

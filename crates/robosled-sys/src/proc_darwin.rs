@@ -122,25 +122,83 @@ impl ProcTable {
     }
 }
 
+/// A sandbox may deny KERN_PROC_ALL but allow reads of a command and its children.
+/// Walk parent links, not process groups: a worker can create a group of its own.
+/// A denied read fails the listing. Only a child that is gone or left this parent is skipped.
+pub fn command_tree(root: i32) -> io::Result<Vec<ProcEntry>> {
+    let mut entries = Vec::from_iter(walked(root)?);
+    let mut seen = std::collections::HashSet::from([root]);
+    let mut children = vec![0; 32];
+    let mut i = 0;
+    while let Some(parent) = entries.get(i) {
+        let pid = parent.pid;
+        i += 1;
+        for &child in child_pids(pid, &mut children)? {
+            if seen.insert(child)
+                && let Some(row) = walked(child)?
+                && row.ppid == pid
+            {
+                entries.push(row);
+            }
+        }
+    }
+    Ok(entries)
+}
+
+/// pid's entry from its BSD info; `None` when it is gone.
+fn walked(pid: i32) -> io::Result<Option<ProcEntry>> {
+    let raw = match bsdinfo(pid) {
+        Err(e) if e.raw_os_error() == Some(libc::ESRCH) => return Ok(None),
+        raw => raw?,
+    };
+    let at = |t: u64| i64::try_from(t).unwrap_or(i64::MAX);
+    let start = (at(raw.pbi_start_tvsec), at(raw.pbi_start_tvusec));
+    let ppid = raw.pbi_ppid.cast_signed();
+    Ok(Some(proc_entry(
+        pid,
+        ppid,
+        raw.pbi_uid,
+        start,
+        &raw.pbi_comm,
+    )))
+}
+
+/// libproc takes a byte count and returns a pid count. A full buffer may be truncated.
+fn child_pids(pid: i32, buf: &mut Vec<i32>) -> io::Result<&[i32]> {
+    loop {
+        let bytes =
+            c_int::try_from(size_of_val(buf.as_slice())).map_err(|_| invalid("pid buffer"))?;
+        // SAFETY: buf is exclusively borrowed, with capacity for the supplied byte count.
+        let n =
+            libproc(|| unsafe { libc::proc_listchildpids(pid, buf.as_mut_ptr().cast(), bytes) })?;
+        if n < buf.len() {
+            return Ok(&buf[..n]);
+        }
+        buf.resize(buf.len() * 2, 0);
+    }
+}
+
 fn entry(p: &KinfoProc) -> ProcEntry {
+    let start = (p.p_starttime.tv_sec, i64::from(p.p_starttime.tv_usec));
+    proc_entry(p.p_pid, p.e_ppid, p.cr_uid, start, &p.p_comm)
+}
+
+/// An entry named by `comm` up to its first NUL, started at `(seconds, microseconds)`; a start
+/// past `i64` nanoseconds saturates.
+fn proc_entry(pid: i32, ppid: i32, uid: u32, (sec, usec): (i64, i64), comm: &[u8]) -> ProcEntry {
     let mut name = [0; 32];
     let mut name_len = 0;
-    for (to, &b) in name
-        .iter_mut()
-        .zip(p.p_comm.iter().take_while(|&&b| b != 0))
-    {
+    for (to, &b) in name.iter_mut().zip(cut(comm)) {
         *to = b;
         name_len += 1;
     }
-    let start = &p.p_starttime;
-    let start_ns = start
-        .tv_sec
+    let start_ns = sec
         .saturating_mul(1_000_000_000)
-        .saturating_add(i64::from(start.tv_usec) * 1000);
+        .saturating_add(usec.saturating_mul(1000));
     ProcEntry {
-        pid: p.p_pid,
-        ppid: p.e_ppid,
-        uid: p.cr_uid,
+        pid,
+        ppid,
+        uid,
         start_ns,
         name,
         name_len,
@@ -312,16 +370,20 @@ impl BsdInfo {
     }
 }
 
+/// pid's names, from its BSD info.
+pub fn proc_bsd_info(pid: i32) -> io::Result<BsdInfo> {
+    bsdinfo(pid).map(|raw| bsd_info(&raw))
+}
+
 /// pid's `struct proc_bsdinfo`, read whole through `proc_pidinfo(PROC_PIDTBSDINFO)`; a shorter
 /// answer is an error.
-pub fn proc_bsd_info(pid: i32) -> io::Result<BsdInfo> {
-    const PROC_PIDTBSDINFO: c_int = 3;
+fn bsdinfo(pid: i32) -> io::Result<ProcBsdinfo> {
     let mut info = [ProcBsdinfo::default()];
-    if pidinfo(pid, PROC_PIDTBSDINFO, &mut info)? != size_of::<ProcBsdinfo>() {
+    if pidinfo(pid, libc::PROC_PIDTBSDINFO, &mut info)? != size_of::<ProcBsdinfo>() {
         return Err(invalid("short BSD info answer"));
     }
     let [info] = info;
-    Ok(bsd_info(&info))
+    Ok(info)
 }
 
 fn bsd_info(raw: &ProcBsdinfo) -> BsdInfo {
@@ -512,6 +574,40 @@ mod tests {
         assert_eq!(table.raw.capacity(), cap, "a steady table reallocated");
         child.kill().expect("kill");
         child.wait().expect("wait");
+    }
+
+    // A worker can leave its parent's group without leaving the command's tree.
+    // Mutation: stop after listing root's children and the grandchild disappears.
+    #[test]
+    fn scoped_listing_follows_a_worker_into_another_group() {
+        use std::os::unix::process::CommandExt;
+
+        let mut child = Command::new("/bin/sh")
+            .args([
+                "-c",
+                "sleep 30 & worker=$!; echo $worker; read done; kill $worker; wait",
+            ])
+            .process_group(0)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("spawn shell");
+        let mut line = String::new();
+        BufReader::new(child.stdout.take().expect("stdout"))
+            .read_line(&mut line)
+            .expect("worker pid");
+        let worker: i32 = line.trim().parse().expect("worker pid");
+        let me = std::process::id().cast_signed();
+        let entries = command_tree(me);
+        drop(child.stdin.take());
+        child.wait().expect("wait");
+        let entries = entries.expect("listing");
+        assert!(
+            entries
+                .iter()
+                .any(|e| e.pid == worker && e.ppid == pid(&child))
+        );
+        assert!(entries.iter().any(|e| e.pid == pid(&child) && e.ppid == me));
     }
 
     const CHILD_ENV: &str = "ROBOSLED_SYS_TEST_TOUCH_64_MIB";

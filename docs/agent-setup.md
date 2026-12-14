@@ -73,3 +73,9 @@ robosled doctor
 
 Its `agents` section says, for Claude Code and Codex, whether the plugin is installed, and whether the
 `python3` the hook runs with is new enough. It never changes the exit status.
+
+Run this check inside the same sandbox the agent uses for builds. On macOS a sandbox can
+allow Robosled to measure the command and its workers while denying the full process list.
+It may also allow a cached Mach memory reading while denying swap counters. In that case
+admission can work even though the watchdog cannot detect memory danger. Near the limit,
+a concurrent job may wait for a fresh reading or exit 75 with `--no-wait`.

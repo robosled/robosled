@@ -304,10 +304,12 @@ Two readings of the machine decide admission, both in MiB:
   `/proc/meminfo` on Linux, never a cgroup's limit. On another system, the system's physical
   memory; a client that cannot obtain it treats that as a state error.
 - **`headroom`**, the memory the kernel can hand out now without paging anonymous memory out. On
-  macOS, the free, speculative, purgeable and file-backed pageable pages times the page size. On
-  Linux, `MemAvailable` of `/proc/meminfo`, and inside a memory-limited cgroup v2 at most the room
-  under the tightest limit, the least `memory.max` less `memory.current` of the client's cgroup and
-  its ancestors. A headroom that cannot be read is **unknown**.
+  macOS, the free, speculative, purgeable and file-backed pageable pages times the page size.
+  When the VM sysctls are unavailable, a client can use Mach `HOST_VM_INFO64`: its free count
+  includes speculative pages. The kernel may return a cached sample (section 12.1). On Linux,
+  `MemAvailable` of `/proc/meminfo`, and inside a memory-limited cgroup v2 at most the room under
+  the tightest limit, the least `memory.max` less `memory.current` of the client's cgroup and its
+  ancestors. A headroom that cannot be read is **unknown**.
 
 A client reads both at every admission attempt (section 12.1). The **cold start** need, for a label
 nothing is known of, is `max(1, min(4096, memory / 4))` MiB.
@@ -1086,6 +1088,15 @@ Inside the section the head, a waiter that may pass it (section 10.3) or a conta
    ticket descriptor, unlinks its ticket and its order override and start request if it has
    them, bumps `gen`, and leaves the section.
 
+**Cached memory readings (step 4).** On macOS, when a hold is live and a Mach reading
+would admit the request with less room left than one cold start (section 5.1), the reference
+client checks that the sample has advanced. It uses the cumulative page fault count in the
+same snapshot. A different count from the previous attempt of this ticket suffices.
+Otherwise it reads again and uses the lower headroom. If the count is still the same or
+the second read failed, it leaves the section and waits for the next ordinary attempt.
+A live sysctl reading needs no such check. The margin decides whether to recheck and does
+not subtract from the room. A change larger than the margin can still outrun a cached sample.
+
 **The confirmation (step 6a).** A footprint is its run's last write, up to a few seconds old, while
 the headroom is read now: memory a run has just freed would count both as free and as still used.
 So a client that can read the process table SHOULD, after every other test has passed, before step
@@ -1449,7 +1460,8 @@ empty variable is absent), in this order:
    anything. It passes its parent's descriptor on unchanged and sets nothing. A hold that is malformed, dead, gone or
    not an ancestor's, or a `$S` that cannot be resolved, makes the run an ordinary request: a
    parent that holds the budget is always an ancestor whose hold is live. (When the process table
-   cannot be read, the CLI takes the hold's pid for an ancestor's.)
+   cannot be read, a sandbox's denial included, the CLI takes the hold's pid for an ancestor's: a
+   walk below the hold, section 20, cannot see a broken parent link and does not decide this.)
 3. Otherwise it is an ordinary request.
 
 A pass-through, valid (rule 2) or unbudgeted (rule 1), enters no section and writes nothing under
@@ -1538,13 +1550,17 @@ not read, was the first or came across a gap adds nothing. A writer omits the ke
 zero (no tick, every gate open or unread, or no time). It is the only source of a label's normal share
 (section 23.3).
 
-The memory key `mem_peak_kib` is OPTIONAL too, under the same rule: a writer omits what it does not know, and a reader treats an absent key as
-unknown. A writer that samples reads the private memory of the command and every descendant every
-1 s while the command runs, and sums it: on macOS each process's physical footprint; on Linux
-each process's `RssAnon` plus `VmSwap` from `/proc/<pid>/status`, with the largest `RssShmem`
-among them added once, since shared memory is held once. A process that exits between the listing
-and its reading is skipped. `mem_peak_kib` is the largest sum, or the rusage's `ru_maxrss` when no
-reading succeeded or that is larger.
+The memory key `mem_peak_kib` is OPTIONAL too, under the same rule: a writer omits what it does not
+know, and a reader treats an absent key as unknown. A writer that samples reads the private memory
+of the command and every descendant every 1 s while the command runs, and sums it: on macOS each
+process's physical footprint; on Linux each process's `RssAnon` plus `VmSwap` from
+`/proc/<pid>/status`, with the largest `RssShmem` among them added once, since shared memory is held
+once. A process that exits between the listing and its reading is skipped. On macOS, if the
+system-wide listing is denied, a sampler may instead walk the command's descendants by parent,
+checking each parent link and the command's start time. A denied branch makes that sample
+unavailable. This walk measures the command only and does not replace a system-wide listing for
+liveness, signalling or a nested run's ancestry (section 18). `mem_peak_kib` is the largest sum, or
+the rusage's `ru_maxrss` when no reading succeeded or that is larger.
 
 The key `mem_sustained_kib` is OPTIONAL too, under the same rule. A writer that ticks (section 23.1)
 takes, at each watch tick of the shared period, that tick's sum; over every 5 consecutive ticks

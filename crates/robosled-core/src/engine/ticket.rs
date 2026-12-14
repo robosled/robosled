@@ -59,6 +59,8 @@ pub struct Ticket<'e> {
     request: Request,
     arrival: WallNs,
     history: History,
+    /// Last cached Mach sample seen by this waiter alone.
+    last_faults: Option<u64>,
     /// The clocks of the last refresh.
     refreshed: (MonoNs, WallNs),
     /// A refresh gap above the stall time is owed a `gen` bump.
@@ -153,6 +155,7 @@ impl Engine {
             request: req.clone(),
             arrival,
             history: History::default(),
+            last_faults: None,
             refreshed: (clock.mono, arrival),
             need_bump: false,
             next_election: MonoNs(0),
@@ -293,11 +296,8 @@ impl<'e> Ticket<'e> {
         let mut snap = Snapshot::queue_only(Vec::new(), clock);
         if !forced {
             // An invalid configuration or an unknown memory is the attempt's state error.
-            let reading = self
-                .engine
-                .config()
-                .and_then(|c| Ok((c, config::machine()?)));
-            let (cfg, m) = reading.map_err(Refusal::Strict)?;
+            let cfg = self.engine.config().map_err(Refusal::Strict)?;
+            let (mut m, faults) = config::file::machine_sample().map_err(Refusal::Strict)?;
             let live = sec.live_holds().map_err(Refusal::Strict)?.0;
             let quiet = self.engine.store().marks(Entry::Quiet);
             let quiet = quiet.map_err(Refusal::Strict)?;
@@ -306,7 +306,31 @@ impl<'e> Ticket<'e> {
                 hold_view(h, clock.wall, m.total, None, (marked, false))
             };
             snap.holds = live.iter().map(view).collect();
-            snap.mem = Some(mem_view(&cfg, &m, &live, clock.wall));
+            let mut mem = mem_view(&cfg, &m, &live, clock.wall);
+            if let Some(first) = faults {
+                let room = if self.request.real_memory {
+                    mem.real_room
+                } else {
+                    mem.room
+                };
+                let close = !live.is_empty()
+                    && !snap.holds.iter().any(|hold| hold.quiet)
+                    && room.is_some_and(|room| needs_refresh(room, self.request.need, m.total));
+                if repeated_sample(
+                    &mut self.last_faults,
+                    first,
+                    close,
+                    &mut m.headroom,
+                    crate::memsample::headroom_sample,
+                ) {
+                    self.last = (WaitReason::MemoryRefresh, None);
+                    return Ok(None);
+                }
+                if m.headroom != mem.headroom {
+                    mem = mem_view(&cfg, &m, &live, clock.wall);
+                }
+            }
+            snap.mem = Some(mem);
             snap.live = live;
             if let Some(why) = held_back(&snap, &self.request) {
                 self.last = (why, None);
@@ -588,6 +612,35 @@ impl<'e> Ticket<'e> {
     }
 }
 
+/// Do not defer a start over a cached reading if there would still be room
+/// for another cold start. This is a margin for a recheck, never a reservation.
+fn needs_refresh(room: i64, need: Mib, total: Mib) -> bool {
+    let spare = i128::from(room) - i128::from(need.0);
+    spare >= 0 && spare < i128::from(crate::spec::cold_start_mib(total).0)
+}
+
+/// Track the last Mach reading even when another gate will defer this attempt.
+/// For a close decision require a change since the previous observation or a fresh
+/// second reading inside this attempt. A cached reply sends the waiter back through
+/// its usual election and backoff. Never sleep while holding the admission lock.
+fn repeated_sample(
+    previous: &mut Option<u64>,
+    first: u64,
+    close: bool,
+    headroom: &mut Option<Mib>,
+    reread: impl FnOnce() -> Option<(Mib, Option<u64>)>,
+) -> bool {
+    if previous.replace(first).is_some_and(|old| old != first) || !close {
+        return false;
+    }
+    let Some((next, faults)) = reread() else {
+        return true;
+    };
+    *headroom = headroom.map(|h| h.min(next));
+    *previous = faults;
+    faults == Some(first)
+}
+
 /// Removes the ticket `name`, whose lock is gone, and the side files `job`'s step removes, then
 /// bumps `gen` whatever was removed (an extra wake is harmless); the first error once all three
 /// were tried.
@@ -737,6 +790,63 @@ pub(crate) mod tests {
     use crate::wire::files::Cancel;
 
     const MS: u64 = 1_000_000;
+
+    // Mutation: include an exact cold start in the margin by changing < to <=.
+    #[test]
+    fn refresh_margin_tracks_cold_start() {
+        assert!(!needs_refresh(1023, Mib(1024), Mib(49152)));
+        assert!(needs_refresh(5119, Mib(1024), Mib(49152)));
+        assert!(!needs_refresh(5120, Mib(1024), Mib(49152)));
+        assert!(!needs_refresh(3072, Mib(1024), Mib(8192)));
+    }
+
+    // Mutation: accept duplicate samples, ignore an intervening decrease, or require
+    // two fresh calls on every attempt even after the sample advanced between elections.
+    #[test]
+    fn a_cached_sample_waits_until_advance() {
+        let mut previous = None;
+        let mut room = Some(Mib(4096));
+        let cached = || Some((Mib(4096), Some(7)));
+        assert!(repeated_sample(&mut previous, 7, true, &mut room, cached));
+        assert!(repeated_sample(&mut previous, 7, true, &mut room, cached));
+        assert!(!repeated_sample(
+            &mut previous,
+            8,
+            true,
+            &mut room,
+            || unreachable!()
+        ));
+        assert!(!repeated_sample(
+            &mut previous,
+            8,
+            true,
+            &mut room,
+            || Some((Mib(128), Some(9)))
+        ));
+        assert_eq!(room, Some(Mib(128)));
+    }
+
+    // Mutation: remember only the first reading when a later gate defers admission.
+    #[test]
+    fn a_reread_counts_as_the_last_observation() {
+        let mut previous = None;
+        let mut room = Some(Mib(4096));
+        let next = || Some((Mib(4096), Some(8)));
+        assert!(!repeated_sample(&mut previous, 7, true, &mut room, next));
+        assert!(repeated_sample(&mut previous, 8, true, &mut room, next));
+
+        // A shortfall needs no reread, but the next election must still see a change.
+        assert!(!repeated_sample(
+            &mut previous,
+            9,
+            false,
+            &mut room,
+            || unreachable!()
+        ));
+        assert!(repeated_sample(&mut previous, 9, true, &mut room, || Some(
+            (Mib(4096), Some(9))
+        )));
+    }
 
     /// An engine over a new state directory, with `config` as its configuration when not empty.
     pub(crate) fn engine(s: &Scratch, config: &str) -> Engine {

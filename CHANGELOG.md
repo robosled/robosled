@@ -8,6 +8,17 @@ release could change anything, and this file says what it changed.
 
 ## Unreleased
 
+### Fixed
+
+- On macOS, agents whose sandbox denies the VM sysctls can now use Mach memory readings.
+  With another job running, Robosled waits for a new sample when a cached reading would
+  leave less than one cold start free. A job using `--no-wait` can refuse in that case. Such a
+  wait shows as the reason `memory_refresh` in telemetry and as "waiting for a fresh memory
+  reading" in `status`. `status` and `doctor` now report the headroom inside such a sandbox too.
+- When macOS denies the system-wide process list but allows access to the command's
+  descendants, Robosled now measures their combined footprint for the live reservation
+  and the next run of the same label.
+
 ## v1.0.0 (2026-12-14)
 
 coreslot is now **Robosled**, and this is its first release under the name. From 1.0.0 the on-disk

@@ -112,11 +112,18 @@ fn parsed(data: Vec<u8>) -> Result<Config, String> {
 
 /// The machine's memory; the test hook's headroom replaces the kernel's.
 pub fn machine() -> Result<Machine, StateError> {
+    machine_sample().map(|(m, _)| m)
+}
+
+pub(crate) fn machine_sample() -> Result<(Machine, Option<u64>), StateError> {
     let total = memsample::mem_total().ok_or_else(|| StateError::Machine {
         detail: "the physical memory cannot be read".into(),
     })?;
-    let headroom = hooks::headroom_override().or_else(memsample::headroom);
-    Ok(Machine { total, headroom })
+    let sample = hooks::headroom_override()
+        .map(|mib| (mib, None))
+        .or_else(memsample::headroom_sample);
+    let (headroom, marker) = sample.unzip();
+    Ok((Machine { total, headroom }, marker.flatten()))
 }
 
 const READ: OpenHow = OpenHow {
