@@ -1,7 +1,8 @@
 # robosled for Claude Code and Codex
 
-One plugin with one `PreToolUse` hook, for Claude Code and Codex. When an agent is about to run
-a heavy test or build command bare, the hook refuses it once and offers the same command back under robosled:
+One plugin with one `PreToolUse` hook, for Claude Code and Codex. When an agent is about to run a
+heavy test or build command bare, the hook refuses it once and offers the same command back under
+robosled:
 
 ```text
 agent:   go test -race ./...
@@ -11,14 +12,14 @@ hook:    robosled: several agents share this machine's memory, and this command 
 agent:   robosled run --restart=yes -- go test -race ./...
 ```
 
-The offered command starts when the machine has the memory for it, so four sessions that each
-start a test suite do not pile four suites onto a machine that is already short; if memory still
-runs out, robosled stops the newest commands and restarts them by itself, which `--restart=yes`
-allows: every command the hook recognises is a test suite or a build, safe to kill at any moment
-and run again from scratch. The refusal tells the agent to change it to `--restart=no` when the
-tests or their setup or teardown scripts touch a shared database, external services or shared
-files. robosled labels the command on its own, so the offer carries no label. It goes through your permission rules like any
-command you type: the hook only refuses, it never approves anything.
+The offered command starts when the machine has the memory for it, so four sessions that each start
+a test suite do not pile four suites onto a machine that is already short; if memory still runs out,
+robosled stops the newest commands and restarts them by itself, which `--restart=yes` allows: every
+command the hook recognises is a test suite or a build, safe to kill at any moment and run again
+from scratch. The refusal tells the agent to change it to `--restart=no` when the tests or their
+setup or teardown scripts touch a shared database, external services or shared files. robosled
+labels the command on its own, so the offer carries no label. It goes through your permission rules
+like any command you type: the hook only refuses, it never approves anything.
 
 ## Install
 
@@ -55,9 +56,9 @@ codex plugin marketplace add robosled/robosled
 codex plugin add robosled@robosled
 ```
 
-Codex runs a plugin's hook only once you trust it in `/hooks`, and it ties that trust to the plugin's
-files: trust it after installing, and again after each update. Each Codex
-subagent is refused once, like each Claude Code subagent.
+Codex runs a plugin's hook only once you trust it in `/hooks`, and it ties that trust to the
+plugin's files: trust it after installing, and again after each update. Each Codex subagent is
+refused once, like each Claude Code subagent.
 
 ### Without the plugin system
 
@@ -81,13 +82,13 @@ Clone the repository and register the hook yourself, in Claude Code's user `sett
 
 ## What counts as heavy
 
-[`hooks/shapes.json`](hooks/shapes.json) lists the commands the hook recognises: `go test ./...`, `cargo test` / `build` / `nextest` / `clippy`, pytest with
-`-n`, `jest`, `vitest` and the `npm`/`pnpm`/`yarn`/`bun` test scripts, and `bazel test` / `build`.
-`make -j`, Gradle and `xcodebuild` are not in it: their targets can deploy, migrate or upload,
-which must not run twice. A shape matches a command whose words begin with one of
-its `programs` (a path such as `.venv/bin/pytest` may also be written `./.venv/bin/pytest`) and,
-when it lists `requires`, that has a later word equal to or starting with one of them (`-j` takes
-`-j8`).
+[`hooks/shapes.json`](hooks/shapes.json) lists the commands the hook recognises: `go test ./...`,
+`cargo test` / `build` / `nextest` / `clippy`, pytest with `-n`, `jest`, `vitest` and the
+`npm`/`pnpm`/`yarn`/`bun` test scripts, and `bazel test` / `build`. `make -j`, Gradle and
+`xcodebuild` are not in it: their targets can deploy, migrate or upload, which must not run twice. A
+shape matches a command whose words begin with one of its `programs` (a path such as
+`.venv/bin/pytest` may also be written `./.venv/bin/pytest`) and, when it lists `requires`, that has
+a later word equal to or starting with one of them (`-j` takes `-j8`).
 
 To change the list, copy the file to `~/.config/robosled/claude-code-shapes.json` and edit it;
 when that file exists it replaces the defaults. The hook offers every shape with `--restart=yes`,
@@ -124,8 +125,8 @@ every file whose last refusal is more than seven days old.
 
 Two things to know about a waiting command:
 
-- The wait counts against the agent's shell tool timeout. When memory is short, a suite that waited for
-  it may need a longer timeout than the same suite run bare: run it in the background or raise
+- The wait counts against the agent's shell tool timeout. When memory is short, a suite that waited
+  for it may need a longer timeout than the same suite run bare: run it in the background or raise
   the limit.
 - When memory runs short, robosled stops the newest commands and restarts them by itself, so a
   command it stopped may run twice. Run a command that must never run twice with
