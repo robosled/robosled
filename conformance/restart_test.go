@@ -142,8 +142,8 @@ func TestGiveUpAfterThreeStops(t *testing.T) {
 			b.ExitCode(c.code)
 			out := b.Stderr()
 			marker := strings.Index(out, "coreslot: gave up after 3 memory stops (run ")
-			if marker < 0 || strings.Count(out, "restarts it by itself") != 2 ||
-				strings.LastIndex(out, "restarts it by itself") > marker {
+			if marker < 0 || strings.Count(out, "so coreslot runs it again by itself; do not run it again") != 2 ||
+				strings.LastIndex(out, "so coreslot runs it again by itself; do not run it again") > marker {
 				t.Errorf("stderr:\n%s\nwant two restart notices, then the marker line", out)
 			}
 			if n := strings.Count(out[:marker], "the whole machine ran out of memory (swap nearly full); free memory outside coreslot"); n != 2 {

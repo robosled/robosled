@@ -27,6 +27,9 @@ use support::{BOUND, Run, Scratch, calm, floor, until};
 const WAIT: &str = "i=0; while [ ! -e \"$0\" ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done";
 /// A room of 1000 MiB in a headroom of 4096 MiB, kept by the test hook's reserve, and telemetry on.
 const CONFIG: &str = "[memory]\nreserve = \"3096M\"\n[telemetry]\nenabled = true\n";
+/// What a memory stop's line ends with.
+const NOT_A_FAILURE: &str = ". This is not a failure of its code: it was declared restartable \
+(--restart=yes), so coreslot runs it again by itself; do not run it again";
 /// The ask after a floor stop.
 const ASK: &str = "the whole machine ran out of memory (swap nearly full); free memory outside coreslot (close something)\n";
 
@@ -44,6 +47,7 @@ fn scratch(name: &str) -> Scratch {
 impl Scratch {
     /// `coreslot run --restart=yes --mem MEM --label LABEL FLAGS -- /bin/sh -c WAIT RELEASE`, with
     /// no coreslot context inherited, its stderr in a file; the file `RELEASE` ends the command.
+    /// An empty `MEM` gives no `--mem`.
     fn start(&self, label: &str, mem: &str, flags: &[&str]) -> Run {
         self.start_with(label, mem, flags, &[])
     }
@@ -54,7 +58,10 @@ impl Scratch {
         cmd.env("CORESLOT_TESTHOOK_HEADROOM_MIB", "4096");
         cmd.envs(vars.iter().copied());
         let (release, err) = (self.0.join(format!("{label}.release")), self.0.join(label));
-        cmd.args(["run", "--restart=yes", "--mem", mem, "--label", label]);
+        cmd.args(["run", "--restart=yes", "--label", label]);
+        if !mem.is_empty() {
+            cmd.args(["--mem", mem]);
+        }
         cmd.args(flags);
         cmd.args(["--", "/bin/sh", "-c", WAIT]).arg(&release);
         cmd.stdin(Stdio::null())
@@ -169,15 +176,55 @@ impl Run {
     }
 }
 
+/// L, which waited behind A, ends with its peak and what its label's next run reserves: the p90
+/// of the sustained figures over the window its own record has just joined, which drops the oldest
+/// of 20 logged runs. The log makes that 276 MiB, while L was granted 376 MiB and the p90 of the
+/// peaks is 1.3 GiB. Mutations: print the granted need; print `peak_need_of`.
+#[test]
+fn waited_run_prints_learned_summary() {
+    let s = scratch("learned");
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(s.state().join("log"))
+        .unwrap();
+    let peak = |i: usize| [1500u64, 1400].get(i).copied().unwrap_or(1300) << 10;
+    let line = |i| {
+        format!(
+            r#"{{"time_ns":{},"label":"L","waited_s":0,"ran_s":1,"mem_peak_kib":{},"mem_sustained_kib":1,"exit":0,"fail_open":""}}"#,
+            1_700_000_000_000_000_000 + i,
+            peak(i as usize)
+        )
+    };
+    let log: String = (0..20u64).map(|i| line(i) + "\n").collect();
+    std::fs::write(s.state().join("log/runs.jsonl"), log).unwrap();
+    s.readings(&calm(0));
+    let a = s.start("A", "900M", &[]);
+    s.ticked("A", 0);
+    let l = s.start("L", "", &[]);
+    until("L's wait", || {
+        l.stderr().contains("waiting for mem 376 MiB")
+    });
+    assert_eq!(a.finish(), 0, "{}", a.stderr());
+    assert_eq!(l.finish(), 0, "{}", l.stderr());
+    let err = l.stderr();
+    let last = err.lines().last().unwrap_or_default();
+    let ok = last.starts_with("coreslot: L peaked at ");
+    assert!(
+        ok && last.ends_with("; its next run reserves 276 MiB"),
+        "{err}"
+    );
+}
+
 /// B, stopped at the floor, returns to the queue at its first arrival: ahead of C, which arrived
 /// after it and waits for room. With A's run paused, no command's run ticks: B's wait takes its
 /// own part in the tick, sees the machine calm and starts B again, under a new hold that keeps
 /// B's arrival and counts its stop, while C still waits. B's run then ends as its command did, and
 /// leaves a run-log line for each attempt, the stopped one with its stop and every documented key
 /// in the finished one, and its events, joined by its run, in the order of a stop and a restart,
-/// each with its keys. Mutations: return to the queue at the time of the stop (B's ticket sorts
-/// behind C's); no tick of the wait's own (B never starts again); log the stopped attempt with no
-/// stop; write `admitted` before `enqueue`; no `reason_s`.
+/// each with its keys, and ends with its summary, its `--mem` fixed. Mutations: return to the
+/// queue at the time of the stop (B's ticket sorts behind C's); no tick of the wait's own (B never
+/// starts again); log the stopped attempt with no stop; write `admitted` before `enqueue`; no
+/// `reason_s`; no summary after a stop.
 #[test]
 fn a_run_stopped_once_returns_at_its_first_arrival_and_finishes() {
     let s = scratch("once");
@@ -202,6 +249,8 @@ fn a_run_stopped_once_returns_at_its_first_arrival_and_finishes() {
     assert_eq!(again.arrival_ns, first, "{}", b.stderr());
     assert_eq!(s.queue(), ["C"], "C still waits");
     assert_eq!(b.finish(), 0, "{}", b.stderr());
+    let end = "; its need is fixed at 300 MiB\n";
+    assert!(b.stderr().ends_with(end), "{}", b.stderr());
     a.signal("CONT");
     assert_eq!(a.finish(), 0, "{}", a.stderr());
     assert_eq!(c.finish(), 0, "{}", c.stderr());
@@ -236,9 +285,10 @@ fn a_run_stopped_once_returns_at_its_first_arrival_and_finishes() {
     assert_eq!(of("admitted")["headroom_mib"], 4096, "{events:#?}");
 }
 
-/// B stopped a third time gives up: two restart notices, then the marker line first in the
-/// give-up, each stop's reason and the ask to free memory outside coreslot, with the refusal code.
-/// Mutation: give up after the fourth stop (B waits on).
+/// B stopped a third time gives up: two restart notices, each saying the stop is no failure of
+/// its code, then the marker line first in the give-up, each stop's reason and the ask to free
+/// memory outside coreslot, with the refusal code. Mutations: give up after the fourth stop (B
+/// waits on); the notice's old text (no `not a failure`).
 #[test]
 fn a_run_stopped_three_times_gives_up() {
     let s = scratch("thrice");
@@ -261,8 +311,9 @@ fn a_run_stopped_three_times_gives_up() {
     let marker = err
         .find("coreslot: gave up after 3 memory stops (run ")
         .expect(&err);
-    assert_eq!(err.matches("restarts it by itself").count(), 2, "{err}");
-    assert!(err.rfind("restarts it by itself") < Some(marker), "{err}");
+    let notice = format!("{} before it comes back{NOT_A_FAILURE}\n", ASK.trim_end());
+    assert_eq!(err.matches(&notice).count(), 2, "{err}");
+    assert!(err.rfind(&notice) < Some(marker), "{err}");
     let block = &err[marker..];
     for want in [
         "\ncoreslot: stop 1: swap room under the floor, at ",

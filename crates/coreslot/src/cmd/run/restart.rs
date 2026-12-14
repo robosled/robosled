@@ -11,13 +11,14 @@ use coreslot_core::engine::nested::NestedMiss;
 use coreslot_core::engine::report::Snapshot;
 use coreslot_core::engine::ticket::Waiting;
 use coreslot_core::runstats;
-use coreslot_core::spec::{Kib, MAX_NEED_MIB, MAX_STOPS, Mib, Request};
+use coreslot_core::spec::{Kib, MAX_NEED_MIB, MAX_STOPS, Mib, Request, Untrusted};
 use coreslot_core::telemetry::{Event, Fields};
 use coreslot_core::wire::names::TicketName;
 
 use super::child::Launch;
 use super::failopen::{self, Outside};
-use super::record::{Record, on_timeout, signal_name};
+use super::line::{Next, summary_line};
+use super::record::{Ended, Record, on_timeout, signal_name};
 use super::request::{Asked, NeedSource};
 use super::signals::SIGINT;
 use super::tick::Shared;
@@ -57,6 +58,8 @@ pub fn queued(
     let (mut reasons, mut floor, mut least) = (Vec::new(), false, Mib(0));
     let cmd = command_text(&opts.argv);
     let mut kept = Kept::default();
+    // Whether the run printed a waiting line, after which it ends with its summary.
+    let mut said = false;
     loop {
         rec.attempt(u32::try_from(reasons.len()).unwrap_or(MAX_STOPS) + 1);
         // A run sent to a peer and lost before its command started there waits again in the
@@ -72,6 +75,7 @@ pub fn queued(
                 tick,
                 miss,
                 awaiting: awaiting.as_mut(),
+                said: &mut said,
             };
             // The pool's sessions end with the wait, however it ends; a restart is never offered.
             let waited = if reasons.is_empty()
@@ -127,7 +131,7 @@ pub fn queued(
         rec.admitted(engine, &grant, &req);
         let (first, name) = (grant.arrival_ns, grant.name.clone());
         let stops = reasons.len();
-        let e = super::run_granted(
+        let mut e = super::run_granted(
             io,
             launch,
             (engine, grant),
@@ -136,10 +140,11 @@ pub fn queued(
             (&mut rec, stops),
         );
         let killed = e.killed();
-        let Some(m) = e.measured.filter(|_| killed) else {
-            return e.status;
-        };
-        let Some(stopped) = m.stopped else {
+        let stop = e.measured.as_mut().filter(|_| killed);
+        let Some(stopped) = stop.and_then(|m| m.stopped.take()) else {
+            if said || !reasons.is_empty() {
+                summary(io, engine, asked, &e);
+            }
             return e.status;
         };
         reasons.push(stopped.why);
@@ -167,16 +172,17 @@ pub fn queued(
         let back = if ask.is_empty() { "" } else { &back };
         let n = reasons.len();
         let _ = io.err(&format!(
-            "coreslot: memory stop {n} of {MAX_STOPS}: {cmd} was stopped ({why}){back}; it was \
-             declared restartable (--restart=yes), so coreslot restarts it by itself; do not run \
-             it again"
+            "coreslot: memory stop {n} of {MAX_STOPS}: {cmd} was stopped ({why}){back}. This is not \
+             a failure of its code: it was declared restartable (--restart=yes), so coreslot runs \
+             it again by itself; do not run it again"
         ));
         if asked.source == NeedSource::Learned && n == 1 {
             // A learned need comes back with the label's bursts reserved.
             let runs = engine.store().read_runs_of(&req.label).unwrap_or_default();
             least = runstats::peak_need_of(&runstats::of(&req.label, &runs)).unwrap_or(Mib(0));
         }
-        let need = restart_need(m.peak.max, asked.request.need.max(least));
+        let peak = e.measured.and_then(|m| m.peak.max);
+        let need = restart_need(peak, asked.request.need.max(least));
         (req.need, req.restart, req.arrival) = (need.min(Mib(MAX_NEED_MIB)), true, Some(first));
         source = "restart_peak";
     }
@@ -252,6 +258,8 @@ struct Steps<'r, 'e> {
     miss: Option<NestedMiss>,
     /// Under `--await`, until the first start.
     awaiting: Option<&'r mut Await>,
+    /// Set once a waiting line reaches stderr, which under `--await` it does not.
+    said: &'r mut bool,
 }
 
 impl Around for Steps<'_, '_> {
@@ -275,15 +283,40 @@ impl Around for Steps<'_, '_> {
 
     fn line(&mut self, w: &Waiting, snap: Option<&Snapshot>) {
         self.rec.waiting(self.req, w, snap);
-        if let Some(a) = &mut self.awaiting {
-            let arrival = self.req.arrival.and_then(|a| u64::try_from(a.0).ok());
-            a.say(&format!(
-                "wait {} {}",
-                or_dash(w.expected.map(|e| e.as_secs())),
-                or_dash(arrival)
-            ));
-        }
+        let Some(a) = &mut self.awaiting else {
+            *self.said = true;
+            return;
+        };
+        let arrival = self.req.arrival.and_then(|a| u64::try_from(a.0).ok());
+        a.say(&format!(
+            "wait {} {}",
+            or_dash(w.expected.map(|e| e.as_secs())),
+            or_dash(arrival)
+        ));
     }
+}
+
+/// Says what the run of `asked`, ended as `e` after a wait or a stop, peaked at and what its
+/// label's next run reserves: its fixed need, or what admission learns from the run log the run's
+/// record has just joined. Nothing without a peak or a learned need.
+fn summary(io: &mut Io, engine: &Engine, asked: &Asked, e: &Ended) {
+    let rss = e.started.and_then(|s| s.1?.max_rss_kib).map(Kib);
+    let Some(peak) = e.measured.as_ref().and_then(|m| m.peak.max).max(rss) else {
+        return;
+    };
+    let label = &asked.request.label;
+    let next = match asked.source {
+        NeedSource::Flag | NeedSource::Pin => Next::Fixed(asked.request.need),
+        _ => {
+            let runs = engine.store().read_runs_of(label).unwrap_or_default();
+            let Some(need) = runstats::need_of(&runstats::of(label, &runs)) else {
+                return;
+            };
+            Next::Learned(need)
+        }
+    };
+    let label = Untrusted::new(label.as_bytes().to_vec());
+    let _ = io.err(&summary_line(&label, Mib(peak.0.div_ceil(1024)), next));
 }
 
 /// The need of a stopped command coming back: the larger of its `peak` before the stop, rounded

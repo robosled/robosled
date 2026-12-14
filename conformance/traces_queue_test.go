@@ -809,11 +809,13 @@ func TestOversizeRunsAlone(t *testing.T) {
 	noHold(t, e, "Y", "Y ran beside the oversized run")
 	e.ReleaseChild("O")
 	o.ExitCode(0)
-	// The notice comes once, first; the wait that follows opens with its line and the reason.
+	// The notice comes once, first; the wait that follows opens with its line and the reason;
+	// the run, having waited, ends with its summary.
 	if !regexp.MustCompile(`^coreslot: needs 2 GiB, more than the \d+(\.\d)? [MG]iB the machine has above its reserve; starts only when no other coreslot job runs and the reserve is free\n` +
-		`coreslot: waiting for mem 2 GiB: position 1 \([^)]*\); needs 2 GiB, \d+ MiB free; holders: X pid \d+ mem 128 MiB \([^)]*\); if your tool has a time limit, [^\n]*\n$`).
+		`coreslot: waiting for mem 2 GiB: position 1 \([^)]*\); needs 2 GiB, \d+ MiB free; holders: X pid \d+ mem 128 MiB \([^)]*\); if your tool has a time limit, [^\n]*\n` +
+		`coreslot: O peaked at [^;\n]+; its need is fixed at 2 GiB\n$`).
 		MatchString(o.Stderr()) {
-		t.Errorf("stderr %q, want the oversize notice once, then the first waiting line", o.Stderr())
+		t.Errorf("stderr %q, want the oversize notice once, the first waiting line, then the summary", o.Stderr())
 	}
 	e.WaitHold("Y", startWait)
 	e.ReleaseChild("Y")
