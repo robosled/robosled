@@ -63,9 +63,10 @@ one held in 10 of 10 pairs. The records:
   available memory stays under 128 MiB for 180 s, so the VM does not freeze, and counts its unfinished
   checks as failed; it ended 2 of the 10 sets. 9 more VS Code type checks reached the 600 s limit, and 15
   exited non-zero from their tests. Robosled's 2 failures were both in one set and neither was a memory event: a
-  SQLAlchemy test that also failed in 4 of the sets without Robosled, and one of Vue's timing assertions.
-- **With Robosled (P2, P4)** swap did not grow in any set, memory stall time (PSI `some`) was at most
-  0.1 s a set against a median 108 s without it (32 to 195 s), the kernel killed nothing, and the
+  case of a SQLAlchemy concurrency test that also failed in 2 of the sets without Robosled (another case
+  of the same test failed in 2 more), and one of Vue's timing assertions.
+- **With Robosled (P2, P4)** swap in use did not grow in any set, and the kernel swapped out 2 and 7
+  pages in two sets and none in the other eight; memory stall time (PSI `some`) was at most 0.11 s a set against a median 108 s without it (32 to 195 s), the kernel killed nothing, and the
   watchdog stopped nothing. Its queue peaked at 8 to 11 waiting checks a set.
 - **Time (P3):** the whole set finished in a median 499.1 s with Robosled against 537.6 s without it,
   within the registered bound of 1.25 times in 10 of 10 pairs. The mean time from an agent's arrival to
@@ -74,12 +75,15 @@ one held in 10 of 10 pairs. The records:
 **The limits of that run.** One VM on a Windows PC that a person also uses; one mix, tuned on the same
 host for the earlier 0.15.1 run until checks without Robosled met the kernel's out-of-memory killer, and
 not changed for this one. Robosled learned from one alone run per check. The VS Code type check leaves
-out the project's tests, and VS Code's dependencies were installed without their install scripts. Vue's
-per-test timeout is 60 s instead of 5 s, and 137 of its 3,783 tests are left out: they failed in both
-arms from CPU load alone. SQLAlchemy's `test/orm` and FastAPI's CLI test are left out so that each check
+out the project's tests, narrowed after the earlier run's first smoke, where Robosled's last type check finished 28 s
+short of the 600 s limit; VS Code's dependencies were installed without their install scripts. Vue's
+per-test timeout is 60 s instead of 5 s, and a name filter leaves out 137 of its 3,783 tests (the whole
+`Suspense` suite and a performance test), more than the three that had failed in both arms from CPU load
+in the smokes: that performance test and two `Suspense` cases. SQLAlchemy's `test/orm` and FastAPI's CLI test are left out so that each check
 passes alone at its commit. The guard is the harness's, not Robosled's. The sampler pages like any other
-process, so the lowest available memory and the queue peaks may miss a moment; the swap, stall and kill
-counts are counter differences and do not. CPU contention is in both arms, and there is no arm with a
+process, so the lowest available memory, the swap in use and the queue peaks, read once a second, may miss
+a moment, which can only understate the swap growth without Robosled; the stall time and the kills are
+counter differences and do not. CPU contention is in both arms, and there is no arm with a
 plain cap on concurrent jobs. Default settings.
 
 ## Native Linux
