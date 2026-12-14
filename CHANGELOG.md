@@ -6,7 +6,9 @@ All notable changes to this project are recorded here. The format follows
 CLI surface are frozen, and a change that breaks either waits for `v2.0.0`; before it, a minor
 release could change anything, and this file says what it changed.
 
-## v1.0.0 (unreleased)
+## Unreleased
+
+## v1.0.0 (2026-12-14)
 
 coreslot is now **Robosled**, and this is its first release under the name. From 1.0.0 the on-disk
 format (8) and the command line are frozen: a change that breaks either waits for 2.0.
