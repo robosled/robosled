@@ -4,6 +4,7 @@
 [![Release](https://img.shields.io/github/v/release/robosled/robosled?sort=semver)](https://github.com/robosled/robosled/releases/latest)
 [![runs on: macOS · Linux · WSL2](https://img.shields.io/badge/runs%20on-macOS%20%C2%B7%20Linux%20%C2%B7%20WSL2-blue)](#status-and-limits-what-does-not-work)
 [![License: MIT](https://img.shields.io/github/license/robosled/robosled)](LICENSE)
+[![measured: 10 of 10 pairs](https://img.shields.io/badge/measured-10%20of%2010%20pairs-brightgreen)](docs/measured.md)
 
 ![Robosled: a hooded robot with a stopwatch drives a sled loaded with build jobs, pulled by a server, a laptop and a tiny machine.](docs/img/header.svg)
 
@@ -15,8 +16,13 @@ Four agents each start `cargo test` or `npm test`, each sized for the whole mach
 laptop freezes, the kernel kills a run
 ([one such report](https://github.com/anthropics/claude-code/issues/101193)).
 On a 16 GiB Mac, 16 agents started real checks 2 s apart, ten times with Robosled and ten without:
-30 checks failed without it and none with it, six Vue tests that assert wall-clock times counted apart
-([how it was measured](docs/measured.md#sixteen-agents-on-a-16-gib-mac)).
+30 checks failed without it and none with it (six Vue tests that assert wall-clock times, which fail
+under CPU load either way, counted apart), swap never grew, and sets finished, at the median, more than twice as fast (0.46
+of the time; faster in 10 of 10 pairs). In WSL2 with 31 GiB on a Windows PC, 19 agents failed 55
+checks without it and 2 with it, neither from memory, and the kernel's out-of-memory killer struck 15
+times without it and never with it. Every claim registered before the runs (fewer failures, less swap,
+no kill, time within a bound) held in 10 of 10 pairs; the speed-up is described from the same records
+([how it was measured](docs/measured.md)).
 It manages the commands your agents run, not the agents: it does not shrink Claude Code's or Codex's own memory.
 
 No daemon, no root, and nothing leaves the machine unless you set up a pool, which runs `ssh` to
@@ -105,21 +111,34 @@ label's need is learned from.
 
 ## Measured: parallel agents on a 16 GiB Mac and on Linux
 
-All on Robosled 1.0.0 with its default settings (the Linux burn-in and the watchdog demo also
-kept the local telemetry record):
+All on Robosled 1.0.0 with its default settings. The 16- and 19-agent runs and the watchdog demo were
+registered in a dated commit before they ran and judged by scripts committed with them; their records
+and those scripts are public in [robosled/evidence](https://github.com/robosled/evidence/tree/main/1.0),
+and each verdict recomputes byte for byte from them. (The Linux burn-in and the
+watchdog demo also kept the local telemetry record.)
 
 - **16 agents on a 16 GiB MacBook Air:** 30 of 160 checks failed in ten sets without Robosled and none
-  with it, six Vue tests that assert wall-clock times counted apart; fewer failures in 10 of 10 pairs.
-  Swap grew 2.1 to 4.5 GiB a set without it and not at all with it.
-- **19 agents in WSL2 on a Windows PC (31 GiB):** 55 of 190 checks failed without Robosled and 2 with
-  it, neither from memory; fewer failures in 10 of 10 pairs. The kernel's out-of-memory killer acted 15
-  times without it and never with it.
-- **Linux, 16 GiB VMs** (two AWS EC2 instances and GitHub-hosted runner jobs, x86_64 and arm64), with
-  and without swap: in 24 sets no check under Robosled failed or was killed by the kernel; without it
-  every set overloaded (on GitHub's runners: ended by the kit's guard at 2 GiB available).
-- **The watchdog, on the same Air:** in 3 of 3 demos it stopped the two youngest of three memory hogs
-  once each, never the oldest, and both ran again to exit 0.
-- **Its own cost, on the Air:** 0.097 to 0.237 % of one core per run, with 1, 4 or 8 runs at once.
+  with it, six Vue tests that assert wall-clock times counted apart (14 against 37 counting them); fewer
+  failures in 10 of 10 pairs (p = 0.001). Without it swap grew 2.1 to 4.5 GiB a set and macOS's memory
+  pressure sat at warn or above for 256 to 525 s; with it swap never grew and pressure never reached
+  warn. It was faster too: in this run agents got their verdict, at the median, more than three times as
+  fast (0.33 of the time) and sets finished, at the median, more than twice as fast (0.46 of the time,
+  0.33 to 0.54; faster in 10 of 10 pairs).
+- **19 agents in WSL2 (31 GiB, 8 GiB swap) on a Windows PC:** 55 of 190 checks failed without Robosled
+  and 2 with it, neither from memory; fewer failures in 10 of 10 pairs (p = 0.001). Without it, in every
+  set, available memory hit 0 MiB and swap grew by 8,088 to 8,112 MiB, and the kernel's out-of-memory
+  killer acted 15 times in all; with it swap never grew, the kernel killed nothing, and memory stall time
+  was at most 0.11 s a set against a median 108 s. Every set still finished sooner with it: a median
+  499.1 s against 537.6 s, a figure that counts the killed and timed-out checks as done.
+- **Linux on five machines** (two AWS EC2 instances and GitHub-hosted runners, x86_64 and arm64, 16 GiB,
+  with and without swap, and the WSL2 PC): in all 27 burn-in sets no check under Robosled failed, timed
+  out or was killed by the kernel, and memory stall time stayed at most 2.5 s a set; without it every set
+  overloaded (on GitHub's runners: ended by the kit's guard at 2 GiB available).
+- **The memory watchdog:** on the Air, in 3 of 3 demos it stopped the two youngest of three memory hogs
+  once each, never the oldest, and both ran again to exit 0. On Linux with swap, in 15 of 15 trials on
+  five machines, it stopped the youngest hog first, never the oldest, and every hog finished with exit 0.
+- **Its own cost, on the Air:** under a quarter of one percent of one core per run (0.097 to 0.237 %),
+  with 1, 4 or 8 runs at once.
 
 How each was run, its limits and every number: [docs/measured.md](docs/measured.md).
 
@@ -128,7 +147,9 @@ How each was run, its limits and every number: [docs/measured.md](docs/measured.
 ### Why does my Mac freeze when several coding agents run tests at once?
 
 Because each test suite or build sizes itself to the whole machine, and together they need more memory
-than it has: it swaps, and everything slows. Robosled starts each one when its memory is there.
+than it has: it swaps, and everything slows. Robosled starts each one when its memory is there. In the
+16-agent run on a 16 GiB Mac, memory pressure sat at warn or above for 256 to 525 s of every set without
+Robosled and never reached warn with it.
 
 ### Does Robosled reduce the memory Claude Code or Codex itself uses?
 
@@ -137,15 +158,19 @@ outside it. It does avoid starting a heavy suite on a machine that is already sh
 
 ### How many agents can I run on a 16 GiB Mac?
 
-It depends on what they run, not on how many there are. Robosled lets them share the machine by starting
-heavy commands when they fit; `robosled stats` shows what each command needed.
+It depends on what they run, not on how many there are. 16 agents running real test suites, type checks
+and builds at once on a 16 GiB MacBook Air never grew swap under Robosled, in ten sets out of ten, and no
+check failed except on Vue's six tests that assert wall-clock times. Robosled lets them share the machine by
+starting heavy commands when they fit; `robosled stats` shows what each command needed.
 
 ### Will it kill my tests?
 
 Only under real memory danger, only commands started with `--restart=yes`, the newest first, and it runs
 them again; after a third stop it gives up and says so. A `--restart=no` command is never stopped. The
 stop line tells the agent it was no failure of the code and not to run the command again. Only Robosled's
-own stops are rerun: a run the kernel's out-of-memory killer ends exits 137 and is not run again.
+own stops are rerun: a run the kernel's out-of-memory killer ends exits 137 and is not run again. In the
+1.0 measurements it stopped nothing in any of the 20 sets of 16 and 19 agents: admission alone kept them
+within memory.
 
 ### Does it work with Codex, Gemini CLI, Grok Build (formerly Cursor) or Copilot CLI?
 
@@ -163,9 +188,9 @@ memory is free; Robosled admits each command by its learned need against the fre
 Yes: Linux x86_64 and arm64, and in WSL2. On 16 GiB Linux VMs (EC2 and GitHub-hosted runners), x86_64
 and arm64, with and without swap, no check run under Robosled failed or was killed by the kernel, while
 without it every set overloaded, on GitHub's runners as the kit's guard defines it
-([Native Linux](docs/measured.md#native-linux)). In WSL2 on a Windows PC, 19 agents failed 2 checks
-of 190 under Robosled, neither from memory, against 55 without it
-([WSL2](docs/measured.md#nineteen-agents-in-wsl2-on-a-windows-pc)). Without swap,
+([the Linux burn-in](docs/measured.md#the-linux-burn-in)). In WSL2 on a Windows PC, 19 agents failed 2 checks
+of 190 under Robosled, neither from memory, against 55 without it, and the kernel's out-of-memory killer
+struck 15 times without it and never with it ([WSL2](docs/measured.md#nineteen-agents-in-wsl2-on-a-windows-pc)). Without swap,
 admission is what protects you: in those runs a hog that grew far past its need met the kernel's
 out-of-memory killer before the watchdog acted, and the kernel took a Robosled run started with
 `--restart=yes` (`oom_score_adj` 500) every time. Such a run exits 137 and is not run again.
@@ -183,8 +208,9 @@ Run it in the background or raise the tool's time limit. `--timeout D` bounds th
 
 ### Does it fix flaky tests?
 
-No. In the 16-agent Mac run, the checks that failed without Robosled passed with it, except six Vue
-tests that assert wall-clock times, which fail under CPU load either way; other flakiness stays.
+Not the flaky ones. It removes the failures that memory overload causes: in the 16-agent Mac run, every
+check that failed without Robosled passed with it, except six Vue tests that assert wall-clock times,
+which fail under CPU load either way. Flakiness of other kinds stays.
 
 ### Does it need a daemon or root, or send anything anywhere?
 
@@ -212,7 +238,7 @@ do not move, `no_restart = true` included, no longer applies), run `robosled set
 | Tuning each tool (`make -jN`, `pytest -n`, `--maxWorkers`) | No new tool; the right fix when one command runs at a time | Each tool sizes itself without knowing the others, so four tuned commands still overlap, and a worker count is not a memory size. |
 | `nice`, `taskset` | Keeping the desktop responsive under CPU load | They share CPU time, not memory: a lower priority does not make a test suite need less of it. |
 | cgroup memory limits, and agent apps that run each agent in one on Linux | A hard cap the kernel enforces | A command over its cap is killed, not queued; Linux only. Pair one with Robosled: Robosled decides when to start, the cap bounds what one command may take. |
-| The kernel's out-of-memory killer, or a userspace one | Keeping a machine alive when memory runs out | It acts after the slowdown, picks its victim anywhere on the machine, your editor included, and neither queues nor restarts. |
+| The kernel's out-of-memory killer, or a userspace one | Keeping a machine alive when memory runs out | It acts after the slowdown, picks its victim anywhere on the machine, your editor included, and neither queues nor restarts. With 19 agents in WSL2 it acted 15 times without Robosled and never with it. |
 | A semaphore, a lock file or a queue with a slot count | Simple, and fine when one slot count fits every command | One fixed count for all commands: it does not know what a command needs or how much memory is free. |
 | Agent apps' own limits (how many agents or worktrees, memory warnings, pausing idle agents) | Keeping the number of agents in hand | They manage the agents, not the heavy commands those agents start. |
 | Remote test runners that send a suite to another host | Moving the whole load off the laptop | One run per host at a time, with no memory admission there. |
@@ -436,6 +462,10 @@ runs, waits only on the machine's real memory, and is never stopped. Robosled ca
 VM, so it does not prevent a container being killed there. `robosled status --docker` reads Docker
 Desktop on Docker VMM; OrbStack and Colima are not supported.
 
+**Inside a memory limit.** Inside a container or a systemd scope with a memory limit, Robosled budgets
+to that limit: in the Linux burn-in, under `MemoryMax=8G` on four machines, its headroom never went
+above the limit, a queue of up to 4 formed, and no check failed.
+
 **When it kills.** Every running `robosled run` measures how much of its command's time goes to
 memory work, beyond what that label normally spends, while the kernel is paging:
 
@@ -456,7 +486,9 @@ a run of its label has completed and measured its normal; until then only the fl
 ([`PROTOCOL.md` sections 22 to 24](PROTOCOL.md#23-the-watchdog)):
 [the calibration notes](calibration/README.md#what-the-defaults-rest-on) say which of them recorded
 runs of two Macs support (Linux is not calibrated), and the 1 GiB stop floor and the 2 GiB floor of
-swap room are round values, not calibrated.
+swap room are round values, not calibrated. Uncalibrated on Linux, they still did their job in the Linux
+burn-in: with swap, the watchdog stopped the youngest hog first in 15 of 15 trials on five machines, and
+every hog finished.
 
 ## Configuration
 
@@ -508,12 +540,11 @@ this machine, and [`docs/status-json.md`](docs/status-json.md) describes `status
   run the kernel kills exits 137 and is not run again, even with `--restart=yes`. Without swap the
   watchdog stopped nothing in the burn-in: admission kept the mixed checks within memory, but a run that
   outgrew its need was killed by the kernel in all 12 such trials
-  ([Native Linux](docs/measured.md#native-linux)).
+  ([the Linux burn-in](docs/measured.md#the-linux-burn-in)).
 - **Not enforcement.** Robosled is cooperative admission control. It caps nothing: a command may use
   more than its need, and work you run outside it is neither queued nor stopped. A hostile process of
   the same user can corrupt the state ([SECURITY.md](SECURITY.md)).
-- **Not a daemon, not multi-user.** Nothing runs between commands; one budget per user and host. A
-  `robosled run` inside a container sees the container's own budget.
+- **Not a daemon, not multi-user.** Nothing runs between commands; one budget per user and host.
 - **Nothing leaves the machine** unless you opt in to a pool, which runs `ssh` to the machines you name
   ([Run on your other machines](#run-on-your-other-machines-a-peer-pool-over-ssh)). Robosled opens no
   network connection itself; `status --docker` reads the local Docker socket when asked.

@@ -13,6 +13,10 @@ release could change anything, and this file says what it changed.
 coreslot is now **Robosled**, and this is its first release under the name. From 1.0.0 the on-disk
 format (8) and the command line are frozen: a change that breaks either waits for 2.0.
 
+Before the release it was measured against no Robosled in two pre-registered runs (16 agents on a
+16 GiB Mac, 19 in WSL2 on a Windows PC; every claim held in 10 of 10 pairs) and a Linux burn-in on five
+machines: [docs/measured.md](docs/measured.md).
+
 ### Renamed to Robosled
 
 Every name a user meets changes, and Robosled reads none of the old ones: there is no alias, no

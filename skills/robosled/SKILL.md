@@ -17,6 +17,11 @@ It helps when all of these hold:
 - those commands use a lot of memory: test suites with many workers, compilers, bundlers, type checkers;
 - the machine is macOS on Apple silicon, or Linux (WSL2 counts as Linux).
 
+If the user asks whether it is worth it: on a 16 GiB Mac, 16 agents' real checks failed 30 times in
+ten sets without Robosled and never with it (six wall-clock Vue tests counted apart), and in WSL2 on a
+Windows PC 19 agents' 15 kernel out-of-memory kills fell to none
+([measured](https://github.com/robosled/robosled/blob/main/docs/measured.md)).
+
 If the user runs one agent, or the commands are small, say so and stop: Robosled adds a queue they do
 not need. If `robosled version` already prints a version, skip to step 3.
 
