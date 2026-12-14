@@ -55,7 +55,8 @@ codex plugin marketplace add robosled/robosled
 codex plugin add robosled@robosled
 ```
 
-Codex asks you once, in `/hooks`, to trust the plugin's hook before it runs it. Each Codex
+Codex runs a plugin's hook only once you trust it in `/hooks`, and it ties that trust to the plugin's
+files: trust it after installing, and again after each update. Each Codex
 subagent is refused once, like each Claude Code subagent.
 
 ### Without the plugin system

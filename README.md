@@ -1,227 +1,198 @@
-# robosled
+# Robosled
 
 [![CI](https://github.com/robosled/robosled/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/robosled/robosled/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/robosled/robosled?sort=semver)](https://github.com/robosled/robosled/releases/latest)
+[![runs on: macOS · Linux · WSL2](https://img.shields.io/badge/runs%20on-macOS%20%C2%B7%20Linux%20%C2%B7%20WSL2-blue)](#status-and-limits-what-does-not-work)
 [![License: MIT](https://img.shields.io/github/license/robosled/robosled)](LICENSE)
 
-Four coding agents on one laptop each start a test suite or a build, and each of those sizes itself
-to the whole machine. Together they need more memory than the machine has: it swaps, and every
-build slows to a crawl. On the Claude Code tracker, a Mac running many agents ended with its swap
-full and a load average of about 726
-([anthropics/claude-code#101193](https://github.com/anthropics/claude-code/issues/101193)).
+![Robosled: a hooded robot with a stopwatch drives a sled loaded with build jobs, pulled by a server, a laptop and a tiny machine.](docs/img/header.svg)
 
-**robosled is a memory guard for those heavy commands**, on macOS (Apple silicon) and Linux. Put
-`robosled run` in front of one, and it starts when the machine has the memory for it.
-On a 16 GiB Mac, 16 agents started real checks 2 s apart; robosled queued them, and none failed
-where 43 failed without it. Counting six CPU-timing tests that it does not help with, 12 checks
-failed with it, all Vue runs, against 45 without it ([Measured](#measured)).
+**Run every agent at once. It learns what each build needs, so none of them freezes your machine.**
 
-<!-- DEMO: a 20-second recording of docs/demo/demo.sh goes here once the maintainer has approved it. -->
+Robosled (formerly coreslot) is a memory-aware queue for the heavy commands that coding agents run in parallel on one machine. Put `robosled run` in front of a test suite, a build or a type check, and it starts when the machine has the memory that command needed before; under real memory danger it stops the newest restartable command and runs it again. macOS (Apple silicon) and Linux.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/menubar-dark.png">
-  <img src="docs/img/menubar-light.png" width="420" alt="The robosled menu bar popover, with sample data: two commands running with the memory each uses and reserves, two waiting in queue order, each saying it needs 1 GiB while about 245 MiB is free, and a bar of where the machine's memory is.">
-</picture>
+Four agents each start `cargo test` or `npm test`, each sized for the whole machine: swap fills, the
+laptop freezes, the kernel kills a run
+([one such report](https://github.com/anthropics/claude-code/issues/101193)).
+<!-- TODO(1.0 runs): one measured sentence from the 16-agent Mac run, e.g. "On a 16 GiB Mac, 16 agents
+started real checks 2 s apart: N failed without Robosled and M with it." -->
+It manages the commands your agents run, not the agents: it does not shrink Claude Code's or Codex's own memory.
 
-The optional macOS menu bar app, [robosled-menubar](https://github.com/robosled/robosled-menubar),
-shows what runs, what waits and why; robosled itself is the command line below.
-On several machines each runs its own robosled, and a pool lets a waiting run go to whichever
-starts it first; the app shows each of them ([Several machines](#several-machines)).
+No daemon, no root, and nothing leaves the machine unless you set up a pool, which runs `ssh` to
+machines you name.
 
 ```sh
-brew install robosled/tap/robosled
+curl -fsSL https://raw.githubusercontent.com/robosled/robosled/main/install.sh | sh
+# or: brew install robosled/tap/robosled
 ```
 
-Without Homebrew, on macOS (Apple silicon):
-
-```sh
-curl -fsSL https://github.com/robosled/robosled/releases/download/v0.19.0/robosled_0.19.0_darwin_arm64.tar.gz | tar -xzf - robosled
-sudo install -d /usr/local/bin && sudo install robosled /usr/local/bin/   # or any directory on your PATH
-```
-
-On Linux take `linux_amd64` or `linux_arm64`. To check the checksum and the build provenance first,
-see [Install](#install). Then:
+`install.sh` puts `robosled` in `~/.local/bin` (`--to DIR` for another) and checks the archive
+against the release's checksums and, with a logged-in `gh` 2.102 or newer, its build provenance
+([Install](#install) has the manual steps). Then:
 
 ```sh
 robosled run --restart=yes -- go test ./...   # starts when the memory is there
 robosled status                                # what runs, what waits, and why
 ```
 
-What happens next:
-
-- **It waits for room, in one queue.** The first run of a command reserves a default (the smaller
-  of 4 GiB and a quarter of the machine's memory); later runs reserve what its earlier runs used.
-  A command that does not fit waits its turn and says why.
+- **It waits for room, in one queue.** A command reserves what its earlier runs needed
+  ([How it learns](#how-it-learns)); a command that does not fit waits its turn and says why.
 - **It stops its own commands only under real danger.** When the machine is paging hard or swap is
-  about to run out, it kills the newest restartable command it started and runs it again once
-  memory is calm.
-- **It guards only what you start with `robosled run`.** Nothing else is queued, slowed or killed.
-  There is no daemon and no root: the state is a directory of files and `flock(2)` locks.
+  about to run out, it stops the newest restartable command it started and runs it again once memory
+  is calm.
+- **It guards only what you start with `robosled run`.** Nothing else is queued, slowed or stopped.
 
-## For coding agents
+<!-- TODO(1.0 candidate): a terminal transcript, real output of the 1.0 binary, trimmed but not edited:
+two runs that each ask for 60 % of memory, the second one's waiting line, `robosled status` with one
+running and one waiting, and the end-of-run line of the run that waited. Lead-in: "Two agents' test
+runs that do not fit together:" -->
 
-A [Claude Code plugin](integrations/claude-code/README.md) refuses a bare `go test ./...`,
-`cargo test` or `pytest -n 8` once and offers it back as `robosled run --restart=yes -- <the same
-command>`:
+## For coding agents: Claude Code, Codex and others
 
-```text
-/plugin marketplace add robosled/robosled
-/plugin install robosled@robosled
+```sh
+robosled setup            # prints the commands for the agents it finds, and the rule for the others
+robosled setup --apply    # runs them, then robosled doctor
 ```
 
-The plugin installs from a release tag, not from `main`. Other agents get the same rule as a
-short paragraph in their instructions
-([the snippet](integrations/claude-code/README.md#other-coding-agents)).
+For Claude Code and Codex, `setup` installs one plugin whose hook refuses a bare `go test ./...`,
+`cargo test` or `pytest -n 8` once and offers it back as `robosled run --restart=yes -- <the same
+command>` ([the plugin](integrations/claude-code/README.md)). By hand:
 
-## Measured
+```sh
+claude plugin marketplace add robosled/robosled && claude plugin install robosled@robosled
+codex plugin marketplace add robosled/robosled && codex plugin add robosled@robosled
+```
 
-**Sixteen agents on a 16 GiB Mac.** On a MacBook Air (Apple M4, `Mac16,12`) on 2026-12-03, the
-published 0.15.1 and no robosled at all took turns on ten sets of 16 agents arriving 2 s apart.
-Each agent ran one real check of a public project at a pinned commit: ten commands of seven kinds
-(a VS Code type check, FastAPI's and SQLAlchemy's test suites, Vue's vitest suite, Caddy's
-`go test`, Caddy's `go build` in a `golang` container in Docker Desktop's VM, mypy and ruff), with
-a 600 s limit from the agent's arrival that includes its wait in robosled's queue. 600 s is the
-largest timeout an agent's tool call allows; a shorter one, such as the 120 s default, would also
-fail some of 0.15.1's queued checks. The arm that went first alternated, a rest came before every
-set, and 0.15.1 learned each check's need from 42 alone runs before the sets. The claims were
-registered before the first pair; each needed 9 of 10 pairs.
+Codex runs a plugin's hook only once you trust it in `/hooks`, and it ties that trust to the plugin's
+files: trust it after installing, and again after each update.
 
-- **Without robosled every set overloaded the Mac:** swap grew by 1.9 to 4.8 GiB and macOS's
-  memory pressure sat at warn or above for 288 to 580 s of each set.
-- **Failed checks:** 43 without robosled (35 non-zero exits, 8 at the time limit; 3 to 12 a set),
-  none with 0.15.1, Vue's six wall-clock tests counted apart (below). Fewer failures held in 10 of
-  10 pairs (one-sided sign test, p = 0.001).
-- **Time:** the mean time from an agent's arrival to its verdict was a median 0.31 of no robosled's
-  (0.17 to 0.42), and the whole set finished in a median 0.41 of the time (185 to 193 s with
-  0.15.1). 0.15.1's queue peaked at 6 to 13 waiting checks a set.
-- **Swap and kills:** with 0.15.1 swap did not grow and memory pressure never reached warn in any
-  set; no check was killed.
+Any other agent (Gemini CLI, Grok Build (formerly Cursor), Copilot CLI and the rest) gets the same rule
+as [a paragraph for the instructions file it reads](docs/agent-setup.md) or as an Agent Skill:
+`npx skills add robosled/robosled` ([SKILL.md](skills/robosled/SKILL.md)).
 
-**The limits of that run.** The load was raised before the run was registered, until no robosled
-failed checks and 0.15.1 did not (it last changed after the second smoke, and the last smoke still
-had one 0.15.1 failure). Six of Vue's tests assert wall-clock times and fail under CPU contention
-in both arms; robosled gates memory, not CPU. They were set apart after the first smoke, when they
-were 0.15.1's only failures. Counting them, 12 of 0.15.1's 20 Vue runs failed (25 test failures)
-against 18 of 20 without robosled (85), and 12 failed checks against 45 overall. Without robosled
-the other failures are also timing under CPU and memory contention together (test timeouts, the
-600 s limit), and the run has no arm with a plain cap on concurrent jobs, so it does not say how
-much of the result a job limit alone would give: robosled's queue also cuts CPU concurrency. One
-machine, one mix, no Rust check, default settings, the local record on in 0.15.1's arm only.
+The optional macOS menu bar app, [robosled/robosled-menubar](https://github.com/robosled/robosled-menubar),
+shows what runs, what waits and why, on this machine and on others over `ssh`.
 
-**At moderate load**, on the same Air from 2026-12-02 to 03, four agents ran five checks, with and
-without six containers beside them; each rule held in 10 of 10 pairs (median time 0.80 and 0.63 of
-no robosled's). Neither arm failed a check there; with containers no robosled grew swap by 3,516 to
-5,723 MiB a pair and 0.15.1 by none.
+## How it learns
 
-**The watchdog.** Three memory hogs that each grow to 6 GiB start under a label that had learned
-256 MiB, so all three are admitted and the Air runs short. Each demo passed, 5 of 5 after the
-moderate run and 3 of 3 after the heavy one: the watchdog stopped hogs 2 and 3 once each when
-robosled's own memory level read red, never hog 1, and both ran again to exit 0. In two of the
-first five, macOS's memory pressure never left normal.
+Each label (the automatic one from the command, or `--label`) needs what its last 20 counted runs
+needed; a run counts when it is labelled, ran inside the budget and was not stopped. A run's figure is
+its sustained memory level, never above its peak and never more than 1 GiB under it (its peak when it
+has no sustained level). The next run reserves the 90th percentile of those figures, rounded up to a
+whole MiB. Before a label's first counted run it gets the machine's cold-start default, the smaller of
+4 GiB and a quarter of its memory; `--mem` or a pin in `needs.toml` replaces the learned value; and a
+run stopped for memory comes back with the 90th percentile of the peaks. A run that waited or was
+stopped ends with a line saying what its next run reserves, and `robosled stats` shows what each
+label's need is learned from.
 
-**Nineteen agents on a Linux VM.** On 2026-12-03, in WSL2 (Ubuntu 24.04) on a Windows PC, with
-12 CPUs, 31.3 GiB of memory and 8 GiB of swap, all the VM's, the published 0.15.1 and no
-robosled took turns on ten sets of 19 agents arriving 3 s apart, in ten fixed orders. Each agent ran
-one real check of a public project at a pinned commit: eight kinds from six projects (a VS Code
-type check of 7.0 GiB alone, seven times; VS Code's oxlint three times; Vue's vitest three times;
-Prometheus's `go test` twice; SQLAlchemy's and FastAPI's test suites, mypy on FastAPI and ripgrep's
-`cargo test` once each). Their peaks alone add up to 76.2 GiB, against the VM's 31.3 GiB of memory
-plus the swap. The 600 s limit and the alternation are as on the Mac; 0.15.1 learned each check's
-need from one alone run. Every claim, registered before the first pair, held in 10 of 10 pairs.
+## Measured: parallel agents on a 16 GB Mac and on Linux
 
-- **Without robosled every set overloaded the VM:** swap grew by 8,064 to 8,096 MiB, all of it,
-  available memory reached 0, and the kernel's out-of-memory killer acted 16 times.
-- **Failed checks:** 49 of 190 without robosled (2 to 9 a set), none of 190 with 0.15.1; fewer
-  failures held in 10 of 10 pairs (one-sided sign test, p = 0.001). Of the 49, 14 were killed by a
-  signal, 5 hit the time limit, 8 were test suites that exited non-zero, and 22 were ended by the
-  run's emergency guard. Of the 8, 6 are timing under CPU and memory contention (FastAPI runs where
-  a telemetry test's subprocess timed out), and 2 are SQLAlchemy runs where a greenlet concurrency
-  test failed. The guard ends a set when available memory stays under 128 MiB for 180 s, so the VM does
-  not freeze, and its unfinished checks count as failed; it did so in the no-robosled sets of 3
-  pairs.
-- **With 0.15.1** swap did not grow, memory stall time (PSI `some`) was 0 s in every set against a
-  median 109 s without it (20 to 248 s), the kernel killed nothing, and the watchdog stopped
-  nothing. Its queue peaked at 6 to 11 waiting checks.
-- **Time:** the whole set finished in a median 402 s against 464 s, and the mean time to a verdict
-  was a median 176 s against 233 s; 44 of the 49 checks that failed without robosled ended early,
-  and an agent would have to run them again.
+<!-- TODO(1.0 runs): five lines, each with its machine and 1.0.0, wording per the verdicts:
+16 agents on the Mac (failed checks per arm, pairs, swap); 19 agents in WSL2 (failed of 190 per arm,
+out-of-memory kills); Linux on GitHub-hosted runners, x86_64 and arm64 (burn-in, per the swapless
+decision); the watchdog demo (3 of 3?); its own cost (share of one core per run). -->
 
-**The limits of that run.** One VM on a Windows PC that a person also uses, not native Linux; one
-mix, tuned in smokes on the same host before the run was registered. Its size was raised until no
-robosled lost checks to the out-of-memory killer. The VS Code type check leaves out the project's
-tests, so that a second wave fits the limit. Vue's per-test timeout is 60 s instead of 5 s, and
-137 of its 3,783 tests (the `Suspense` suite and a performance test) are left out: they failed in
-both arms from CPU load alone. SQLAlchemy's `test/orm` and FastAPI's CLI test are left out so that
-each check passes alone at its commit. The emergency guard is the harness's, not robosled's. CPU
-contention is in both arms, and there is no arm with a plain cap on concurrent
-jobs. The sampler itself paged in the no-robosled sets, so its lowest readings may miss a moment;
-swap, stall and kill counts are counter differences. Default settings, the local record on in
-0.15.1's arm only.
+How each was run, its limits and every number: [docs/measured.md](docs/measured.md).
 
-**At moderate load on Linux**, on the same VM the same day, four synthetic gates of 7 to 10 GiB,
-34 GiB together, started 1 s apart; every claim held in 10 of 10 pairs. Without robosled swap grew
-by 1.3 to 3.1 GiB a pair and stalls were 1 to 2 s a set, with no gate killed; with 0.15.1 swap did
-not grow, the watchdog stopped nothing, and the mean time was a median 0.78 of no robosled's (0.73
-to 0.89).
+## FAQ
 
-**0.15.1 against Go 0.14.0**, in the Air's moderate-load run, without containers, with 0.15.1's run log
-seeded from 0.14.0's learn so that both started from the same learned needs: it held in 10 of 10
-pairs (p = 0.001), median ratio 0.999 (0.94 to 1.03); neither version failed a check, reached warn,
-grew swap or stopped a command. 0.15.0 had shown the same on 2026-12-02 (median 0.995).
+### Why does my Mac freeze when several coding agents run tests at once?
 
-**What robosled itself costs.** The same Air on 2026-12-02, a build of 0.15.1's code before its
-version bump (the release differs from it only in its version string, tests and documents) against
-Go 0.14.0, two runs each, alternating. Long rows are per process over a 120 s window after a 15 s
-warm-up; one-shot rows are the median wall time of 200 runs. The local record was off in the
-watching and `run` rows and on in the waiting and `status --json` rows, the same for both versions.
+Because each test suite or build sizes itself to the whole machine, and together they need more memory
+than it has: it swaps, and everything slows. Robosled starts each one when its memory is there.
 
-| | 0.15.1 | 0.14.0 |
-|---|---|---|
-| a `robosled run` watching its command: CPU | 2.56 to 2.60 ms per second | 3.60 to 3.97 ms |
-| its physical footprint | 2.55 to 2.56 MiB | 11.14 to 11.44 MiB |
-| its threads and wakeups | 1 thread, 1.37 to 1.39 wakeups per second | 12 to 13, 50.5 to 53.2 |
-| a run waiting behind the head of the queue: CPU | 0.49 to 0.66 ms per second | 0.73 to 0.96 ms |
-| `robosled run --restart=yes --mem 64M -- true`, start to exit, wall time | 4.19 to 4.22 ms | 6.62 to 6.70 ms |
-| `robosled status --json` beside 5 running commands, wall time | 1.78 ms | 3.73 to 3.74 ms |
+### Does Robosled reduce the memory Claude Code or Codex itself uses?
 
-On Linux (WSL2 on an AMD Ryzen 7 5700G, the same commit built for Linux, the same scenarios and
-evening), a watching run
-used 1.17 to 1.26 ms of CPU per second and 0.25 MiB of private memory, against 0.14.0's 3.22 to
-3.30 ms and 6.91 to 6.93 MiB. The macOS binary is 1,448,464 bytes; each release archive is under
-900 kB.
+No. It queues the commands agents run; the agents' own processes, idle sessions and MCP servers are
+outside it. It does avoid starting a heavy suite on a machine that is already short.
 
-Earlier releases were measured against running the same work without robosled
-([the runs, their records and their limits](evidence/air-v04/README.md)). Admission has changed
-since v0.5.0, so those numbers are not repeated here.
+### How many agents can I run on a 16 GB Mac?
 
-## When you do not need robosled
+It depends on what they run, not on how many there are. Robosled lets them share the machine by starting
+heavy commands when they fit; `robosled stats` shows what each command needed.
+
+### Will it kill my tests?
+
+Only under real memory danger, only commands started with `--restart=yes`, the newest first, and it runs
+them again; after a third stop it gives up and says so. A `--restart=no` command is never stopped. The
+stop line tells the agent it was no failure of the code and not to run the command again. Only Robosled's
+own stops are rerun: a run the kernel's out-of-memory killer ends exits 137 and is not run again.
+
+### Does it work with Codex, Gemini CLI, Grok Build (formerly Cursor) or Copilot CLI?
+
+Yes, as a command prefix any agent can run, with the rule in its instructions
+([a paragraph for its instructions file](docs/agent-setup.md) or [SKILL.md](skills/robosled/SKILL.md)). The plugin's automatic
+hook works in Claude Code and Codex.
+
+### Isn't a semaphore or `flock` enough?
+
+It is when one slot count fits every command. A semaphore does not know what a command needs or how much
+memory is free; Robosled admits each command by its learned need against the free memory.
+
+### Does it work on Linux and in WSL2?
+
+<!-- TODO(swapless decision and Linux burn-in): the answer, opening "Yes: Linux x86_64 and arm64, and in
+WSL2.", then what a machine without swap has. -->
+
+### Can it run my tests on another machine?
+
+Yes, on your own machines over `ssh`, opted in per label: a waiting run also waits in your other
+machines' queues and runs on the first that has room; its output and exit status come back, and it is
+never run twice ([Run on your other machines](#run-on-your-other-machines-a-peer-pool-over-ssh)).
+
+### My agent's command timed out while it waited. What do I do?
+
+Run it in the background or raise the tool's time limit. `--timeout D` bounds the wait, and
+`--on-timeout run` then runs the command anyway.
+
+### Does it fix flaky tests?
+
+No. It removes failures caused by memory overload; tests that assert wall-clock times can still fail
+under CPU load.
+
+### Does it need a daemon or root, or send anything anywhere?
+
+No daemon and no root: its state is a directory of files and `flock(2)` locks. Nothing leaves the
+machine unless you set up a pool, which runs `ssh` to the machines you name.
+
+### Is this coreslot?
+
+Yes: coreslot was renamed Robosled at 1.0. Nothing carries over: install `robosled`, run
+`robosled setup`, then remove `coreslot`, its plugin and its menu bar app; each label learns its need
+again. [The changelog](CHANGELOG.md) lists every renamed command, variable and path.
+
+## When you do not need Robosled
 
 - One agent, or work that never overlaps, on a machine with plenty of memory.
 - Work that runs elsewhere (CI, a cloud sandbox) and never shares your laptop.
 - A tool that already queues its own heavy work and is the only one that does.
 
-## Why not ...
+## How Robosled compares
 
-| Instead of robosled | Good at | Where it stops |
+| Instead of Robosled | Good at | Where it stops |
 |---|---|---|
 | Tuning each tool (`make -jN`, `pytest -n`, `--maxWorkers`) | No new tool; the right fix when one command runs at a time | Each tool sizes itself without knowing the others, so four tuned commands still overlap, and a worker count is not a memory size. |
 | `nice`, `taskset` | Keeping the desktop responsive under CPU load | They share CPU time, not memory: a lower priority does not make a test suite need less of it. |
-| cgroup memory limits (`systemd-run -p MemoryMax=`) | A hard cap the kernel enforces | A command over its cap is killed, not queued; Linux only. Pair one with robosled: robosled decides when to start, the cap bounds what one command may take. |
+| cgroup memory limits, and agent apps that run each agent in one on Linux | A hard cap the kernel enforces | A command over its cap is killed, not queued; Linux only. Pair one with Robosled: Robosled decides when to start, the cap bounds what one command may take. |
 | The kernel's out-of-memory killer, or a userspace one | Keeping a machine alive when memory runs out | It acts after the slowdown, picks its victim anywhere on the machine, your editor included, and neither queues nor restarts. |
-| GNU parallel's `sem`, a lock file | Simple, and fine when one slot count fits every command | One fixed count for all commands: it does not know what a command needs or how much memory is free. |
-| The `make` jobserver | Sharing job slots inside one build | Each top-level build has its own pool, and memory is not counted. |
-| Running agents in the cloud | Not sharing a laptop at all | Do it where you can; robosled is for work that stays on your machine. |
+| A semaphore, a lock file or a queue with a slot count | Simple, and fine when one slot count fits every command | One fixed count for all commands: it does not know what a command needs or how much memory is free. |
+| Agent apps' own limits (how many agents or worktrees, memory warnings, pausing idle agents) | Keeping the number of agents in hand | They manage the agents, not the heavy commands those agents start. |
+| Remote test runners that send a suite to another host | Moving the whole load off the laptop | One run per host at a time, with no memory admission there. |
+| Running agents in the cloud | Not sharing a laptop at all | Do it where you can; Robosled is for work that stays on your machine. |
+
+Compared from each category's documentation, December 2026.
 
 ## Install
 
-Download the archive for your system from the
-[releases page](https://github.com/robosled/robosled/releases): `robosled_<version>_darwin_arm64.tar.gz`
-for macOS on Apple silicon, `robosled_<version>_linux_amd64.tar.gz` or
-`robosled_<version>_linux_arm64.tar.gz` for Linux on x86_64 or arm64 (static musl binaries). Each
-holds the `robosled` binary, `LICENSE`, `README.md`, `PROTOCOL.md`, `CHANGELOG.md` and
-`THIRD_PARTY_LICENSES.md`. Each release carries `checksums.txt` and a build-provenance
-attestation for every archive. Download the archive and `checksums.txt`, from the releases page or
-with `gh`, and check both before you extract it:
+`install.sh` above takes the latest release for this machine. By hand, download the archive for your
+system from the [releases page](https://github.com/robosled/robosled/releases):
+`robosled_<version>_darwin_arm64.tar.gz` for macOS on Apple silicon,
+`robosled_<version>_linux_amd64.tar.gz` or `robosled_<version>_linux_arm64.tar.gz` for Linux on x86_64
+or arm64 (static musl binaries). Each holds the `robosled` binary, shell completions under
+`completions/`, `LICENSE`, `README.md`, `PROTOCOL.md`, `CHANGELOG.md` and `THIRD_PARTY_LICENSES.md`.
+<!-- TODO(1.0 candidate): "Each archive is under N00 kB (rounded up); the macOS binary is N bytes." -->
+Each release carries `checksums.txt` and a build-provenance attestation for every archive. Check both
+before you extract it:
 
 ```sh
 gh release download v<version> --repo robosled/robosled \
@@ -230,28 +201,24 @@ shasum -a 256 -c checksums.txt --ignore-missing
 gh attestation verify robosled_<version>_darwin_arm64.tar.gz --repo robosled/robosled \
   --signer-workflow robosled/robosled/.github/workflows/release.yml --source-ref refs/tags/v<version>
 tar -xzf robosled_<version>_darwin_arm64.tar.gz
+mkdir -p ~/.local/bin && mv robosled ~/.local/bin/
 ```
 
 Or build it from a checkout with the Rust toolchain that `rust-toolchain.toml` names:
+`cargo install --locked --path crates/robosled`.
 
-```sh
-cargo install --locked --path crates/robosled
-```
+`brew install robosled/tap/robosled` installs the same archives, with completions. There is no build
+for Intel Macs; Windows runs it in WSL2, where the Linux numbers come from. The binaries are not signed
+with an Apple Developer ID. `curl` and `cargo` do not quarantine what they write, but a browser does: if
+macOS refuses to run a binary extracted from a downloaded archive, clear the attribute once with
+`xattr -d com.apple.quarantine ./robosled`. `robosled version` prints the version and the protocol
+format it implements (8).
 
-`brew install robosled/tap/robosled` installs the same archives: the formula carries the
-checksums of the release's `checksums.txt`. There is no build for Intel Macs or Windows. The
-binaries are not signed with an Apple Developer ID. `curl` and `cargo` do not quarantine what
-they write, but a browser does: if macOS refuses to run a binary extracted from a downloaded
-archive, clear the attribute once with `xattr -d com.apple.quarantine ./robosled`.
-
-`robosled version` prints the version and the protocol format it implements (8). **Upgrading from
-0.14.0 or earlier:** 0.15 does not use an older state directory; its runs start unbudgeted with a
-notice until `robosled doctor --reset`, which keeps the run log, so no command learns its memory
-need again. Do not run 0.14 and 0.15 on one machine. **From 0.15 to 0.16:** set again a watchdog
-mode set with `robosled watch`. **From 0.16:** `[memory]` is no longer read, and a level or reserve
-set with `robosled memory` reads as a reserve of 0; set it again as `robosled memory <N>%`. To
-uninstall, remove the binary, the state directory and `~/.config/robosled/`, and `~/.robosled-fw/`
-if an earlier release left it.
+**To uninstall:** `brew uninstall robosled` or remove `~/.local/bin/robosled`;
+`claude plugin uninstall robosled@robosled` and `codex plugin remove robosled@robosled`; then remove the
+state directory ([Configuration](#configuration)), `~/.config/robosled/`, the hook's
+`~/.local/state/robosled-claude-code/`, and on each pool peer the `pool/` directory in its state
+directory.
 
 ## Usage
 
@@ -286,7 +253,7 @@ robosled: waiting for mem 28.8 GiB: position 1 (0s); needs 28.8 GiB, 0 MiB free;
 An agent's tool call can time out before the wait ends, so run long waits in the background or raise
 the tool's limit.
 
-**`--restart=yes|no` is required** wherever robosled could stop the command: when memory runs
+**`--restart=yes|no` is required** wherever Robosled could stop the command: when memory runs
 short it kills the newest commands and runs them again from scratch. `--restart=yes` is for a
 command that is safe to kill at any moment and run again (tests, builds, linters, type checks);
 `--restart=no` for anything that changes the world outside its own output (databases,
@@ -318,7 +285,7 @@ repositories with the same directory name share their automatic labels too.
 
 A run exits with its command's own status. Otherwise 75 means refused (`--no-wait`, a timeout,
 cancellation, `--strict`, giving up after 3 stops), 69 a run lost with the machine it was sent to
-([Several machines](#several-machines)), 64 a usage error, 130 `Ctrl-C` while waiting,
+([Run on your other machines](#run-on-your-other-machines-a-peer-pool-over-ssh)), 64 a usage error, 130 `Ctrl-C` while waiting,
 126 / 127 a command that is not executable / not found, and 70 an internal error. `status` exits 3
 while runs fail open, and `doctor` 1 when it finds a problem
 ([`PROTOCOL.md` section 19](PROTOCOL.md#19-exit-status)).
@@ -327,12 +294,12 @@ When the state directory cannot be used (a network filesystem, permissions open 
 an invalid configuration), `run` fails open: it runs the command at once, says so on stderr and
 exports `ROBOSLED_UNBUDGETED`. `--strict` refuses instead. `robosled doctor` names the fix.
 
-## Several machines
+## Run on your other machines (a peer pool over ssh)
 
-Each machine runs its own robosled, with its own queue and budget. A **pool** joins their queues
+Each machine runs its own Robosled, with its own queue and budget. A **pool** joins their queues
 without a server: a run that waits on one machine also waits in the queue of each other machine it
 may go to, at the place its own arrival gives it, and the first machine that admits it runs it
-when that beats waiting here. robosled runs `ssh` for this; nothing listens on a port.
+when that beats waiting here. Robosled runs `ssh` for this; nothing listens on a port.
 
 **Opt in** on the machine that starts the runs: name the others in `config.toml` and let a label go
 in `needs.toml`. `robosled run --where auto` lets one run go without an entry, and `--where local`
@@ -357,7 +324,7 @@ prepare_key = ["package-lock.json"]
 One `config.toml` can serve every machine when it leaves `name` out, so that each machine takes
 its own host name: a host named as the machine reading it is left out.
 
-Each other machine needs robosled, `git` and key login without a prompt. `needs` are looked up on
+Each other machine needs Robosled, `git` and key login without a prompt. `needs` are looked up on
 its **login** `PATH` (`$SHELL -l`), so a `node` that nvm sets up in `~/.zshrc` must be set up in
 `~/.zprofile` (or `~/.profile`) there. A run is offered only from the first 8 places of its queue,
 from a git work tree with a commit (not shallow, no submodules or LFS), and never with `--no-wait`,
@@ -377,7 +344,7 @@ and exit status. A pack over 50 MB adds its size to that line, since an unignore
 travels too. `status` lists it here as `sent: npm test@proj to alpha (12s)`, and there as a job
 `from examplemac`. If the other machine cannot take it, or the send fails before its last byte, the
 run goes back into this queue at its place. After that, a lost machine or session, a crash of
-robosled there, or a failed `prepare` ends it with **69** and a line that says which; it is never
+Robosled there, or a failed `prepare` ends it with **69** and a line that says which; it is never
 run twice. A `robosled run` here that is stopped, asleep, or blocked for 30 s because its caller
 stopped reading its output loses its command there the same way. Each machine keeps the
 repositories sent to it and their workspaces under `pool/` in its state directory, and removes a
@@ -385,7 +352,7 @@ workspace unused for 7 days and a repository unused for 30.
 
 **By hand.** A label not opted in can run on another host over `ssh`, with `robosled run` in front
 of it there. A non-interactive `ssh` shell has only the system directories on its `PATH`, so add
-the places [Install](#install) uses, or call robosled by its full path:
+the places [Install](#install) uses, or call `robosled` by its full path:
 
 ```sh
 ssh build-host 'export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.cargo/bin"
@@ -399,34 +366,35 @@ another host; the command's own status passes through, so a 75 or 127 can also b
 ([`docs/status-json.md`](docs/status-json.md)). Everything that logs in as one user shares that
 host's budget ([`PROTOCOL.md` section 4.1](PROTOCOL.md#41-location)).
 
-**In the menu bar app.** [robosled-menubar](https://github.com/robosled/robosled-menubar) 0.2.0
-and later lists `ssh` hosts in Settings, Machines. While the popover is open it reads each at most
-every 30 s with `robosled status --json` over `ssh`, and a click shows that machine's memory bar,
-jobs, queue and watchdog, with the same actions on its jobs: withdraw, reorder, start now, mark
-quiet or no-stop, set a running job's reserve, stop. Since 0.2.1 it also reads what is outside
-robosled there with `ps`. Each host needs key login and robosled 0.14 or later, on the
-non-interactive `PATH` or in `/opt/homebrew/bin` or `~/.local/bin`. The app never starts a new
-command on another machine; its "start now" starts one already waiting in that host's queue.
-Nothing about several machines was measured.
+**In the menu bar app.** [robosled/robosled-menubar](https://github.com/robosled/robosled-menubar)
+lists `ssh` hosts in Settings, Machines. While the popover is open it reads each at most every 30 s with
+`robosled status --json` over `ssh`, and a click shows that machine's memory bar, jobs, queue and
+watchdog, with the same actions on its jobs: withdraw, reorder, start now, mark quiet or no-stop, set a
+running job's reserve, stop. It also reads what is outside Robosled there with `ps`. Each host needs key
+login and `robosled` on the non-interactive `PATH` or in `/opt/homebrew/bin` or `~/.local/bin`. The app
+never starts a new command on another machine; its "start now" starts one already waiting in that host's
+queue.
+The pool was run between two machines while it was built (0.18.1 and 0.18.2 fix what that found);
+no acceptance run measures what it gains.
 
-## How it decides
+## How it decides what starts and what it stops
 
-**Admission.** A command's need is `--mem`, else its label's `mem` in `needs.toml`, else the 90th
-percentile of what the label's last 20 runs held, else 1 MiB for a command named `docker`,
-`docker-compose` or `podman`, else the smaller of 4 GiB and a quarter of the machine's memory. The
+**Admission.** A command's need is `--mem`, else its label's `mem` in `needs.toml`, else what its
+label learned ([How it learns](#how-it-learns)), else 1 MiB for a command named `docker`,
+`docker-compose` or `podman`, else the machine's cold-start default. The
 room is the free memory (on macOS free, speculative, purgeable and file-backed pages; on Linux
 `MemAvailable`), less the reserve kept free for your own work (none by default), less what each
 running command may still grow into. A command starts when its need fits the room; otherwise it waits in one first-in, first-out
 queue. A command that fits may start ahead of a head that does not when its earlier runs say it ends
 before the head could start, or, one at a time, while macOS reports normal memory pressure; a
-command with no earlier run never does. When no robosled command runs, the head starts once the
+command with no earlier run never does. When no Robosled command runs, the head starts once the
 reserve is free.
 After a command's peak, a learned or default need shrinks to what it has used lately plus a margin
 ([`PROTOCOL.md` sections 10 and 12](PROTOCOL.md#12-admission)).
 
 **Container work.** A container's processes are not in the command's process tree. A command named
 `docker`, `docker-compose` or `podman` with no pinned need passes the queue while another command
-runs, waits only on the machine's real memory, and is never stopped. robosled cannot see inside a
+runs, waits only on the machine's real memory, and is never stopped. Robosled cannot see inside a
 VM, so it does not prevent a container being killed there. `robosled status --docker` reads Docker
 Desktop on Docker VMM; OrbStack and Colima are not supported.
 
@@ -443,13 +411,13 @@ A stopped command is killed with `SIGKILL` and queued again at its first arrival
 place; after the third stop it gives up and prints `robosled: gave up after 3 memory stops`. Never
 stopped: the oldest command still running unless an older one is starved, which is spared instead
 (a run outside the budget never counts as the oldest), a `--restart=no` run, a label with
-`no_restart = true`, a run marked `no-stop`, container work, and anything robosled did not start. A process that left the
+`no_restart = true`, a run marked `no-stop`, container work, and anything Robosled did not start. A process that left the
 command's process group (`setsid`, a build daemon) survives a stop. A command is judged only after
 a run of its label has completed and measured its normal; until then only the floor can stop it.
 `[watch] mode = "observe"` does everything but the kill. The thresholds are fixed
-([`PROTOCOL.md` sections 22 to 24](PROTOCOL.md#23-the-watchdog)), and
+([`PROTOCOL.md` sections 22 to 24](PROTOCOL.md#23-the-watchdog)):
 [the calibration notes](calibration/README.md#what-the-defaults-rest-on) say which of them recorded
-runs of two Macs support.
+runs of two Macs support, and the 1 GiB stop floor is a round value, not calibrated.
 
 ## Configuration
 
@@ -464,11 +432,11 @@ mode = "enforce"      # "observe": everything but the kill
 enabled = false       # true: keep a local record of what each run waited for
 ```
 
-By default robosled may use all of the machine's memory: measurements run on the default, a reserve
-would only lower them, and no fixed reserve covers a sudden burst such as many new browser tabs.
+By default Robosled may use all of the machine's memory, and the 1.0 measurements ran on that
+default: a reserve would only lower them, and no fixed reserve covers a sudden burst such as many new browser tabs.
 `robosled memory 20%` keeps 20 % of this machine's memory free for your own work until set again
 (`0%` goes back to the default); with no argument it prints the reserve and what everything outside
-robosled uses. The watchdog never reads the reserve, so raising it makes runs wait sooner but stops
+Robosled uses. The watchdog never reads the reserve, so raising it makes runs wait sooner but stops
 none of them.
 
 `needs.toml`, beside it, pins what a label needs or spares it from stop rounds. A label with a space
@@ -487,45 +455,41 @@ on Linux, and must not be open to group or others. `ROBOSLED_STATE_DIR` override
 configuration, for a separate budget. The local record ([its files](docs/telemetry.md)) stays on
 this machine, and [`docs/status-json.md`](docs/status-json.md) describes `status --json`.
 
-## Status and limits
+## Status and limits (what does not work)
 
-`v0`, one maintainer, a young tool with few users so far. Until `v1.0.0` anything may change
-between minor releases, the CLI, the configuration and `status --json` included, and the
-[changelog](CHANGELOG.md) says what did. The on-disk format is versioned
-([`PROTOCOL.md` section 15](PROTOCOL.md#15-formats-and-an-unimplemented-format)): a client never
-uses a state directory of another format.
+1.0: the on-disk format and the CLI are frozen through 1.x, and a breaking change waits for 2.0; the
+[changelog](CHANGELOG.md) says what each release changed, and
+[`docs/status-json.md`](docs/status-json.md) says how `status --json` may grow. One maintainer.
 
-- **Platforms.** macOS on Apple silicon and Linux on x86_64 and arm64. No Intel Mac build, and it
-  does not build on Windows. The defaults are not calibrated on Linux at all
-  ([calibration](calibration/README.md)), and the admission reserve is not calibrated anywhere. For
-  the watchdog this means that on Linux most labels never measure a normal, so red rounds stop
-  almost nothing and only the floor acts, which needs swap. In the Linux runs above it stopped
-  nothing; the queue alone kept the checks within memory.
-  On Linux a run raises its own `oom_score_adj` to 500, so the kernel's out-of-memory killer takes
-  a robosled command before your desktop; a `--restart=no` run, a label with `no_restart = true`
-  and a command named `docker`, `docker-compose` or `podman` keep their score.
-- **Not enforcement.** robosled is cooperative admission control. It caps nothing: a command may use
-  more than its need, and work you run outside it is neither queued nor stopped. A hostile process
-  of the same user can corrupt the state ([SECURITY.md](SECURITY.md)).
-- **Not a daemon, not multi-user.** Nothing runs between commands; one budget per user and host.
-  A `robosled run` inside a container sees the container's own budget.
-- **Nothing leaves the machine** unless you opt in to a pool, which runs `ssh` to the machines you
-  name ([Several machines](#several-machines)). robosled opens no network connection itself;
-  `status --docker` reads the local Docker socket when asked.
+- **Platforms.** macOS on Apple silicon and Linux on x86_64 and arm64; Windows in WSL2. No Intel Mac
+  build.
+  <!-- TODO(swapless decision and Linux burn-in): the Linux limits as decided and measured: the
+  watchdog on Linux (labels rarely measure a normal; only the floor acts, which needs swap), what a
+  machine without swap has, and `oom_score_adj` 500 (a run raises its own, so the kernel's
+  out-of-memory killer takes a Robosled command before your desktop; a `--restart=no` run, a label
+  with `no_restart = true` and a command named `docker`, `docker-compose` or `podman` keep theirs; a
+  run the kernel kills exits 137 and is not run again, even with `--restart=yes`). -->
+- **Not enforcement.** Robosled is cooperative admission control. It caps nothing: a command may use
+  more than its need, and work you run outside it is neither queued nor stopped. A hostile process of
+  the same user can corrupt the state ([SECURITY.md](SECURITY.md)).
+- **Not a daemon, not multi-user.** Nothing runs between commands; one budget per user and host. A
+  `robosled run` inside a container sees the container's own budget.
+- **Nothing leaves the machine** unless you opt in to a pool, which runs `ssh` to the machines you name
+  ([Run on your other machines](#run-on-your-other-machines-a-peer-pool-over-ssh)). Robosled opens no
+  network connection itself; `status --docker` reads the local Docker socket when asked.
 
 ## Contributing
 
 Issues and pull requests are welcome: [CONTRIBUTING.md](CONTRIBUTING.md) says how to build and test,
-how to pick a first issue, and what a pull request must say. The normative definition
-of the state directory is [`PROTOCOL.md`](PROTOCOL.md), format 8; a client written from it shares
-the same budget. Security problems go through [SECURITY.md](SECURITY.md).
+how to pick a first issue, and what a pull request must say. The normative definition of the state
+directory is [`PROTOCOL.md`](PROTOCOL.md), format 8; a client written from it shares the same budget.
+Security problems go through [SECURITY.md](SECURITY.md).
 
-If robosled kept your laptop out of swap, a star helps others find it.
+If Robosled kept your laptop out of swap, a star helps others find it.
 
-Related: [local-ci-pool](https://github.com/Nezhinskiy/local-ci-pool) runs self-hosted GitHub
-Actions runners on your own Macs; `robosled status --docker` shows which pool each container belongs
-to.
+Related: [shuntman](https://github.com/shuntman/shuntman) runs self-hosted GitHub Actions runners on
+your own machines; `robosled status --docker` shows which pool each container belongs to.
 
-MIT licensed ([LICENSE](LICENSE)). [Changelog](CHANGELOG.md) ·
+MIT licensed ([LICENSE](LICENSE)). [Changelog](CHANGELOG.md) · [measured](docs/measured.md) ·
 [calibration](calibration/README.md) · [code of conduct](CODE_OF_CONDUCT.md) ·
 [third-party licenses](THIRD_PARTY_LICENSES.md)

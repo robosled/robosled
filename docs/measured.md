@@ -1,0 +1,103 @@
+# Measured: parallel agents on a 16 GB Mac and on Linux
+
+Every number here was measured on Robosled 1.0.0 with its default settings (no reserve, nothing
+configured): the release candidate, whose binary inputs are those of the tagged release. The records, the
+harness and the analysis of each run are in
+[robosled/evidence, 1.0](https://github.com/robosled/evidence/tree/main/1.0). Each run's claims
+were registered before its first counted pair and judged by a script committed with them.
+
+## Sixteen agents on a 16 GiB Mac
+
+On a MacBook Air (Apple M4, 16 GiB) on {{J.date}}, Robosled 1.0.0 and no Robosled at all took turns on
+ten sets of 16 agents arriving 2 s apart. Each agent ran one real check of a public project at a pinned
+commit: ten commands of seven kinds (a VS Code type check, FastAPI's and SQLAlchemy's test suites, Vue's
+vitest suite, Caddy's `go test`, Caddy's `go build` in a `golang` container in Docker Desktop's VM, mypy
+and ruff), with a 600 s limit from the agent's arrival that includes its wait in Robosled's queue. 600 s
+is the largest timeout an agent's tool call allows; a shorter one, such as the 120 s default, would also
+fail some queued checks. The arm that went first alternated, a rest came before every set, and Robosled
+learned each check's need from three alone runs before the sets. Each claim needed 9 of 10 pairs.
+
+- **Without Robosled {{J.M verdict}}:** swap grew by {{J.F.swap_min}} to {{J.F.swap_max}} GiB and
+  macOS's memory pressure sat at warn or above for {{J.F.warn_min}} to {{J.F.warn_max}} s of each set.
+- **Failed checks:** {{J.F.failed}} without Robosled ({{J.F.by_kind}}; {{J.F.per_set_min}} to
+  {{J.F.per_set_max}} a set), {{J.K.failed}} with it, Vue's six wall-clock tests counted apart (below).
+  Fewer failures held in {{J.C1.pairs}} of 10 pairs (one-sided sign test, p = {{J.C1.p}}).
+- **Time:** the mean time from an agent's arrival to its verdict was a median {{J.C2.ratio_median}} of
+  no Robosled's ({{J.C2.ratio_min}} to {{J.C2.ratio_max}}; C2 {{held/failed}} in {{J.C2.pairs}} of 10),
+  and the whole set finished in a median {{J.makespan_ratio_median}} of the time. Robosled's queue peaked
+  at {{J.K.queue_min}} to {{J.K.queue_max}} waiting checks a set.
+- **Swap and kills:** with Robosled swap {{J.C3 sentence}} and memory pressure {{J.K.warn sentence}};
+  {{J.C4 sentence: "no check was killed"}}.
+
+**The limits of that run.** The load is the one tuned for the earlier 0.15.1 run until no-Robosled sets
+failed checks and Robosled's did not; it was not changed for this one. Six of Vue's tests assert
+wall-clock times and fail under CPU contention in both arms; Robosled gates memory, not CPU. Counting
+them, {{J.vue.K_runs}} of Robosled's 20 Vue runs failed against {{J.vue.F_runs}} of 20 without it, and
+{{J.K.failed_any}} failed checks against {{J.F.failed_any}} overall. Without Robosled the other failures
+are timing under CPU and memory contention together (test timeouts, the 600 s limit), and the run has no
+arm with a plain cap on concurrent jobs, so it does not say how much of the result a job limit alone
+would give: Robosled's queue also cuts CPU concurrency. One machine, one mix, no Rust check, default
+settings. {{J deviations, if any}}
+
+## Nineteen agents in WSL2 on a Windows PC
+
+In WSL2 (Ubuntu 24.04) on a Windows PC, with 12 CPUs, {{K.mem}} GiB of memory and {{K.swap}} GiB of swap,
+on {{K.date}}, Robosled 1.0.0 and no Robosled took turns on ten sets of 19 agents arriving 3 s apart, in
+ten fixed orders. Each agent ran one real check of a public project at a pinned commit: eight kinds from
+six projects (a VS Code type check, seven times; VS Code's oxlint three times; Vue's vitest three times;
+Prometheus's `go test` twice; SQLAlchemy's and FastAPI's test suites, mypy on FastAPI and ripgrep's
+`cargo test` once each). Their peaks alone add up to {{K.peaks_sum}} GiB. The 600 s limit and the
+alternation are as on the Mac. {{K.verdicts: "Every claim held in 10 of 10 pairs" or per claim}}
+
+- **Without Robosled {{K.M verdict}}:** swap grew by {{K.F.swap_min}} to {{K.F.swap_max}} MiB, available
+  memory reached {{K.F.avail_min}}, and the kernel's out-of-memory killer acted {{K.F.oomkills}} times.
+- **Failed checks:** {{K.F.failed}} of 190 without Robosled ({{K.F.per_set_min}} to {{K.F.per_set_max}} a
+  set), {{K.K.failed}} of 190 with it; fewer failures held in {{K.P1.pairs}} of 10 pairs (p = {{K.P1.p}}).
+  {{K.F.by_kind sentence}}. The harness's guard ends a set when available memory stays under 128 MiB for
+  180 s, so the VM does not freeze, and its unfinished checks count as failed; {{K.guarded sentence}}.
+- **With Robosled** swap {{K.K.swap sentence}}, memory stall time (PSI `some`) was {{K.K.psi}} against a
+  median {{K.F.psi_median}} s without it ({{K.F.psi_min}} to {{K.F.psi_max}} s), the kernel killed
+  {{K.K.oomkills}}, and the watchdog stopped {{K.K.stops}}. Its queue peaked at {{K.K.queue_min}} to
+  {{K.K.queue_max}} waiting checks.
+- **Time:** the whole set finished in a median {{K.K.makespan_median}} s against {{K.F.makespan_median}} s
+  (P3: within 1.25 × in {{K.P3.pairs}} of 10).
+
+**The limits of that run.** One VM on a Windows PC that a person also uses; one mix, tuned on the same
+host for the earlier run. The VS Code type check leaves out the project's tests. Vue's per-test timeout
+is 60 s instead of 5 s, and 137 of its 3,783 tests are left out: they failed in both arms from CPU load
+alone. SQLAlchemy's `test/orm` and FastAPI's CLI test are left out so that each check passes alone at its
+commit. The emergency guard is the harness's, not Robosled's. CPU contention is in both arms, and there
+is no arm with a plain cap on concurrent jobs. Default settings. {{K deviations}}
+
+## Native Linux
+
+{{Linux burn-in: per machine (WSL2 on a Windows PC; GitHub-hosted Linux runners, x86_64 and arm64):
+smoke with `oom_score_adj`, stall baseline, learning (did any label learn a normal), admission with and
+without swap, the watchdog with three 6 GiB hogs, the cgroup path where it ran; wording per the swapless
+decision.}}
+
+## The watchdog
+
+Three memory hogs that each grow to 6 GiB start under a label that had learned 256 MiB, so all three are
+admitted and the Air runs short. {{D: "Each of 3 demos passed: the watchdog stopped hogs 2 and 3 once
+each, never hog 1, and both ran again to exit 0." or as it came out}} {{D.warn sentence, if notable}}
+
+## What Robosled itself costs
+
+On the same Air, {{cost.date}}, N concurrent `robosled run --restart=yes --mem 64M -- sleep 120`, each
+`robosled` process's own CPU time over a window in which all N ran, as a share of one core (the
+machine's load average was {{cost.load}}):
+
+| concurrent runs | CPU per run, share of one core |
+|---|---|
+| 1 | {{cost.1}} |
+| 4 | {{cost.4}} |
+| 8 | {{cost.8}} |
+
+[`calibration/cost.py`](../calibration/cost.py) measures it.
+
+## Earlier measurements
+
+Releases before 0.5.0 were measured against running the same work without the tool
+([the runs, their records and their limits](../evidence/air-v04/README.md)); admission has changed since,
+so those numbers are not repeated here.
