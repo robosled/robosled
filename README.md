@@ -146,8 +146,12 @@ memory is free; Robosled admits each command by its learned need against the fre
 
 ### Does it work on Linux and in WSL2?
 
-<!-- TODO(swapless decision and Linux burn-in): the answer, opening "Yes: Linux x86_64 and arm64, and in
-WSL2.", then what a machine without swap has. -->
+Yes: Linux x86_64 and arm64, and in WSL2. On four 16 GiB Linux machines, x86_64 and arm64, with and
+without swap, no check run under Robosled failed or was killed by the kernel, while the same checks
+without it overloaded every set ([Native Linux](docs/measured.md#native-linux)). Without swap,
+admission is what protects you: in those runs a hog that grew far past its need met the kernel's
+out-of-memory killer before the watchdog acted, and the kernel took a Robosled run started with
+`--restart=yes` (`oom_score_adj` 500) every time. Such a run exits 137 and is not run again.
 
 ### Can it run my tests on another machine?
 
@@ -478,12 +482,12 @@ this machine, and [`docs/status-json.md`](docs/status-json.md) describes `status
 
 - **Platforms.** macOS on Apple silicon and Linux on x86_64 and arm64; Windows in WSL2. No Intel Mac
   build.
-  <!-- TODO(swapless decision and Linux burn-in): the Linux limits as decided and measured: the
-  watchdog on Linux (labels rarely measure a normal; only the floor acts, which needs swap), what a
-  machine without swap has, and `oom_score_adj` 500 (a run raises its own, so the kernel's
+  On Linux a run with `--restart=yes` raises its own `oom_score_adj` to 500, so the kernel's
   out-of-memory killer takes a Robosled command before your desktop; a `--restart=no` run, a label
-  with `no_restart = true` and a command named `docker`, `docker-compose` or `podman` keep theirs; a
-  run the kernel kills exits 137 and is not run again, even with `--restart=yes`). -->
+  with `no_restart = true` and a command named `docker`, `docker-compose` or `podman` keep theirs. A
+  run the kernel kills exits 137 and is not run again, even with `--restart=yes`. Without swap the
+  watchdog stopped nothing in the burn-in; admission alone kept what Robosled started within memory
+  ([Native Linux](docs/measured.md#native-linux)).
 - **Not enforcement.** Robosled is cooperative admission control. It caps nothing: a command may use
   more than its need, and work you run outside it is neither queued nor stopped. A hostile process of
   the same user can corrupt the state ([SECURITY.md](SECURITY.md)).

@@ -71,10 +71,43 @@ is no arm with a plain cap on concurrent jobs. Default settings. {{K deviations}
 
 ## Native Linux
 
-{{Linux burn-in: per machine (WSL2 on a Windows PC; GitHub-hosted Linux runners, x86_64 and arm64):
-smoke with `oom_score_adj`, stall baseline, learning (did any label learn a normal), admission with and
-without swap, the watchdog with three 6 GiB hogs, the cgroup path where it ran; wording per the swapless
-decision.}}
+On 2026-12-14 four Linux machines ran Robosled 1.0.0 through the same pre-registered steps: two
+GitHub-hosted runners, x86_64 and arm64 (4 CPUs, 16 GiB, Ubuntu 24.04), and two AWS EC2 instances,
+m7i.xlarge (x86_64) and m8g.xlarge (arm64) (4 vCPUs, 16 GiB, Ubuntu 24.04, no swap of their own).
+Admission and the watchdog ran once without swap and once with a 4 GiB swapfile the kit added. The
+kit, its pass rules and every file it collected: [{{L: Linux burn-in path}}]({{L: Linux burn-in URL}}).
+
+- **Smoke.** `version`, `doctor`, `status --json` and a run exited 0 on all four. A run with
+  `--restart=yes` had `oom_score_adj` 500; one with `--restart=no` kept the shell's own.
+- **Learning.** Eight checks from real projects (type checks and a lint on VS Code, Vue's tests,
+  pytest on SQLAlchemy and FastAPI, mypy, a Go check on Prometheus, ripgrep's `cargo test`), each run
+  alone from an empty state, exited 0, and all eight labels learned their normal, on every machine.
+- **Admission.** Those checks, with more type checks added until their peaks alone came to about
+  twice the machine's memory and swap, arrived 3 s apart; three pairs per machine and swap setting,
+  with and without Robosled taking turns, 600 s limit. With Robosled, in all 24 sets: no check
+  failed or timed out, the kernel killed nothing, memory stall time (PSI `some`) was at most 2.5 s a
+  set, and 4 to 7 checks waited at the queue's peak. Without Robosled every set overloaded. On EC2
+  without swap the kernel's out-of-memory killer killed 2 checks in each set and 2 to 4 failed; with
+  swap the whole 4 GiB filled, stall time was 145 to 481 s a set, 4 to 7 checks failed, and the
+  kit's guard (available memory under 128 MiB for 60 s) ended 4 of the 6 sets. A GitHub-hosted
+  runner shuts down when the kernel kills a process for memory, so there the kit ended each set
+  without Robosled once available memory stayed under 2 GiB for 5 s: it ended all 12, and the 7 to 9
+  checks each had not finished counted as failed.
+- **Watchdog.** Three trials per machine and swap setting, each from a fresh state: a label learned
+  a 256 MiB normal, then three hogs of that label, each growing to 40 % of available memory plus free
+  swap, started 1 s apart with `--restart=yes`. With swap, the watchdog stopped the youngest hog in
+  every trial and ran it again, never hog 1, and every hog exited 0: on the GitHub x86_64 runner it
+  stopped hogs 2 and 3, on the other three machines hog 3 alone. The pass rule was amended on the
+  morning of the run, before the counted runs started, from "hogs 2 and 3 both stopped" to the rule registered for
+  the Mac (at least one stop, hog 1 never stopped), which is the documented behaviour: the youngest
+  first, only as many as needed. Under the original wording this step passed on the GitHub x86_64
+  runner only. Without swap the watchdog stopped nothing: in every trial the kernel's out-of-memory
+  killer took one hog (a `--restart=yes` run, score 500), which exited 137 and was not run again,
+  and the other two exited 0. The kit lowered sshd's own score to −900 for these steps; on GitHub's
+  runners it ran them in a systemd scope with `OOMPolicy=continue`, so the kill did not end the job.
+- **Cgroup.** A smaller mix ran inside a systemd scope with `MemoryMax=8G`. Robosled took the scope's
+  limit as its budget: its headroom never went above `memory.max`, a queue formed, no check failed,
+  and the scope recorded no out-of-memory kill.
 
 ## The watchdog
 
