@@ -49,6 +49,7 @@ fn dispatch(command: Command, io: &mut Io) -> ExitStatus {
         Command::Watch(to) => cmd::watch::run(to, io),
         Command::Memory(opts) => cmd::memory::run(opts, io),
         Command::Doctor(opts) => cmd::doctor::run(&opts, io),
+        Command::Setup(apply) => cmd::setup::run(apply, io),
         Command::Stats(opts) => cmd::stats::run(&opts, io),
         Command::Report(opts) => cmd::report::run(&opts, io),
         Command::PoolServe => cmd::pool::serve::run(io),
@@ -76,10 +77,10 @@ mod tests {
     }
 
     const LINES: &str = "
-        help => 0 | usage: coreslot <command> [arguments] |
+        help => 0 | coreslot: a memory-aware queue for the heavy commands coding agents run in parallel |
         run --help => 0 | usage: coreslot run --restart=yes|no [--mem SIZE] [--label L] [--timeout D] |
         version => 0 | coreslot 0.19.0 (protocol formats: 8) |
-        => 64 |  | usage: coreslot <command> [arguments]
+        => 64 |  | coreslot: a memory-aware queue for the heavy commands coding agents run in parallel
         run --refusal-code 70 -- true => 64 |  | coreslot: invalid option '--refusal-code'
         run --noESC[31m -- true => 64 |  | coreslot: invalid option '--no\\x1b[31m'
     ";
