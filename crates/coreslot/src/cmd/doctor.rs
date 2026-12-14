@@ -1,6 +1,7 @@
 //! `coreslot doctor [--clear] [--reset]`: the state directory, its filesystem, its permissions,
 //! its format, the configuration, the degraded record and the readings the watchdog stands on,
-//! each checked and reported. `--clear` removes the degraded record; `--reset` recreates the
+//! each checked and reported; then, for information only, the coding agents on `PATH` with their
+//! plugin and the hook's `python3`, and each pool peer's coreslot. `--clear` removes the degraded record; `--reset` recreates the
 //! directory as this format when nothing in it is live (`Engine::reset` does the removing).
 
 use std::io::ErrorKind::NotFound;
@@ -8,7 +9,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::time::Duration;
 
-use coreslot_core::config::{self, paths::STATE_DIR_ENV};
+use coreslot_core::config::{self, Paths, file, paths::STATE_DIR_ENV};
 use coreslot_core::engine::Engine;
 use coreslot_core::engine::errors::Refusal;
 use coreslot_core::engine::report::Snapshot;
@@ -20,8 +21,11 @@ use coreslot_core::store::format::FormatState;
 use coreslot_core::store::section::Busy;
 use coreslot_core::wire::escape::escape_human;
 use coreslot_sys::fs::{Dir, FsKind};
+use coreslot_sys::spawn::Exit;
 
 use crate::cli::DoctorOpts;
+use crate::cmd::pool::caller::ssh_command;
+use crate::cmd::setup::{self, PluginState, last_line};
 use crate::cmd::status::{degraded_since, unread};
 use crate::exit::{ExitStatus, Io};
 use crate::support::{RealClock, ignored_text, refusal, section_holder_text};
@@ -297,6 +301,8 @@ fn findings(f: &mut Findings) -> ExitStatus {
             "note: ignored entries (malformed or stray, never trusted or removed): {ignored}"
         ));
     }
+    agents(f);
+    pool(f, &paths);
     match problems(f) {
         Some(s) => s,
         None if snap.degraded.is_some() => ExitStatus::Degraded,
@@ -350,6 +356,52 @@ fn readings(f: &mut Findings, snap: &Snapshot, sampler: &mut Sampler) {
             format!("newest machine sample: {age} old, level {level}")
         }
     });
+}
+
+/// The agents on `PATH`, each with its plugin's state, then the hook's `python3`; nothing when no
+/// agent is found.
+fn agents(f: &mut Findings) {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let found = setup::detect_agents(&path);
+    if found.is_empty() {
+        return;
+    }
+    let env: Vec<_> = std::env::vars_os().collect();
+    for a in found {
+        let state = match setup::plugin_state(a, &env) {
+            PluginState::Enabled if a.0 == "codex" => format!("installed; {}", setup::CODEX_TRUST),
+            PluginState::Enabled => "installed".into(),
+            PluginState::Absent => "not installed (coreslot setup)".into(),
+            PluginState::CouldNotTell(why) => format!("could not tell ({why})"),
+        };
+        f.line(format!("{}: plugin coreslot@coreslot {state}", a.0));
+    }
+    f.line(setup::python_line(&path));
+}
+
+/// Each `[pool]` host's coreslot, asked over the ssh a run is sent with, one host at a time.
+fn pool(f: &mut Findings, paths: &Paths) {
+    let Ok(Some(pool)) = file::pool(paths) else {
+        return;
+    };
+    let env: Vec<_> = std::env::vars_os().collect();
+    for (name, host) in &pool.hosts {
+        let (program, args, env) = ssh_command(host.as_str(), &env, "version");
+        let said = match setup::captured(&program, &args, &env) {
+            Err(e) => format!("unreachable ({e})"),
+            Ok(c) if c.exit == Exit::Code(127) => "no coreslot on its PATH".into(),
+            Ok(c) if c.exit != Exit::Code(0) => format!("unreachable ({})", last_line(&c.stderr)),
+            Ok(c) => {
+                let line = last_line(c.stdout.split(|&b| b == b'\n').next().unwrap_or_default());
+                let ours = format!("(protocol formats: {FORMAT})");
+                match line.starts_with("coreslot ") && line.ends_with(&ours) {
+                    true => line,
+                    false => format!("answers {line}, not this version's format"),
+                }
+            }
+        };
+        f.line(format!("pool peer {}: {said}", name.as_str()));
+    }
 }
 
 /// Whether nothing is at `p`.

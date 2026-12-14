@@ -1,6 +1,6 @@
 //! The line a waiting run prints at the start of its wait and every 30 s after, such as
 //! `coreslot: waiting for mem 3 GiB: position 2 (1m00s); needs 3 GiB, 1 GiB free; holders: gate
-//! pid 4711 mem 1 GiB (3m12s)`.
+//! pid 4711 mem 1 GiB (3m12s)`, and the line a run that waited or was stopped ends with.
 
 use std::fs::File;
 use std::os::fd::AsFd;
@@ -9,11 +9,11 @@ use std::time::Duration;
 
 use coreslot_core::engine::report::Snapshot;
 use coreslot_core::engine::ticket::Waiting;
-use coreslot_core::spec::{Request, WallNs, format_mib};
+use coreslot_core::spec::{Mib, Request, Untrusted, WallNs, format_mib};
 
 use crate::exit::Io;
 use crate::support::{holders_text, reason_text};
-use crate::text::duration_text;
+use crate::text::{duration_text, label_text};
 
 /// What the first line adds when stdin is a pipe: the command writing it may hold the memory this
 /// run waits for and block until this run reads, and coreslot cannot see the pipe's other end.
@@ -72,5 +72,25 @@ impl WaitingLine {
             holders_text(holds, now),
             if first { ADVICE } else { "" },
         )
+    }
+}
+
+/// What a label's next run reserves: what admission learns from its runs, or the need `--mem` or
+/// the needs file fixes.
+pub enum Next {
+    Learned(Mib),
+    Fixed(Mib),
+}
+
+/// The line a run that waited or was stopped ends with: the run's `peak`, and `next`.
+pub fn summary_line(label: &Untrusted, peak: Mib, next: Next) -> String {
+    let head = format!(
+        "coreslot: {} peaked at {}",
+        label_text(label),
+        format_mib(peak)
+    );
+    match next {
+        Next::Learned(n) => format!("{head}; its next run reserves {}", format_mib(n)),
+        Next::Fixed(n) => format!("{head}; its need is fixed at {}", format_mib(n)),
     }
 }

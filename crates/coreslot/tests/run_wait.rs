@@ -106,7 +106,8 @@ fn sh(dir: &Path, script: &str) {
 }
 
 /// A run on a machine where nothing else runs is admitted at once and reaches its granted path,
-/// leaving no ticket and no hold.
+/// leaving no ticket and no hold, and prints nothing: no summary after a run that did not wait.
+/// Mutation: print the summary after every granted run.
 #[test]
 fn a_request_that_fits_is_admitted() {
     let s = Scratch::new("fits");
@@ -117,9 +118,11 @@ fn a_request_that_fits_is_admitted() {
 }
 
 /// One that does not fit waits, says so at once with why and who holds, every label escaped,
-/// and is admitted when the holder ends. A planted `./git`, found through `PATH`'s `.`, is not
+/// and is admitted when the holder ends, then ends with its summary, its `--mem` fixed. A planted
+/// `./git`, found through `PATH`'s `.`, is not
 /// run, so the label is the command's shape alone. Mutation: look `git` up through every `PATH`
-/// entry, and the planted one runs, leaves its mark and names the repository `evil`.
+/// entry, and the planted one runs, leaves its mark and names the repository `evil`; ignore where
+/// the need came from, and the summary gives a learned one.
 #[test]
 fn one_that_does_not_fit_waits_for_the_holder() {
     let s = Scratch::new("waits");
@@ -149,7 +152,12 @@ fn one_that_does_not_fit_waits_for_the_holder() {
     assert!(tail.ends_with(&format!("{ADVICE}\n")), "{line}");
     holder.release();
     let (code, err) = run.ended();
-    assert_eq!((code, err.lines().count()), (0, 2), "{err}");
+    assert_eq!((code, err.lines().count()), (0, 3), "{err}");
+    let fixed = "; its need is fixed at 999999 GiB\n";
+    assert!(
+        err.contains("\ncoreslot: true peaked at ") && err.ends_with(fixed),
+        "{err}"
+    );
     assert!(!s.0.join("ran").exists() && s.queue().is_empty());
 }
 
@@ -179,6 +187,21 @@ fn a_timeout_refuses() {
     let refusal = "coreslot: not admitted within 1s (--timeout); refusing";
     assert_eq!((code, last, s.queue()), (75, refusal, vec![]), "{err}");
     assert!(started.elapsed() < Duration::from_secs(3));
+    holder.release();
+}
+
+/// A run that waited and then ran outside the budget (`--on-timeout run`) ends with no summary.
+/// Mutation: print the summary whenever the run waited.
+#[test]
+fn unbudgeted_run_prints_no_summary() {
+    let s = Scratch::new("unbudgeted");
+    let holder = s.hold();
+    let (code, err) = s.run("--restart=yes --timeout 1s --on-timeout run --mem 999999G -- true");
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        err.contains("waiting for mem") && !err.contains("peaked at"),
+        "{err}"
+    );
     holder.release();
 }
 

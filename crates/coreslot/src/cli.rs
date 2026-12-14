@@ -28,6 +28,8 @@ pub enum Command {
     Watch(WatchTo),
     Memory(MemoryOpts),
     Doctor(DoctorOpts),
+    /// `--apply` given.
+    Setup(bool),
     Stats(StatsOpts),
     Report(ReportOpts),
     /// The peer's end of a pool session, which a home starts over ssh: no arguments, no usage.
@@ -162,10 +164,14 @@ impl UsageError {
     }
 }
 
-pub const USAGE: &str = "usage: coreslot <command> [arguments]
+pub const USAGE: &str =
+    "coreslot: a memory-aware queue for the heavy commands coding agents run in parallel
+
+usage: coreslot <command> [arguments]
 
 commands:
   run      run a command inside the budget
+  setup    print, and with --apply run, what installs the hook for the coding agents found
   status   show the budget, its holders and its queue
   cancel   cancel a waiting request
   start    start a waiting request now, out of turn
@@ -179,7 +185,9 @@ commands:
   doctor   check the state directory and the configuration
   stats    show what each label's recent runs used
   report   summarize the runs, waits and memory stops of the last days
-  version  print the version and the protocol formats implemented";
+  version  print the version and the protocol formats implemented
+
+https://github.com/robosled/robosled";
 
 const RUN_USAGE: &str =
     "usage: coreslot run --restart=yes|no [--mem SIZE] [--label L] [--timeout D]
@@ -278,7 +286,20 @@ a whole number from 0 (the default: coreslot may use all of it) to 100 (nothing
 new starts). Without N, prints the reserve and what everything outside coreslot
 uses. A running job is never stopped for it; new ones wait.";
 
-const DOCTOR_USAGE: &str = "usage: coreslot doctor [--clear] [--reset]";
+const DOCTOR_USAGE: &str = "usage: coreslot doctor [--clear] [--reset]
+
+Checks the state directory and the configuration, then reports the coding agents and the pool.
+
+  --clear  remove the degraded record, after which runs use the budget again
+  --reset  recreate the state directory as this format, when nothing in it is live";
+
+const SETUP_USAGE: &str = "usage: coreslot setup [--apply]
+
+Prints the commands that install coreslot's hook for the coding agents on PATH (claude, codex),
+then the lines any other agent adds to the instructions file it reads.
+
+  --apply  run those commands, one at a time, stopping at the first that fails; then run
+           doctor";
 
 const STATS_USAGE: &str = "usage: coreslot stats [--label LABEL] [--json]
 
@@ -437,6 +458,11 @@ fn command(a: &mut Args) -> Result<Command, Stop> {
             a.none(&g, "doctor: unexpected arguments")?;
             let (clear, reset) = (g.flag("clear"), g.flag("reset"));
             Command::Doctor(DoctorOpts { clear, reset })
+        }
+        "setup" => {
+            let g = a.given(SETUP_USAGE, "apply", false)?;
+            a.none(&g, "setup: unexpected arguments")?;
+            Command::Setup(g.flag("apply"))
         }
         "stats" => {
             let g = a.given(STATS_USAGE, "label= json", false)?;
@@ -787,6 +813,7 @@ pub mod tests {
             C::Run(o) => format!("{o:?}"),
             C::Status(o) => format!("{o:?}"),
             C::Doctor(o) => format!("{o:?}"),
+            C::Setup(apply) => format!("setup apply={apply}"),
             C::Stats(o) => format!("{o:?}"),
             C::Report(o) => format!("{o:?}"),
             C::PoolServe => "pool-serve".to_owned(),
@@ -846,6 +873,7 @@ pub mod tests {
         watch config => Config
         memory => MemoryOpts { reserve_pct: None }
         doctor --reset --clear => DoctorOpts { clear: true, reset: true }
+        setup --apply => setup apply=true
         stats --label b --json => StatsOpts { label: Some(Label([98])), json: true }
         stats --label= => StatsOpts { label: None, json: false }
         report => ReportOpts { days: 7, json: false }

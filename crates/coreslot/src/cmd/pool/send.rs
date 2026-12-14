@@ -247,7 +247,7 @@ fn stage(io: &mut Io) -> Option<Exit> {
         io::copy(&mut pack, &mut file)?;
         file.rewind()?;
         let env: Vec<(OsString, OsString)> = std::env::vars_os().collect();
-        let (program, args, env) = ssh_command(host.as_str(), &env);
+        let (program, args, env) = ssh_command(host.as_str(), &env, "pool-serve");
         let null = File::options().write(true).open("/dev/null")?;
         let input = Input::Fd(file.as_fd());
         capture(

@@ -6,6 +6,7 @@ pub mod pool;
 pub mod quiet;
 pub mod report;
 pub mod run;
+pub mod setup;
 pub mod start;
 pub mod stats;
 pub mod status;
