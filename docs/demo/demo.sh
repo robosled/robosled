@@ -7,7 +7,7 @@
 # It runs on a scratch state directory of its own and never touches the machine's real one.
 set -eu
 
-ROBOSLED_STATE_DIR="$(mktemp -d)/state"
+ROBOSLED_STATE_DIR="$(mktemp -d /tmp/robosled-demo.XXXXXX)/state"
 export ROBOSLED_STATE_DIR
 mkdir -m 700 "$ROBOSLED_STATE_DIR"   # robosled refuses one with any group or other permission bit
 trap 'rm -rf "$(dirname "$ROBOSLED_STATE_DIR")"' EXIT
@@ -31,7 +31,7 @@ done
 sleep 1
 say robosled status
 robosled status
-sleep 4
+sleep 2
 say "robosled status   # the first finished; the next in line was admitted"
 robosled status
 wait

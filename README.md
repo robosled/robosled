@@ -36,6 +36,8 @@ robosled run --restart=yes -- go test ./...   # starts when the memory is there
 robosled status                                # what runs, what waits, and why
 ```
 
+![Four agents each start a command that asks for 60 % of the machine's memory: Robosled admits the first, queues the other three in arrival order, admits each in turn as the one before finishes, and robosled status shows what runs and what waits at each step.](docs/demo/demo.gif)
+
 - **It waits for room, in one queue.** A command reserves what its earlier runs needed
   ([How it learns](#how-it-learns)); a command that does not fit waits its turn and says why.
 - **It stops its own commands only under real danger.** When the machine is paging hard or swap is
