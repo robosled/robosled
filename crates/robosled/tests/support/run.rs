@@ -52,7 +52,15 @@ impl Scratch {
 
     /// Replaces the machine readings the readings hook gives.
     pub fn readings(&self, text: &str) {
-        std::fs::write(self.0.join("hooks/readings"), text).unwrap();
+        self.hook("readings", text);
+    }
+
+    /// Replaces the hook file `name` in one step, written beside `hooks` and renamed into it: a
+    /// running process re-reads it at any moment, and a half-written one panics there.
+    pub fn hook(&self, name: &str, text: &str) {
+        let aside = self.0.join(format!("{name}.new"));
+        std::fs::write(&aside, text).unwrap();
+        std::fs::rename(aside, self.0.join("hooks").join(name)).unwrap();
     }
 
     pub fn store(&self) -> Store {

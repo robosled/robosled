@@ -289,7 +289,7 @@ fn lease_lapse_withdraws_waiting_proxy() {
     let h = Home::new("serve-lapse", PEER, "", true);
     let s = session(&h, 0);
     s.next("queued");
-    std::fs::write(h.s.0.join("hooks/realtime-offset"), "31s").unwrap();
+    h.s.hook("realtime-offset", "31s");
     let lapse = Duration::from_secs(3);
     within(lapse, "the ticket's end", || h.tickets().is_empty());
 }
