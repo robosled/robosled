@@ -74,11 +74,15 @@ const _: () = assert!(size_of::<LoadAvg>() == 24);
 /// Every bit pattern of its size is a valid value: integers, byte arrays and `#[repr(C)]` structs
 /// of them.
 pub(crate) unsafe trait Plain {}
-// SAFETY: integer arrays, and #[repr(C)] structs of integers only.
+// SAFETY: an array of bytes; every bit pattern is a valid value.
 unsafe impl<const N: usize> Plain for [u8; N] {}
+// SAFETY: an array of u32; every bit pattern is a valid value.
 unsafe impl<const N: usize> Plain for [u32; N] {}
+// SAFETY: #[repr(C)], fields u32, u64 and arrays of them only.
 unsafe impl Plain for VmStatistics64Rev1 {}
+// SAFETY: #[repr(C)], fields u64 and u32 only.
 unsafe impl Plain for XswUsage {}
+// SAFETY: #[repr(C)], fields [u32; 3] and i64 only.
 unsafe impl Plain for LoadAvg {}
 
 unsafe extern "C" {
@@ -175,7 +179,7 @@ pub fn host_counters() -> io::Result<HostCounters> {
 
 /// `host_statistics64` of `flavor` into `out`, a buffer of 32-bit words: the words written. The
 /// kernel rate-limits each flavor across every process outside the platform: a read soon after a
-/// burst of them gets a cached copy, about a second old, as Go's reads did.
+/// burst of them gets a cached copy, about a second old.
 fn host_stats<T: Plain>(flavor: i32, out: &mut T) -> io::Result<usize> {
     let mut count = (size_of::<T>() / 4) as u32;
     // SAFETY: out is live and exclusively borrowed for count 32-bit words; the kernel writes at most
@@ -322,7 +326,7 @@ fn loads_milli() -> io::Result<(u32, u32)> {
     Ok((milli(load1)?, milli(load5)?))
 }
 
-/// The number of CPUs, `hw.ncpu` as Go's runtime reads it; 1 when it cannot be read.
+/// The number of CPUs, `hw.ncpu`; 1 when it cannot be read.
 pub fn ncpu() -> u32 {
     sysctl_num(c"hw.ncpu")
         .ok()
@@ -355,8 +359,7 @@ pub fn wall_ns() -> i64 {
     clock(libc::CLOCK_REALTIME)
 }
 
-/// The monotonic clock Go's `time.Since` reads on macOS (`mach_absolute_time`): it stops while
-/// the machine sleeps.
+/// The machine's awake time (`mach_absolute_time`), which does not count sleep.
 pub fn mono_ns() -> u64 {
     clock_u64(libc::CLOCK_UPTIME_RAW)
 }
@@ -364,11 +367,6 @@ pub fn mono_ns() -> u64 {
 /// The host clock, which counts the time the machine slept.
 pub fn host_clock_ns() -> u64 {
     clock_u64(libc::CLOCK_MONOTONIC_RAW)
-}
-
-/// The machine's awake time, which does not count sleep.
-pub fn awake_clock_ns() -> u64 {
-    clock_u64(libc::CLOCK_UPTIME_RAW)
 }
 
 #[cfg(test)]
@@ -435,9 +433,8 @@ mod tests {
             .expect("after 1970");
         let wall = wall_ns();
         assert!((wall - i64::try_from(now.as_nanos()).expect("fits")).abs() < 1_000_000_000);
-        let (awake, host) = (awake_clock_ns(), host_clock_ns());
+        let (awake, host) = (mono_ns(), host_clock_ns());
         assert!(awake > 0 && host >= awake, "host {host} awake {awake}");
-        assert!(mono_ns() > 0);
     }
 
     /// What holds on any machine, a fresh one that has compressed and swapped nothing included: a

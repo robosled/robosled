@@ -13,8 +13,8 @@ use crate::memsample::{HostSample, gap};
 use crate::spec::{HoldName, HostNs, Mib, Ns, WallNs};
 use crate::store::holds::LiveHold;
 
-/// The detector's thresholds. They were configuration and are now the Go robosled's defaults;
-/// calibration/README.md has the numbers.
+/// The detector's thresholds. They were configuration and are constants now; calibration/README.md
+/// has the numbers.
 pub struct Thresholds;
 
 impl Thresholds {
@@ -43,7 +43,7 @@ const FLOOR_GROWTH: Mib = Mib(256);
 /// The window of real readings the floor and the freshness of the evidence look at.
 const WINDOW_NS: u64 = 20_000_000_000;
 /// The time constant, in seconds, of a run's smoothed stall share (`stall_ewma`).
-pub const STALL_TAU_S: f64 = 10.0;
+const STALL_TAU_S: f64 = 10.0;
 /// The most of the smoothed stall share the keep estimate counts, so that a hold that stalls
 /// almost wholly is not predicted to need forever.
 const MAX_STALL: f64 = 0.8;
@@ -65,6 +65,15 @@ impl Level {
     pub fn name(self) -> &'static str {
         const NAMES: [&str; 5] = ["green", "unknown", "yellow", "red", "floor"];
         NAMES.get(self as usize).copied().unwrap_or("unknown")
+    }
+
+    /// Whether a fresh sample at this level holds every start with a hold live (PROTOCOL.md
+    /// section 12.4).
+    pub fn holds_starts(self) -> bool {
+        match self {
+            Level::Yellow | Level::Red | Level::Floor => true,
+            Level::Green | Level::Unknown => false,
+        }
     }
 }
 
@@ -218,7 +227,7 @@ mod host_ns_or_none {
     }
 }
 
-/// A list the reference client writes as `null` while it is empty, read as empty.
+/// A list a writer spells `null` while it is empty, read as empty.
 pub(crate) fn null_is_empty<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     d: D,
 ) -> Result<Vec<T>, D::Error> {
@@ -357,7 +366,7 @@ pub fn share(user: Ns, sys: Ns, page_wait: Ns) -> Option<f64> {
 /// The stall excess E in points: the mean of max(0, S − normal) over the learned holds that worked
 /// for at least a tenth of the period of `period_ns`, weighted by their time, or the same mean over
 /// those of them whose footprint reaches 128 MiB when that is smaller; a mean over no hold is 0.
-pub fn excess(holds: &[RunningHold], period_ns: u64) -> f64 {
+fn excess(holds: &[RunningHold], period_ns: u64) -> f64 {
     let mean = |(s, w): (f64, f64)| if w > 0.0 { 100.0 * s / w } else { 0.0 };
     let (mut all, mut big) = ((0.0, 0.0), (0.0, 0.0));
     for h in holds {
@@ -1201,7 +1210,7 @@ mod tests {
         assert_eq!(round(&mut d, &holds, 60, false), Err(NoRound::Calm));
     }
 
-    /// A list spelled `null`, as the reference client writes an empty one, reads as empty.
+    /// A list spelled `null`, as a writer may spell an empty one, reads as empty.
     /// Mutations: dropping the bucket's range check reads the 11 back; refusing `null` fails the
     /// last row.
     #[test]

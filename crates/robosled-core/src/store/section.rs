@@ -22,7 +22,6 @@ use crate::store::policy::{ENTRY_CLOSED, FILE_MODE, Stray, check, name_matches};
 use crate::store::publish::HoldLock;
 use crate::wire::admitlock::AdmitLock;
 use crate::wire::bodies::Hold;
-use crate::wire::names::TicketName;
 
 /// An entry's first pause between busy tries, doubled up to the second.
 const FIRST_BACKOFF: Duration = Duration::from_millis(10);
@@ -43,11 +42,6 @@ pub enum Busy {
 pub struct Section<'a> {
     pub(crate) store: &'a Store,
     lock: File,
-}
-
-/// A name in `queue/` that matches the ticket grammar.
-pub struct QueuedTicket {
-    pub name: TicketName,
 }
 
 impl Store {
@@ -146,16 +140,6 @@ impl Section<'_> {
             .set_len(0)
             .and_then(|()| self.lock.write_all_at(&body, 0));
         written.map_err(|e| Op::Write.at(&path, e))
-    }
-
-    /// The tickets in `queue/` in name order, which is (order key, pid, seq) order: the names
-    /// that match the ticket grammar, from the listing alone, so an entry that fails the
-    /// filesystem policy is found out when it is opened or probed.
-    pub fn tickets(&self) -> Result<Vec<QueuedTicket>, StateError> {
-        let mut names = self.store.names(Entry::Queue)?;
-        names.sort();
-        let parsed = names.iter().filter_map(|n| TicketName::parse(n.as_bytes()));
-        Ok(parsed.map(|name| QueuedTicket { name }).collect())
     }
 
     /// Publishes `h` in `holds/` under its start, pid and label, taking this process's next seq
@@ -383,24 +367,6 @@ pub(crate) mod tests {
             std::fs::metadata(&lock).unwrap().permissions().mode() & 0o777,
             0o600
         );
-    }
-
-    /// The tickets are the names of `queue/` that match the grammar, in name order, which is
-    /// (order key, pid, seq) order; temporaries and other names are not listed.
-    #[test]
-    fn tickets_are_listed_in_name_order() {
-        let s = Scratch::new();
-        let store = open(&s);
-        let sec = entered(store.enter(Duration::ZERO));
-        assert!(ok(sec.tickets()).is_empty());
-        let (late, _l1) = ok(store.publish_ticket(&ticket(1), 9));
-        let (early, _l2) = ok(store.publish_ticket(&ticket(1), 7));
-        let q = s.state().join("queue");
-        for other in ["junk", ".tmp-0000004711-000001", "00000000000000000001-x"] {
-            std::fs::write(q.join(other), b"{}").unwrap();
-        }
-        let listed: Vec<TicketName> = ok(sec.tickets()).into_iter().map(|t| t.name).collect();
-        assert_eq!(listed, [early, late]);
     }
 
     /// A hold is published under its start, pid and label, keeping its lock; a body the encoder

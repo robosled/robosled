@@ -8,7 +8,7 @@ use std::os::fd::AsFd;
 use std::os::unix::ffi::OsStrExt;
 use std::time::Duration;
 
-use robosled_sys::fs::{Dir, touch};
+use robosled_sys::fs::{Dir, OpenHow, touch};
 
 use crate::config;
 use crate::engine::Engine;
@@ -19,7 +19,7 @@ use crate::engine::decide::{
 use crate::engine::errors::Refusal;
 use crate::engine::gate::{AdmissionPath, Gate, calm_left, machine_gate};
 use crate::engine::grant::Grant;
-use crate::engine::report::{READ, Snapshot, TicketView, WaitReason, hold_view, mem_view};
+use crate::engine::report::{Snapshot, TicketView, WaitReason, hold_view, mem_view};
 use crate::errors::{Op, StateError};
 use crate::hooks::{self, point};
 use crate::memsample::Sampler;
@@ -281,7 +281,7 @@ impl<'e> Ticket<'e> {
     /// found refuses it first; but for a forced start, the configuration, the machine and the live
     /// holds, where steps 1c to 4 may stop it; then the queue read there, but by a container
     /// request with a hold live, which takes no step 5; the decision, with the room confirmed only
-    /// once it would admit where the reference client measures; then step 7 when it admits.
+    /// once it would admit (step 6a); then step 7 when it admits.
     fn attempt(
         &mut self,
         sec: &Section<'_>,
@@ -308,11 +308,7 @@ impl<'e> Ticket<'e> {
             snap.holds = live.iter().map(view).collect();
             let mut mem = mem_view(&cfg, &m, &live, clock.wall);
             if let Some(first) = faults {
-                let room = if self.request.real_memory {
-                    mem.real_room
-                } else {
-                    mem.room
-                };
+                let room = mem.room_for(self.request.real_memory);
                 let close = !live.is_empty()
                     && !snap.holds.iter().any(|hold| hold.quiet)
                     && room.is_some_and(|room| needs_refresh(room, self.request.need, m.total));
@@ -360,8 +356,8 @@ impl<'e> Ticket<'e> {
     /// The queue as this waiter decides on it at `clock`, with its own well-formed cancel request
     /// when one was found; a cancelled or started ticket reads no ticket, for neither decision
     /// reads one. Outside the section `queue/` is listed again only once `gen` changed since the
-    /// last listing, as the reference client rescans; inside, always, as its re-election lists
-    /// the tickets ahead. Then what the decision reads of the tickets is read afresh.
+    /// last listing (section 10.3); inside, always, as the re-election lists the tickets ahead.
+    /// Then what the decision reads of the tickets is read afresh.
     fn queue(
         &mut self,
         clock: Clock,
@@ -407,13 +403,10 @@ impl<'e> Ticket<'e> {
             let body = match self.queue.iter().find(|l| l.name == name) {
                 Some(l) => l.body.clone(),
                 None => {
-                    let mut o = match st.open_in(&d, Entry::Queue, &file, READ) {
-                        Ok(o) => o,
-                        Err(Stray::State(e)) => return Err(e),
-                        Err(_) => continue,
+                    let read = st.read_in(&d, Entry::Queue, &file, MAX_BODY_BYTES);
+                    let Some((_, bytes)) = Stray::or_none(read)? else {
+                        continue;
                     };
-                    let bytes = o.read_body(MAX_BODY_BYTES);
-                    let bytes = bytes.map_err(|e| Op::Read.at(&path.join(&file), e))?;
                     count(Count::Decode);
                     let Ok(body) = Body::decode(&bytes) else {
                         continue;
@@ -569,9 +562,8 @@ impl<'e> Ticket<'e> {
         }
     }
 
-    /// Sets the ticket's mtime through its lock to the wall clock `clock` read (PROTOCOL.md
-    /// section 10.2), as the reference client does, and notes a gap since the last refresh above
-    /// the stall time on either clock.
+    /// Sets the ticket's mtime through its lock to the wall clock `clock` read (PROTOCOL.md section
+    /// 10.2), and notes a gap since the last refresh above the stall time on either clock.
     fn refresh(&mut self, clock: Clock) -> Result<(), Refusal> {
         if let Some(lock) = &self.lock {
             let queue = self.engine.store().path().join(Entry::Queue.row().name);
@@ -654,14 +646,8 @@ fn leave(sec: &Section<'_>, name: &TicketName, job: Job<'_>) -> Result<(), State
 /// missing, stray or malformed one does not.
 fn requested(st: &Store, e: Entry, id: &TicketId) -> Result<bool, StateError> {
     let name = OsString::from(id.format());
-    let mut o = match st.open_entry(e, &name, READ) {
-        Ok(o) => o,
-        Err(Stray::State(err)) => return Err(err),
-        Err(_) => return Ok(false),
-    };
-    let body = o.read_body(MAX_BODY_BYTES);
-    let body = body.map_err(|err| Op::Read.at(&st.path().join(e.row().name).join(&name), err))?;
-    Ok(Cancel::decode(&body).is_ok())
+    let read = Stray::or_none(st.read_entry(e, &name, MAX_BODY_BYTES))?;
+    Ok(read.is_some_and(|(_, body)| Cancel::decode(&body).is_ok()))
 }
 
 /// The ticket `file` of `queue/`, `d`, its mtime and, with `live`, whether it is dead, its lock
@@ -676,7 +662,7 @@ fn look(st: &Store, d: &Dir, file: &OsStr, live: bool) -> Result<Option<(i64, bo
             Err(e) => Err(Op::Lstat.at(&path, e)),
         };
     }
-    match st.open_in(d, Entry::Queue, file, READ) {
+    match st.open_in(d, Entry::Queue, file, OpenHow::READ) {
         Ok(o) => Ok(Some((o.stat.mtime_ns, probe(&o.file, &path)?))),
         Err(Stray::State(e)) => Err(e),
         Err(_) => Ok(None),
@@ -706,7 +692,7 @@ pub fn observer(
         None => (Gate::Go { record_admit: None }, Duration::ZERO, None),
         Some(w) => {
             let mem = snap.mem.as_ref();
-            let room = mem.and_then(|m| if req.real_memory { m.real_room } else { m.room });
+            let room = mem.and_then(|m| m.room_for(req.real_memory));
             let path = match () {
                 () if forced => AdmissionPath::Forced,
                 () if snap.live.is_empty() => AdmissionPath::Idle,
@@ -735,9 +721,9 @@ pub fn observer(
     }
 }
 
-/// The decision for `obs` on `snap` after `history`, with the room confirmed only where the
-/// reference client measures it: once it would admit by turn, by duration or out of turn, with
-/// the memory read. The confirmation is left in `obs`.
+/// The decision for `obs` on `snap` after `history`, with the room confirmed only where section
+/// 12.1's step 6a measures it: once it would admit by turn, by duration or out of turn, with the
+/// memory read. The confirmation is left in `obs`.
 pub fn decide_confirmed(
     snap: &Snapshot,
     obs: &mut Observer,
@@ -979,7 +965,7 @@ pub(crate) mod tests {
         ok(e.store().r#gen()).n
     }
 
-    /// The head with no hold live starts by the idle rule (PROTOCOL.md section 12.1 step 7): its
+    /// The head with no hold live starts by the idle rule (PROTOCOL.md section 12.1 step 4): its
     /// hold says its need and its ticket's arrival, its marks move to the hold, its ticket and
     /// order override go, and `gen` is bumped. Released, the hold and its marks go and `gen` is
     /// bumped again. Mutation: leave the ticket's order file behind at admission.
@@ -1410,13 +1396,13 @@ pub(crate) mod tests {
         assert_eq!(counted(), [4, 0, 0, 1, 0], "the head's step");
     }
 
-    /// The attempt reads only what its steps read, as the reference client does. A cancel request
-    /// refuses it before the configuration, the machine and the holds are read, so an invalid
-    /// configuration beside one is no state error; a container request with a hold live takes no
-    /// step 5, so it lists neither `queue/` nor `order/` and an unreadable `queue/` does not stop
-    /// it. Counts as in the tests above. Mutations: read the configuration before the cancel
-    /// request, and the first row refuses with its state error; read the queue for a container
-    /// request, and the second row lists it and decodes two tickets, and the third refuses.
+    /// The attempt reads only what its steps read (section 12.1). A cancel request refuses it
+    /// before the configuration, the machine and the holds are read, so an invalid configuration
+    /// beside one is no state error; a container request with a hold live takes no step 5, so it
+    /// lists neither `queue/` nor `order/` and an unreadable `queue/` does not stop it. Counts as
+    /// in the tests above. Mutations: read the configuration before the cancel request, and the
+    /// first row refuses with its state error; read the queue for a container request, and the
+    /// second row lists it and decodes two tickets, and the third refuses.
     #[test]
     fn the_attempt_skips_the_reads_its_steps_do_not_take() {
         use std::os::unix::fs::PermissionsExt;

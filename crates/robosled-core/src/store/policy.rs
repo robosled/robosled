@@ -2,10 +2,9 @@
 //! before it is trusted, and the stray, an entry of a directory named for jobs that fails it.
 
 use std::ffi::OsStr;
-use std::fs::{File, Metadata};
+use std::fs::File;
 use std::io::{self, Read};
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
 use robosled_sys::fs::{Dir, Kind, Stat, real_uid};
@@ -53,6 +52,17 @@ pub enum Stray {
     State(StateError),
 }
 
+impl Stray {
+    /// `r`, with a refusal that is not a state error read as no entry.
+    pub(crate) fn or_none<T>(r: Result<T, Stray>) -> Result<Option<T>, StateError> {
+        match r {
+            Ok(t) => Ok(Some(t)),
+            Err(Stray::State(e)) => Err(e),
+            Err(_) => Ok(None),
+        }
+    }
+}
+
 /// The policy's checks on `st`, which describes `path`: the expected type and not a symlink,
 /// the real user's, and no permission bit of `closed`.
 ///
@@ -91,28 +101,6 @@ pub(crate) fn fault(p: &Path, st: io::Result<Stat>, dir: bool, closed: u32) -> O
 
 pub(crate) fn bytes_of(path: &Path) -> Vec<u8> {
     path.as_os_str().as_bytes().to_vec()
-}
-
-/// `fstat` of an open file, or `lstat` of a path, as the policy reads it.
-pub(crate) fn stat_of(m: &Metadata) -> io::Result<Stat> {
-    let t = m.file_type();
-    let kind = match (t.is_file(), t.is_dir(), t.is_symlink()) {
-        (true, ..) => Kind::File,
-        (_, true, _) => Kind::Dir,
-        (.., true) => Kind::Symlink,
-        _ => Kind::Other,
-    };
-    let mtime_ns = m.mtime().checked_mul(1_000_000_000);
-    let mtime_ns = mtime_ns.and_then(|s| s.checked_add(m.mtime_nsec()));
-    Ok(Stat {
-        uid: m.uid(),
-        mode: m.mode(),
-        ino: m.ino(),
-        nlink: m.nlink(),
-        kind,
-        mtime_ns: mtime_ns.ok_or(io::ErrorKind::InvalidData)?,
-        size: m.size(),
-    })
 }
 
 /// One component of a path: not empty, no `/`, not `.` or `..`.
@@ -160,7 +148,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::store::{Ignored, Store};
     use robosled_sys::fs::OpenHow;
-    use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -533,9 +521,9 @@ pub(crate) mod tests {
         assert!(matches!(r, Err(Stray::State(StateError::Symlink { .. }))));
     }
 
-    /// A directory or a file of the layout that cannot be opened is the system's error on it, as
-    /// the reference client printed it. Skipped as root, who opens a mode-000 entry. Mutation:
-    /// build it without its operation, and both rows redden.
+    /// A directory or a file of the layout that cannot be opened is the system's error on it.
+    /// Skipped as root, who opens a mode-000 entry. Mutation: build it without its operation, and
+    /// both rows redden.
     #[test]
     fn an_entry_that_cannot_be_opened_is_the_systems_error() {
         if real_uid() == 0 {

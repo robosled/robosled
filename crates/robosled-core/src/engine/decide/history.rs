@@ -14,7 +14,7 @@ pub const STALL_AFTER_NS: u64 = 10_000_000_000;
 /// watched: 1.5 times the 2 s at which a waiter must elect at the least, so that electing at that
 /// interval with scheduling jitter on top is still watched, while a longer one means the observer
 /// itself was stopped, suspended or starved, and observed nothing meanwhile.
-pub const MAX_PASS_GAP_NS: u64 = 3_000_000_000;
+const MAX_PASS_GAP_NS: u64 = 3_000_000_000;
 
 /// A ticket's identity for its observer: its name's order key, pid and seq. An override does not
 /// change it.
@@ -43,10 +43,9 @@ struct Sighting {
 /// An observer that examines only some tickets each time calls `pass` before each election. Then
 /// only the time between examinations in consecutive passes counts towards a stall: a ticket left
 /// out of a pass is not watched until its next examination, though a value that changed meanwhile
-/// still restarts its timer. Nor does the observer's own absence count: more than
-/// `MAX_PASS_GAP_NS` between its last examination and its next pass adds no watched time to any
-/// ticket. An absence after the pass, before the section's re-election, is counted as watched,
-/// as the protocol's reference client counts it.
+/// still restarts its timer. Nor does the observer's own absence count: more than `MAX_PASS_GAP_NS`
+/// between its last examination and its next pass adds no watched time to any ticket. An absence
+/// after the pass, before the section's re-election, is counted as watched.
 #[derive(Clone, Debug, Default)]
 pub struct History {
     seen: BTreeMap<Key, Sighting>,

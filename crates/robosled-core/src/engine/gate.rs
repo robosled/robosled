@@ -1,18 +1,14 @@
 //! The machine gate (PROTOCOL.md section 12.4): whether the machine lets a start that passed every
-//! other test go now, and if not, why. Every admission path asks it and gets Go 0.14's answer,
-//! including the paths where Go does not read a signal:
+//! other test go now, and if not, why. Every admission path asks it:
 //!
-//! | path      | watch level   | spacing            | restart   | pressure      | 60 s fall     |
-//! |-----------|---------------|--------------------|-----------|---------------|---------------|
-//! | Head      | holds (1)     | holds, records (2) | not asked | not asked (4) | not asked (4) |
-//! | Passer    | holds (1)     | holds, records (2) | not asked | not asked (4) | not asked (4) |
-//! | Container | holds (1)     | holds, records (2) | not asked | not asked (4) | not asked (4) |
-//! | Restart   | restart's (3) | holds, records (2) | holds (3) | not asked (4) | not asked (4) |
-//! | Idle      | not asked     | not asked          | not asked | not asked (4) | not asked (4) |
-//! | Forced    | not asked     | not asked          | not asked | not asked (4) | not asked (4) |
+//! | path    | watch level   | spacing            | restart   |
+//! |---------|---------------|--------------------|-----------|
+//! | Head    | holds (1)     | holds, records (2) | not asked |
+//! | Restart | restart's (3) | holds, records (2) | holds (3) |
+//! | Idle    | not asked     | not asked          | not asked |
+//! | Forced  | not asked     | not asked          | not asked |
 //!
-//! "restart" is the restart's rule; "pressure" is the kernel's memory pressure level; "60 s
-//! fall" is the headroom falling by more than 1 GiB within the last 60 s.
+//! "restart" is the restart's rule.
 //!
 //! 1. A fresh sample (`state::fresh`) at yellow, red or floor holds the start. A stale sample, or
 //!    the level unknown, holds nothing.
@@ -23,11 +19,9 @@
 //! 3. A restart needs a fresh sample (else `RestartStale`), the level green (else `RestartLevel`),
 //!    `calm_s` of green (else `RestartCalm`), and, with the headroom known, a room of its need
 //!    plus the margin (else `RestartMargin`); then it is spaced as any start.
-//! 4. Not asked by any path in 0.14 (the idle bound is 0): Go's idle wait read both signals
-//!    for the idle head and never waited on them. A change here belongs in the `Idle` row.
 //!
-//! `Head`, `Passer`, `Container` and `Restart` are starts with a hold live; `Idle` is the head's
-//! start with none, whatever its request. No path asks the watchdog's mode. The turn pass reads
+//! `Head` and `Restart` are starts with a hold live; `Idle` is the head's start with none, whatever
+//! its request. No path asks the watchdog's mode. The turn pass reads
 //! the kernel's pressure as a rule of passing (section 10.3), not here; a restart's own tick
 //! before it reads the watch state is its caller's.
 
@@ -50,14 +44,10 @@ const NS_PER_S: i128 = 1_000_000_000;
 pub enum AdmissionPath {
     /// The head, with a hold live.
     Head,
-    /// A waiter that may pass the head, with a hold live.
-    Passer,
     /// The head with no hold live: the idle rule.
     Idle,
     /// A forced start (section 13.4).
     Forced,
-    /// A container request with a hold live.
-    Container,
     /// A restarted run with a hold live: its need, and the room, `None` when the headroom is
     /// unknown.
     Restart { need: Mib, room: Option<i64> },
@@ -87,15 +77,6 @@ pub enum Gate {
 
 const GO: Gate = Gate::Go { record_admit: None };
 
-/// What the watch state could tell a start: `watch_gate` in the run log.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WatchGate {
-    Checked,
-    Stale,
-    Unknown,
-    NoHolds,
-}
-
 /// Whether the machine lets the start on `path` go at `now`, by the module's table. It holds back
 /// no hostile party: its anchor is `watch.json`, which the runs' ticks write inside the section
 /// from the kernel's readings, and a missing or stale one holds nothing back but a restart.
@@ -108,13 +89,12 @@ pub fn machine_gate(path: AdmissionPath, watch: &WatchState, now: WallNs) -> Gat
                 return Gate::Hold(why);
             }
         }
-        AdmissionPath::Head | AdmissionPath::Passer | AdmissionPath::Container => {}
+        AdmissionPath::Head => {}
     }
     match watch.detector.level {
-        _ if !ok => GO,
-        Level::Unknown => GO,
-        Level::Yellow | Level::Red | Level::Floor => Gate::Hold(GateReason::WatchLevel),
-        Level::Green => spacing(watch, now),
+        level if ok && level.holds_starts() => Gate::Hold(GateReason::WatchLevel),
+        Level::Green if ok => spacing(watch, now),
+        _ => GO,
     }
 }
 
@@ -162,18 +142,6 @@ fn spacing(watch: &WatchState, now: WallNs) -> Gate {
     }
 }
 
-/// What the watch state could tell the start on `path`; `None` for a forced start, which reads
-/// nothing.
-pub fn watch_gate(path: AdmissionPath, watch: &WatchState, now: WallNs) -> Option<WatchGate> {
-    Some(match path {
-        AdmissionPath::Forced => return None,
-        AdmissionPath::Idle => WatchGate::NoHolds,
-        _ if !fresh(watch.sampled_ns, now) => WatchGate::Stale,
-        _ if watch.detector.level == Level::Unknown => WatchGate::Unknown,
-        _ => WatchGate::Checked,
-    })
-}
-
 /// How much of `calm_s` a restart still needs at `now`: what the sample's green stretch, carried
 /// to now by the sample's age, has not covered yet; all of it without a fresh green sample.
 pub fn calm_left(watch: &WatchState, now: WallNs) -> Duration {
@@ -185,7 +153,7 @@ pub fn calm_left(watch: &WatchState, now: WallNs) -> Duration {
 }
 
 /// `host_now` (section 7.11): the sample's host clock carried to `now` by the sample's age.
-fn host_now(watch: &WatchState, now: WallNs) -> i128 {
+pub(crate) fn host_now(watch: &WatchState, now: WallNs) -> i128 {
     i128::from(sample_wall(watch)) + i128::from(now.0) - i128::from(watch.sampled_ns.0)
 }
 
@@ -206,7 +174,7 @@ fn seconds(s: u64) -> i128 {
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
-    use super::AdmissionPath::{Container, Forced, Head, Idle, Passer};
+    use super::AdmissionPath::{Forced, Head, Idle};
     use super::GateReason as R;
     use super::*;
     use crate::memsample::HostSample;
@@ -214,13 +182,13 @@ mod tests {
     use crate::watch::Detector;
 
     const S: i64 = 1_000_000_000;
-    /// The sample's host clock (Go's `sampleWallNS`).
+    /// The sample's host clock.
     const WALL: u64 = 1_000_000_000_000;
     /// The wall clock when the sample was taken.
     const T0: i64 = 5_000 * S;
     /// A restart whose room covers its need and margin: 128 + 256 of 896.
     const ROOMY: AdmissionPath = restart(128, Some(896));
-    const PATHS: [AdmissionPath; 6] = [Head, Passer, Container, ROOMY, Idle, Forced];
+    const PATHS: [AdmissionPath; 4] = [Head, ROOMY, Idle, Forced];
 
     const fn restart(need: u64, room: Option<i64>) -> AdmissionPath {
         AdmissionPath::Restart {
@@ -301,7 +269,7 @@ mod tests {
     }
 
     /// Each path's verdict, in `PATHS`' order, on a sample taken just now.
-    fn column(name: &str, w: &WatchState, want: [Gate; 6]) {
+    fn column(name: &str, w: &WatchState, want: [Gate; 4]) {
         for (path, want) in PATHS.into_iter().zip(want) {
             assert_eq!(machine_gate(path, w, at(0)), want, "{name}: {path:?}");
         }
@@ -314,7 +282,7 @@ mod tests {
     fn level_column() {
         for l in [Level::Yellow, Level::Red, Level::Floor] {
             let held = Gate::Hold(R::WatchLevel);
-            let want = [held, held, held, Gate::Hold(R::RestartLevel), GO, GO];
+            let want = [held, Gate::Hold(R::RestartLevel), GO, GO];
             column(l.name(), &level(l), want);
         }
     }
@@ -326,8 +294,8 @@ mod tests {
     #[test]
     fn spacing_column() {
         let (held, rec) = (Gate::Hold(R::WatchSpacing), record(0));
-        column("spaced", &cleared(true), [held, held, held, held, GO, GO]);
-        column("free", &cleared(false), [rec, rec, rec, rec, GO, GO]);
+        column("spaced", &cleared(true), [held, held, GO, GO]);
+        column("free", &cleared(false), [rec, rec, GO, GO]);
     }
 
     /// The restart's column: 4 s of the 10 s of calm hold the restart alone, and a room under
@@ -338,7 +306,7 @@ mod tests {
         let calm = Gate::Hold(R::RestartCalm {
             left: Duration::from_secs(6),
         });
-        column("calm", &calm_since(4), [GO, GO, GO, calm, GO, GO]);
+        column("calm", &calm_since(4), [GO, calm, GO, GO]);
         let short = restart(700, Some(896));
         assert_eq!(
             gate(short, &calm_since(11), 0),
@@ -467,25 +435,5 @@ mod tests {
         };
         assert_eq!(calm_left(&watched(yellow), at(0)), Duration::from_secs(10));
         assert_eq!(calm_left(&calm_since(11), at(0)), Duration::ZERO);
-    }
-
-    /// What the watch state told each start: nothing to a forced one, no_holds to the idle head,
-    /// and stale, unknown or checked otherwise, a restart's included. Mutation: a stale yellow
-    /// sample read as checked.
-    #[test]
-    fn watch_gate_says_what_the_state_told() {
-        let (green, yellow, unknown) = (
-            level(Level::Green),
-            level(Level::Yellow),
-            level(Level::Unknown),
-        );
-        let told = |path, w, age| watch_gate(path, w, at(age));
-        assert_eq!(told(Forced, &green, 0), None);
-        assert_eq!(told(Idle, &yellow, 0), Some(WatchGate::NoHolds));
-        assert_eq!(told(Head, &green, 0), Some(WatchGate::Checked));
-        assert_eq!(told(Head, &yellow, 0), Some(WatchGate::Checked));
-        assert_eq!(told(Head, &yellow, 10), Some(WatchGate::Stale));
-        assert_eq!(told(Container, &unknown, 0), Some(WatchGate::Unknown));
-        assert_eq!(told(ROOMY, &unknown, 0), Some(WatchGate::Unknown));
     }
 }

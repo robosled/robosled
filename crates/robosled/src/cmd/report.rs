@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use robosled_core::config::{self, Paths};
-use robosled_core::runstats::{self, MAX_STOPS};
-use robosled_core::spec::{Label, Mib, WallNs, format_mib};
+use robosled_core::runstats;
+use robosled_core::spec::{Label, MAX_STOPS, Mib, WallNs, format_mib};
 use robosled_core::store::runlog::RunRecord;
 
 use super::stats::{Json, count, json, label, out, problem, read_run_log, utc};

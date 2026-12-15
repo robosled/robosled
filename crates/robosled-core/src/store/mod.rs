@@ -28,13 +28,13 @@ use std::io::ErrorKind::{AlreadyExists, NotFound};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 
-use robosled_sys::fs::{Dir, FsKind, OpenHow};
+use robosled_sys::fs::{self as sysfs, Dir, FsKind, OpenHow};
 
 use crate::errors::{Op, StateError};
 use crate::store::layout::{Entry, LAYOUT, read_names};
 use crate::store::policy::{
     DIR_MODE, ENTRY_CLOSED, FILE_MODE, Opened, STATE_DIR_CLOSED, Stray, bytes_of, check, fault,
-    is_entry_name, is_ignored, stat_of,
+    is_entry_name, is_ignored,
 };
 
 /// An opened state directory: the descriptor it was checked on, which every entry below is
@@ -145,6 +145,36 @@ impl Store {
         };
         let d = found.map_err(Stray::State)?.ok_or(Stray::Absent)?;
         self.open_in(&d, e, name, how)
+    }
+
+    /// The entry `name` of the directory `e`, opened read-only as `open_entry` opens it and read
+    /// whole up to `limit` bytes.
+    pub(crate) fn read_entry(
+        &self,
+        e: Entry,
+        name: &OsStr,
+        limit: usize,
+    ) -> Result<(Opened, Vec<u8>), Stray> {
+        let d = self.existing_dir(e).map_err(Stray::State)?;
+        self.read_in(&d.ok_or(Stray::Absent)?, e, name, limit)
+    }
+
+    /// `read_entry` through `d`, as `open_in` opens it; a read that fails is a state error.
+    pub(crate) fn read_in(
+        &self,
+        d: &Dir,
+        e: Entry,
+        name: &OsStr,
+        limit: usize,
+    ) -> Result<(Opened, Vec<u8>), Stray> {
+        let mut o = self.open_in(d, e, name, OpenHow::READ)?;
+        let path = || match name.is_empty() {
+            true => self.path.join(e.row().name),
+            false => self.path.join(e.row().name).join(name),
+        };
+        let body = o.read_body(limit);
+        let body = body.map_err(|err| Stray::State(Op::Read.at(&path(), err)))?;
+        Ok((o, body))
     }
 
     /// `open_entry` through `d`, the directory `e` as `existing_dir` or `dir` checked it (the
@@ -277,7 +307,7 @@ pub(crate) fn open_with(
         return Err(StateError::NotAbsolute { what, path });
     }
     let refused = |err| {
-        let st = std::fs::symlink_metadata(state_dir).and_then(|m| stat_of(&m));
+        let st = sysfs::lstat(state_dir);
         fault(state_dir, st, true, STATE_DIR_CLOSED).unwrap_or_else(|| Op::Open.at(state_dir, err))
     };
     let root = match Dir::open(state_dir) {

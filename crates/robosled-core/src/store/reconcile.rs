@@ -8,7 +8,7 @@ use std::os::unix::ffi::OsStrExt;
 use robosled_sys::fs::Dir;
 
 use crate::errors::{Op, StateError};
-use crate::store::r#gen::{GEN_MAX, Gen};
+use crate::store::r#gen::{Gen, next_gen};
 use crate::store::layout::{LAYOUT, read_names};
 use crate::store::policy::{ENTRY_CLOSED, Stray, check, is_tmp_name, name_matches};
 use crate::store::section::Section;
@@ -17,8 +17,8 @@ use crate::wire::names::TicketName;
 
 /// How long a reconciliation stands for every client, and how old a temporary must be before
 /// reconciliation removes it, in nanoseconds.
-pub const RECONCILE_EVERY_NS: i64 = 30_000_000_000;
-pub const TMP_MAX_AGE_NS: i64 = 30_000_000_000;
+const RECONCILE_EVERY_NS: i64 = 30_000_000_000;
+const TMP_MAX_AGE_NS: i64 = 30_000_000_000;
 
 /// What a call of [`Section::reconcile`] did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,11 +102,7 @@ impl Section<'_> {
         }
 
         // 4. gen.
-        let n = match (removed, g.n) {
-            (0, n) => n,
-            (_, n) if n >= GEN_MAX => 0,
-            (_, n) => n + 1,
-        };
+        let n = if removed == 0 { g.n } else { next_gen(g.n) };
         store.write_gen(Gen {
             n,
             reconciled_ns: now,
