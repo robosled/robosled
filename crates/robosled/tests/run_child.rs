@@ -150,7 +150,7 @@ fn bytes_that_are_not_utf8_arrive_intact() {
     assert_eq!(out, b"a\xff\xfeb|\x80\x81z");
 }
 
-/// A command found only through `.` in `PATH` is not run, with Go's status 70; one not found is
+/// A command found only through `.` in `PATH` is not run, with status 70; one not found is
 /// 127 and one not executable 126. Each says why, and the grant is released. Mutation: run a
 /// program found through a relative entry as one not found, and the status is 127.
 #[test]

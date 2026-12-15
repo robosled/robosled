@@ -5,12 +5,11 @@ use crate::engine::errors::{Open, Refusal};
 use crate::errors::StateError;
 
 /// What a fail-open run writes. `reason` is the text of its notice, of `ROBOSLED_UNBUDGETED` and
-/// of `degraded`; `publish_hold` is its unbudgeted hold, with a need of 0, and `record_degraded`
-/// its degraded record, each written only where the state directory is usable.
+/// of `degraded`; `writes` says whether it publishes its unbudgeted hold, with a need of 0, and
+/// its degraded record, which it does only where the state directory is usable.
 pub struct FailOpen {
     pub reason: Vec<u8>,
-    pub publish_hold: bool,
-    pub record_degraded: bool,
+    pub writes: bool,
 }
 
 /// What a run that fails open because of `e` writes. Under a state error it publishes its
@@ -25,8 +24,7 @@ pub fn fail_open_for(e: &Open) -> FailOpen {
     };
     FailOpen {
         reason: reason.into_bytes(),
-        publish_hold: writes,
-        record_degraded: writes,
+        writes,
     }
 }
 
@@ -51,13 +49,13 @@ mod tests {
         .map(|e| {
             let f = fail_open_for(&e);
             let reason = String::from_utf8(f.reason).unwrap_or_default();
-            (reason, f.publish_hold, f.record_degraded)
+            (reason, f.writes)
         });
         let other = "state format 9 is not supported; run robosled doctor --reset";
         let want = [
-            (other.to_owned(), false, false),
-            (r#"malformed FORMAT "x""#.to_owned(), false, false),
-            ("mkdir /s: gone".to_owned(), true, true),
+            (other.to_owned(), false),
+            (r#"malformed FORMAT "x""#.to_owned(), false),
+            ("mkdir /s: gone".to_owned(), true),
         ];
         assert_eq!(got, want);
     }

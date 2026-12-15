@@ -2,11 +2,14 @@
 //! with the store's own functions under a temporary `ROBOSLED_STATE_DIR`; with `--docker`, against
 //! the canned engine, with Docker's VM faked by the readings hook.
 
+#[path = "support/run.rs"]
+mod support;
+
 #[path = "support/fake_engine.rs"]
 mod fake_engine;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -19,28 +22,7 @@ use robosled_core::wire::bodies::{Hold, Ticket};
 use robosled_core::wire::files::Cancel;
 use serde_json::Value;
 
-/// A directory holding the state directory `state`, removed on drop.
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new(name: &str) -> Scratch {
-        let dir =
-            std::env::temp_dir().join(format!("robosled-status-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir(&dir).unwrap();
-        Scratch(dir)
-    }
-
-    fn state(&self) -> PathBuf {
-        self.0.join("state")
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+use support::Scratch;
 
 /// `robosled status <args>` with `ROBOSLED_STATE_DIR` set to `state`, 8 GiB of headroom and `env`:
 /// its exit code, stdout and stderr. It is killed, and the test fails, past 30 s.
@@ -185,7 +167,7 @@ fn busy<T>(state: &Path, read: impl FnOnce() -> T) -> T {
     let start = cancel(now - 20_000_000_000);
     assert!(ok(st.publish_request(Entry::Cancel, &second, &cancel(now))));
     assert!(ok(st.publish_request(Entry::Start, &third, &start)));
-    ok(st.record_degraded(b"the budget broke\nbadly"));
+    ok(sec.write_degraded(b"the budget broke\nbadly"));
     let read = read();
     drop((sec, holds, tickets));
     read
@@ -333,9 +315,8 @@ fn a_state_error_exits_3() {
     assert!(err.starts_with("robosled: status: state error: "), "{err}");
 }
 
-/// An entry that cannot be read is the system's error on it, exit 3, as the reference client said
-/// it (`TestUnreadableStateEntryExitStatuses`). Skipped as root, who reads a mode-000 entry.
-/// Mutation: say `state error: ` before it, and every row reddens.
+/// An entry that cannot be read is the system's error on it, exit 3. Skipped as root, who reads a
+/// mode-000 entry. Mutation: say `state error: ` before it, and every row reddens.
 #[test]
 fn an_unreadable_entry_is_the_systems_error() {
     use std::os::unix::fs::PermissionsExt;
@@ -346,8 +327,8 @@ fn an_unreadable_entry_is_the_systems_error() {
     let st = ok(Store::open(&s.state()));
     let sec = st.enter(Duration::from_secs(5)).ok().unwrap();
     ok(sec.bump_gen());
+    ok(sec.write_degraded(b"fail-open: test"));
     drop(sec);
-    ok(st.record_degraded(b"fail-open: test"));
     for d in ["queue", "holds"] {
         std::fs::create_dir(s.state().join(d)).unwrap();
     }

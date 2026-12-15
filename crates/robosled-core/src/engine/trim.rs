@@ -18,22 +18,19 @@ pub enum TrimRequested {
 }
 
 impl Engine {
-    /// Asks the run of the live hold with the id of `hold` (its display is not read) to follow
-    /// what it uses, or with `to` to keep at least `to`: in the section, entered within `bound`,
-    /// it writes the hold's request into `trim.json`, keeping the requests of the holds `holds/`
-    /// still lists and bumping no `gen`. A trim that could do nothing writes nothing: no live
-    /// hold of that id and a command that has exited are refused, and a target of 0 or above the
-    /// need the hold asked is a usage error. A hold whose body does not parse is found by its
-    /// name, and its request is written unbounded.
+    /// Asks the run of the live hold with the id of `hold` (its display is not read) to follow what
+    /// it uses, or with `to` to keep at least `to`: in the section, entered within `bound`, it
+    /// writes the hold's request into `trim.json`, keeping the requests of the holds `holds/` still
+    /// lists and bumping no `gen`. A trim that could do nothing writes nothing: no live hold of
+    /// that id and a command that has exited are refused, and a target above the need the hold
+    /// asked is a usage error (the command line refuses a target of 0). A hold whose body does not
+    /// parse is found by its name, and its request is written unbounded.
     pub fn trim(
         &self,
         hold: &HoldName,
         to: Option<Mib>,
         bound: Duration,
     ) -> Result<TrimRequested, Refusal> {
-        if to == Some(Mib(0)) {
-            return Err(Refusal::Usage(Misuse::TrimToZero));
-        }
         let sec = self.store().enter(bound)?;
         sec.reconcile()?;
         let (live, _) = sec.live_holds()?;
@@ -95,7 +92,7 @@ pub(crate) mod tests {
     }
 
     /// A trim that could do nothing writes nothing: no live hold of the id (one gone, one dead),
-    /// a command that has exited, a target of 0 or above the need asked (usage errors), a hold
+    /// a command that has exited, a target above the need asked (a usage error), a hold
     /// that reserves nothing (no refusal), a held section and another format. Mutation: write the
     /// request before the checks, and `trim.json` appears.
     #[test]
@@ -129,7 +126,6 @@ pub(crate) mod tests {
             (&gone, None, none(&gone)),
             (&dead, None, none(&dead)),
             (&exited, None, said(Refusal::CommandExited(exited_label))),
-            (&live, Some(0), said(Refusal::Usage(Misuse::TrimToZero))),
             (
                 &live,
                 Some(1025),

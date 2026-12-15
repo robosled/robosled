@@ -1,7 +1,10 @@
 //! `quiet`, `no-stop`, `watch` and `trim`, run as the built binary against a temporary state
 //! directory that this test builds with the store.
 
-use std::path::{Path, PathBuf};
+#[path = "support/run.rs"]
+mod support;
+
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -16,42 +19,17 @@ use robosled_core::wire::bodies::{Hold, Ticket};
 use robosled_core::wire::files::Format;
 use robosled_sys::host;
 
+use support::Scratch;
+
 const SECOND: Duration = Duration::from_secs(1);
+
+/// `trim.json` as it is on disk, or empty.
+fn trim_json(s: &Scratch) -> String {
+    std::fs::read_to_string(s.state().join("trim.json")).unwrap_or_default()
+}
 
 /// One moment for every hold's start, so that a body rewritten later keeps its name's start.
 static START: OnceLock<i64> = OnceLock::new();
-
-/// A directory of this test's own; its `state` is the state directory. Removed when dropped.
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new(name: &str) -> Scratch {
-        let dir = format!("robosled-hold-{}-{name}", std::process::id());
-        let dir = std::env::temp_dir().join(dir);
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir(&dir).unwrap();
-        Scratch(dir)
-    }
-
-    fn state(&self) -> PathBuf {
-        self.0.join("state")
-    }
-
-    fn store(&self) -> Store {
-        Store::open(&self.state()).ok().unwrap()
-    }
-
-    /// `trim.json` as it is on disk, or empty.
-    fn trim_json(&self) -> String {
-        std::fs::read_to_string(self.state().join("trim.json")).unwrap_or_default()
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 
 /// Starts the binary with `args` over the state directory `state`.
 fn spawn(state: &Path, args: &[&str]) -> Child {
@@ -198,7 +176,7 @@ fn a_mark_is_set_on_a_live_job_and_removed() {
 }
 
 /// `watch` sets this machine's override of the mode over the configuration's, which every
-/// reader then gets, and says so as the reference client did; `watch config` removes it.
+/// reader then gets, and says so; `watch config` removes it.
 /// Mutation: `watch config` writes an override (`Some(Mode::Enforce)`), and the file stays.
 #[test]
 fn watch_sets_and_removes_the_override() {
@@ -315,7 +293,7 @@ fn each_command_refuses_a_fresh_machine_a_held_section_and_another_format() {
     assert_eq!(names(&store, Entry::Quiet), [] as [String; 0]);
     assert_eq!(names(&store, Entry::NoStop), [] as [String; 0]);
     assert!(!s.state().join("settings").exists());
-    assert_eq!(s.trim_json(), "");
+    assert_eq!(trim_json(&s), "");
 
     std::fs::write(s.state().join("FORMAT"), Format { n: 9 }.encode()).unwrap();
     for (verb, args, _, _) in &commands {
@@ -325,7 +303,7 @@ fn each_command_refuses_a_fresh_machine_a_held_section_and_another_format() {
         );
         assert_eq!(robosled(&s.state(), args), want);
     }
-    assert_eq!(s.trim_json(), "");
+    assert_eq!(trim_json(&s), "");
 }
 
 /// Runs `trim` with `args` and, once `trim.json` holds `entry` for the hold `id`, answers as the
@@ -350,11 +328,11 @@ fn requested(s: &Scratch, args: &[&str], (id, entry): (&str, &str)) -> Child {
     let child = spawn(&s.state(), args);
     let want = format!(r#""{id}":{entry}"#);
     let deadline = Instant::now() + 10 * SECOND;
-    while !s.trim_json().contains(&want) {
+    while !trim_json(s).contains(&want) {
         assert!(
             Instant::now() < deadline,
             "no request {want} in {}",
-            s.trim_json()
+            trim_json(s)
         );
         std::thread::sleep(Duration::from_millis(10));
     }
@@ -512,7 +490,7 @@ fn a_trim_writes_its_request_and_says_how_the_run_answered() {
     ];
     want.sort();
     assert_eq!(
-        s.trim_json(),
+        trim_json(&s),
         format!(r#"{{"holds":{{{}}}}}"#, want.join(","))
     );
 }
@@ -544,7 +522,7 @@ fn two_trims_at_once_keep_both_requests() {
             "{first}"
         );
         assert!(second.starts_with("0 | robosled: b reserves "), "{second}");
-        assert_eq!(s.trim_json(), want, "round {round}");
+        assert_eq!(trim_json(&s), want, "round {round}");
     }
 }
 
@@ -565,5 +543,5 @@ fn a_trim_of_an_unreadable_hold_is_written_and_not_answered() {
     assert_eq!(got, want);
     assert!(begun.elapsed() >= 8 * SECOND, "{:?}", begun.elapsed());
     let entry = format!(r#"{{"holds":{{"{id}":{{"to_mib":65536}}}}}}"#);
-    assert_eq!(s.trim_json(), entry);
+    assert_eq!(trim_json(&s), entry);
 }

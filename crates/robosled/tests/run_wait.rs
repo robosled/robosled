@@ -60,7 +60,7 @@ impl Scratch {
     /// test process until `release`, or its end.
     fn hold(&self) -> Holder {
         let store = self.store();
-        let lock = self.publish_hold(&store, b"x\x1b[2J").1;
+        let lock = self.publish_hold(b"x\x1b[2J").1;
         Holder(store, lock)
     }
 }
@@ -252,7 +252,7 @@ fn restart_is_required_where_a_stop_could_reach() {
 
 /// A waiting head paused just after a refresh while its cancel request is published and the
 /// section is then held finds the request at its next step, before it refreshes again, and leaves
-/// its ticket dead for reconciliation, as the reference client does. Its next step is due counted
+/// its ticket dead for reconciliation. Its next step is due counted
 /// from the clock that step read, not from when it returned after the section's wait. Mutation:
 /// sleep `due` from the step's return, and the next step comes a second after the refresh, which
 /// it repeats first and pauses at again.

@@ -86,7 +86,7 @@ pub enum Next {
 pub fn summary_line(label: &Untrusted, peak: Mib, next: Next) -> String {
     let head = format!(
         "robosled: {} peaked at {}",
-        label_text(label),
+        label_text(label.as_bytes()),
         format_mib(peak)
     );
     match next {

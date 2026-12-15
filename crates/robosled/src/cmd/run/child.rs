@@ -7,13 +7,12 @@ use std::os::fd::BorrowedFd;
 use std::path::Path;
 use std::time::Duration;
 
-use robosled_core::spec::Untrusted;
-use robosled_core::wire::escape::escape_human;
 use robosled_sys::event::{Event, EventLoop};
 use robosled_sys::spawn::{Child, Exit, Group, Search, SpawnError, SpawnSpec};
 
 use super::signals;
 use crate::exit::ExitStatus;
+use crate::text::escaped;
 
 /// How often a run looks for its command's end when its event loop cannot report it.
 const POLL: Duration = Duration::from_millis(100);
@@ -84,12 +83,12 @@ pub fn start(
     Child::spawn(&spec).map_err(|e| not_started(program, e))
 }
 
-/// The status and notice of `program` that could not start for `e`, with Go's texts: 127 for a
+/// The status and notice of `program` that could not start for `e`: 127 for a
 /// program not found, 126 for one not executable, and 70 for one found only through a relative
 /// `PATH` entry or any other failure.
 fn not_started(program: &OsStr, e: SpawnError) -> NotStarted {
     let bytes = program.as_encoded_bytes();
-    let name = escape_human(&Untrusted::new(bytes.to_vec()));
+    let name = escaped(bytes);
     let (status, why) = match e {
         SpawnError::NotFound if !bytes.contains(&b'/') => (
             ExitStatus::NotFound,
@@ -144,18 +143,12 @@ pub fn supervise(
     }
 }
 
-/// Raises this process's `oom_score_adj` to 500, never lowering a higher one, before the command
-/// starts and inherits it: the kernel's out-of-memory kill then takes a robosled job rather than
-/// the desktop. A score it cannot read or write stays as it is.
+/// Raises this process's `oom_score_adj` to 500 before the command starts and inherits it: the
+/// kernel's out-of-memory kill then takes a robosled job rather than the desktop. A score it
+/// cannot write stays as it is.
 #[cfg(target_os = "linux")]
 fn raise_oom_score() {
-    const PATH: &str = "/proc/self/oom_score_adj";
-    const SCORE: i32 = 500;
-    let now = std::fs::read_to_string(PATH).ok();
-    if now.and_then(|s| s.trim().parse::<i32>().ok()) >= Some(SCORE) {
-        return;
-    }
-    let _ = std::fs::write(PATH, SCORE.to_string());
+    let _ = robosled_sys::proc::raise_oom_score_adj(500);
 }
 
 /// macOS has no OOM score.

@@ -4,28 +4,16 @@
 use std::time::Duration;
 
 use robosled_sys::event::{Event, EventLoop};
-use robosled_sys::signal::{inherited, stop_self};
+use robosled_sys::signal::{SIGCONT, SIGTSTP, SIGTTIN, SIGTTOU, inherited, stop_self};
+pub use robosled_sys::signal::{SIGHUP, SIGINT, SIGQUIT, SIGTERM};
 use robosled_sys::spawn::Child;
-
-pub const SIGHUP: i32 = 1;
-pub const SIGINT: i32 = 2;
-pub const SIGQUIT: i32 = 3;
-pub const SIGTERM: i32 = 15;
-#[cfg(target_os = "macos")]
-const SIGTSTP: i32 = 18;
-#[cfg(target_os = "linux")]
-const SIGTSTP: i32 = 20;
-#[cfg(target_os = "macos")]
-const SIGCONT: i32 = 19;
-#[cfg(target_os = "linux")]
-const SIGCONT: i32 = 18;
 
 /// The signals that end a wait, and later reach the command: SIGHUP, SIGINT, SIGQUIT and SIGTERM,
 /// the same numbers on macOS and Linux. One the run inherited as ignored stays ignored.
 pub const HANDLED: [i32; 4] = [SIGHUP, SIGINT, SIGQUIT, SIGTERM];
 
 /// The stop signals the run emulates: SIGTSTP, SIGTTIN and SIGTTOU.
-const STOPS: [i32; 3] = [SIGTSTP, 21, 22];
+const STOPS: [i32; 3] = [SIGTSTP, SIGTTIN, SIGTTOU];
 
 /// Every signal the run's loop watches from its start: [`HANDLED`], [`STOPS`] and SIGCONT, but
 /// none the run inherited as ignored, which stays ignored for it and its command.
@@ -202,7 +190,7 @@ mod tests {
         exit.unwrap()
     }
 
-    /// Go's table of a signal sent to the run's pid while its command, a shell, runs a grandchild
+    /// The table of a signal sent to the run's pid while its command, a shell, runs a grandchild
     /// in the foreground. With the command in a group of its own, each of the four reaches the
     /// whole group: the shell and the grandchild die. In terminal mode the command shares the
     /// run's group: SIGINT and SIGQUIT are dropped, and SIGTERM and SIGHUP reach the command's

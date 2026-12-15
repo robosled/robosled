@@ -1,11 +1,14 @@
 //! `cancel`, `move`, `start` and `stop`, run as the built binary against a temporary state
 //! directory that this test builds with the store, or a helper process with the engine.
 
+#[path = "support/run.rs"]
+mod support;
+
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::os::unix::process::ExitStatusExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -23,34 +26,9 @@ use robosled_core::wire::files::Format;
 use robosled_core::wire::names::TicketName;
 use robosled_sys::host;
 
+use support::Scratch;
+
 const SECOND: Duration = Duration::from_secs(1);
-
-/// A directory of this test's own; its `state` is the state directory. Removed when dropped.
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new(name: &str) -> Scratch {
-        let dir = format!("robosled-verbs-{}-{name}", std::process::id());
-        let dir = std::env::temp_dir().join(dir);
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir(&dir).unwrap();
-        Scratch(dir)
-    }
-
-    fn state(&self) -> PathBuf {
-        self.0.join("state")
-    }
-
-    fn store(&self) -> Store {
-        Store::open(&self.state()).ok().unwrap()
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 
 /// Waits up to `limit` for `child` to end; kills it and fails the test past that.
 fn ended(child: &mut Child, limit: Duration) -> std::process::ExitStatus {
@@ -602,7 +580,6 @@ fn a_stop_signals_only_the_run_of_a_live_hold() {
     ];
     let hooks = s.0.join("hooks");
     if cfg!(feature = "testhooks") {
-        std::fs::create_dir(&hooks).unwrap();
         std::fs::write(hooks.join("readings"), "FailListing 100\n").unwrap();
         let why = "not known to be the run's process: the process table cannot be read";
         rows.push((
@@ -649,8 +626,8 @@ fn a_stop_signals_only_the_run_of_a_live_hold() {
     assert_eq!(status.signal(), Some(15), "{status}");
 }
 
-/// The reference client resolved a label without entering the section: `cancel --label x` on an
-/// existing, empty state directory refused with 75 and created nothing in it.
+/// A label resolves without entering the section: `cancel --label x` on an existing, empty state
+/// directory refuses with 75 and creates nothing in it.
 #[test]
 fn a_cancel_by_label_on_an_empty_directory_creates_nothing() {
     let s = Scratch::new("empty");
@@ -664,8 +641,8 @@ fn a_cancel_by_label_on_an_empty_directory_creates_nothing() {
     assert!(left.is_empty(), "{left:?}");
 }
 
-/// The reference client named a state directory that is a file, whose name holds a newline and
-/// an escape, escaped Go's way (`x\ny\x1b[31m`): a failure, on one line, with no raw control
+/// A state directory that is a file, whose name holds a newline and an escape, is named escaped
+/// (`x\ny\x1b[31m`): a failure, on one line, with no raw control
 /// character.
 #[test]
 fn a_state_directory_named_with_controls_is_escaped_as_the_reference_client_did() {
@@ -696,7 +673,9 @@ fn with_unreadable(entry: &str, args: &[&str]) -> Option<String> {
     let store = s.store();
     let (_, _t) = ticket(&store, "t", 1);
     let (_, _h) = hold(&store, std::process::id(), host::wall_ns(), true, false);
-    store.record_degraded(b"fail-open: test").ok().unwrap();
+    let sec = store.enter(Duration::from_secs(5)).ok().unwrap();
+    sec.write_degraded(b"fail-open: test").ok().unwrap();
+    drop(sec);
     let _ = robosled(
         &s.state(),
         &["cancel", "00000000000000000001-0000000002-000009"],
@@ -711,7 +690,7 @@ fn with_unreadable(entry: &str, args: &[&str]) -> Option<String> {
     got
 }
 
-/// The reference client refused a cancel over an unreadable `queue/`, `gen` or `degraded` with
+/// A cancel over an unreadable `queue/`, `gen` or `degraded` refuses with
 /// 75 and the I/O error's own text: `robosled: cancel refused: open <path>: permission denied`.
 #[test]
 fn an_unreadable_entry_is_refused_with_the_io_error() {
@@ -733,7 +712,7 @@ fn an_unreadable_entry_is_refused_with_the_io_error() {
     }
 }
 
-/// The reference client read `holds/` for a cancel by label too: an unreadable one refused it
+/// A cancel by label reads `holds/` too: an unreadable one refuses it
 /// with 75 and `robosled: cancel refused: open <path>: permission denied`.
 #[test]
 fn a_cancel_by_label_reads_the_holds() {

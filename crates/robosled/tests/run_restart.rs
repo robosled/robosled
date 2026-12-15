@@ -399,7 +399,7 @@ fn a_fail_open_run_leaves_its_line_and_events() {
 fn the_admitted_line_gives_the_budget_and_the_gate() {
     let s = scratch("admitted");
     let st = s.store();
-    let _a = s.publish_hold(&st, b"A");
+    let _a = s.publish_hold(b"A");
     let sampled_ns = st.now_ns();
     let watch = WatchState {
         sampled_ns,
@@ -443,8 +443,8 @@ fn a_waiting_run_reads_the_holds_only_for_its_line() {
         }
         let st = s.store();
         st.enter(BOUND).ok().unwrap().reconcile().ok().unwrap(); // not due again for 30 s
-        let _a = s.publish_hold(&st, b"A");
-        drop(s.publish_hold(&st, b"D"));
+        let _a = s.publish_hold(b"A");
+        drop(s.publish_hold(b"D"));
         let point = |pid: u32, p: &str, end: &str| s.0.join(format!("hooks/{pid}.{p}.{end}"));
         let pause = [("ROBOSLED_TESTHOOK_PAUSE", "admit.before-enter")];
         let c = s.start_with("C", "1000M", &[], &pause);

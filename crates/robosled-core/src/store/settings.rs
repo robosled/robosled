@@ -14,15 +14,12 @@ use crate::store::layout::Entry;
 use crate::store::section::Section;
 
 const MAX_SETTINGS_BYTES: usize = 4 << 10;
-/// The modes, by the names the file gives them.
-const MODES: [(&str, Mode); 2] = [("observe", Mode::Observe), ("enforce", Mode::Enforce)];
 
 /// The settings `m` holds, each key read alone.
 fn settings_of(m: &Map<String, Value>) -> Settings {
     let name = |key| m.get(key).and_then(Value::as_str);
-    let mode = name("watch_mode").and_then(|n| MODES.iter().find(|m| m.0 == n));
     Settings {
-        watch_mode: mode.map(|m| m.1),
+        watch_mode: name("watch_mode").and_then(Mode::named),
         reserve_pct: (m.get("reserve_pct").and_then(Value::as_u64))
             .and_then(|p| u8::try_from(p).ok())
             .filter(|p| *p <= 100)
@@ -61,11 +58,10 @@ impl Section<'_> {
                 _ => Ok(()),
             };
         }
-        let mode = s.watch_mode.and_then(|w| MODES.iter().find(|m| m.1 == w));
         let set_ns = self.store.now_ns().0;
         let body = |m: &mut Map<String, Value>| {
             let keys = [
-                ("watch_mode", mode.map(|m| m.0.into())),
+                ("watch_mode", s.watch_mode.map(|m| m.name().into())),
                 (
                     "reserve_pct",
                     (s.reserve_pct > 0).then(|| s.reserve_pct.into()),

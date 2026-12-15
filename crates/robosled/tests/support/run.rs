@@ -100,7 +100,8 @@ impl Scratch {
 
     /// Publishes a hold of 1 MiB labelled `label`, as another client's grant owned by this test
     /// process until the lock goes: its name and its lock.
-    pub fn publish_hold(&self, store: &Store, label: &[u8]) -> (HoldName, HoldLock) {
+    pub fn publish_hold(&self, label: &[u8]) -> (HoldName, HoldLock) {
+        let store = self.store();
         let (now, pid) = (store.now_ns(), std::process::id());
         let name = HoldName::new(
             now,

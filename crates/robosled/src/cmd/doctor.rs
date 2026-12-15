@@ -15,23 +15,22 @@ use robosled_core::engine::errors::Refusal;
 use robosled_core::engine::report::Snapshot;
 use robosled_core::errors::{Op, StateError};
 use robosled_core::memsample::{self, Reading, Sampler};
-use robosled_core::spec::{FORMAT, Mib, Pid, ProcRoot, Untrusted, format_mib};
+use robosled_core::spec::{FORMAT, Mib, Pid, ProcRoot, format_mib};
 use robosled_core::store::degraded::DegradedRecord;
 use robosled_core::store::format::FormatState;
 use robosled_core::store::section::Busy;
-use robosled_core::wire::escape::escape_human;
 use robosled_sys::fs::{Dir, FsKind};
 use robosled_sys::spawn::Exit;
 
 use crate::cli::DoctorOpts;
 use crate::cmd::pool::caller::ssh_command;
-use crate::cmd::setup::{self, PluginState, last_line};
+use crate::cmd::setup::{self, PLUGIN, PluginState, last_line};
 use crate::cmd::status::{degraded_since, unread};
 use crate::exit::{ExitStatus, Io};
-use crate::support::{RealClock, ignored_text, refusal, section_holder_text};
-use crate::text::{duration_text, label_text, plural};
+use crate::support::{RealClock, ignored_text, refusal, section_holder_text, since};
+use crate::text::{duration_text, escaped, label_text, plural};
 
-/// How long `--clear` waits to enter the admission section, as the Go client's side writes did.
+/// How long `--clear` waits to enter the admission section.
 const CLEAR_WAIT: Duration = Duration::from_secs(2);
 
 /// Acts on `--clear` or `--reset`, then reports. Exits 1 when the report found a problem, else 3
@@ -46,7 +45,7 @@ pub fn run(opts: &DoctorOpts, io: &mut Io) -> ExitStatus {
         }
     }
     match report(io) {
-        ExitStatus::DoctorProblem | ExitStatus::Degraded if reset => ExitStatus::Ok,
+        ExitStatus::Problem | ExitStatus::Degraded if reset => ExitStatus::Ok,
         s => s,
     }
 }
@@ -87,9 +86,9 @@ fn reset_dir(io: &mut Io, engine: &Engine) -> Result<bool, ExitStatus> {
         let (removed, left) = (done.removed, done.left.len());
         let said = io.err(&format!(
             "robosled: {what}: removed {removed} entries; {left} could not be removed: {}",
-            escaped(&e.text())
+            escaped(e.text())
         ));
-        return Err(said.err().unwrap_or(ExitStatus::DoctorProblem));
+        return Err(said.err().unwrap_or(ExitStatus::Problem));
     }
     let log = std::fs::read_dir(engine.store().path().join("log"));
     let kept = match log.is_ok_and(|mut d| d.next().is_some()) {
@@ -133,8 +132,11 @@ fn clear(io: &mut Io, engine: &Engine) -> Result<(), ExitStatus> {
             return Err(refusal(io, what, &Refusal::OtherFormat(n), Some(engine)));
         }
         Err(Busy::Held) => {
-            let held = "cannot enter the admission section: another client held it for 2s";
-            let said = io.err(&format!("robosled: {what}: {held}"));
+            let held = "cannot enter the admission section: another client held it for";
+            let said = io.err(&format!(
+                "robosled: {what}: {held} {}",
+                duration_text(CLEAR_WAIT)
+            ));
             return Err(said.err().unwrap_or(ExitStatus::Internal));
         }
     };
@@ -176,13 +178,13 @@ fn report(io: &mut Io) -> ExitStatus {
     io.out(&f.lines.join("\n")).map_or_else(|s| s, |()| status)
 }
 
-/// Checks the state directory, line by line, as the reference client does.
+/// Checks the state directory, line by line.
 fn findings(f: &mut Findings) -> ExitStatus {
     let paths = match config::paths() {
         Ok(p) => p,
         Err(e) => {
-            f.problem(format!("state directory: {}", escaped(&e.text())));
-            return ExitStatus::DoctorProblem;
+            f.problem(format!("state directory: {}", escaped(e.text())));
+            return ExitStatus::Problem;
         }
     };
     let overridden = std::env::var_os(STATE_DIR_ENV).is_some_and(|v| !v.is_empty());
@@ -200,7 +202,7 @@ fn findings(f: &mut Findings) -> ExitStatus {
     }
     let refused_fs = filesystem(&paths.state_dir).err();
     match &refused_fs {
-        Some(e) => f.problem(format!("filesystem: {}", escaped(&e.text()))),
+        Some(e) => f.problem(format!("filesystem: {}", escaped(e.text()))),
         None => f.line("filesystem: host-local"),
     }
     let (clock, mut sampler) = (|| RealClock.now(), Sampler::new());
@@ -208,18 +210,18 @@ fn findings(f: &mut Findings) -> ExitStatus {
         Some(e) => e.snapshot(Some(&mut sampler), clock).map(|s| (s, true)),
         None => Ok((unread(&paths, clock()), false)),
     });
-    let cfg_path = path_text(&paths.config_file);
+    let cfg_path = escaped(paths.config_file.as_os_str().as_bytes());
     let (snap, exists) = match read {
         Ok(read) => read,
         Err(_) if refused_fs.is_some() => {
             f.line("permissions: not checked (the filesystem is refused)");
             f.line(format!("configuration: {cfg_path} (not checked)"));
-            return problems(f).unwrap_or(ExitStatus::DoctorProblem);
+            return problems(f).unwrap_or(ExitStatus::Problem);
         }
         Err(e) => {
             f.problem(permissions_problem(&e, &paths.state_dir));
             f.line(format!("configuration: {cfg_path} (not checked)"));
-            return problems(f).unwrap_or(ExitStatus::DoctorProblem);
+            return problems(f).unwrap_or(ExitStatus::Problem);
         }
     };
     f.line(match exists {
@@ -233,7 +235,7 @@ fn findings(f: &mut Findings) -> ExitStatus {
         FormatState::Malformed(e) => f.problem(format!(
             "format: FORMAT is malformed ({}); `robosled doctor --reset` rewrites it when nothing \
              is live",
-            escaped(&e.text())
+            escaped(e.text())
         )),
         FormatState::Other(n) => f.problem(format!(
             "format: {n}, which this client does not implement; runs fail open until `robosled \
@@ -291,7 +293,7 @@ fn findings(f: &mut Findings) -> ExitStatus {
         f.line(format!(
             "note: a hold whose owner exited is held by a descendant ({}, pid {}); its \
              reservation frees when that process exits",
-            label_text(&h.label),
+            label_text(h.label.as_bytes()),
             h.pid.get()
         ));
     }
@@ -318,7 +320,7 @@ fn problems(f: &mut Findings) -> Option<ExitStatus> {
     let n = f.problems;
     (n > 0).then(|| {
         f.line(format!("{n} {} found", plural(n, "problem", "problems")));
-        ExitStatus::DoctorProblem
+        ExitStatus::Problem
     })
 }
 
@@ -347,12 +349,12 @@ fn readings(f: &mut Findings, snap: &Snapshot, sampler: &mut Sampler) {
     if cfg!(target_os = "linux") && host.is_none_or(|h| h.psi_some_us.is_none()) {
         f.line("reading of memory pressure (PSI): not reported by this kernel (optional)");
     }
-    let (w, now) = (&snap.watch, snap.now.wall.0);
+    let w = &snap.watch;
     f.line(match w.sampled_ns.0 {
         0 => "newest machine sample: none yet (no job has run)".into(),
-        at => {
-            let age = Duration::from_nanos(u64::try_from(now.saturating_sub(at)).unwrap_or(0));
-            let (age, level) = (duration_text(age), w.level.name());
+        _ => {
+            let age = duration_text(since(snap.now.wall, w.sampled_ns));
+            let level = w.level.name();
             format!("newest machine sample: {age} old, level {level}")
         }
     });
@@ -374,7 +376,7 @@ fn agents(f: &mut Findings) {
             PluginState::Absent => "not installed (robosled setup)".into(),
             PluginState::CouldNotTell(why) => format!("could not tell ({why})"),
         };
-        f.line(format!("{}: plugin robosled@robosled {state}", a.0));
+        f.line(format!("{}: plugin {PLUGIN} {state}", a.0));
     }
     f.line(setup::python_line(&path));
 }
@@ -435,18 +437,10 @@ fn permissions_problem(e: &StateError, dir: &Path) -> String {
         }
         _ => String::new(),
     };
-    escaped(&format!(
+    escaped(format!(
         "permissions and layout: state error: {}{fix}",
         e.text()
     ))
-}
-
-fn escaped(text: &str) -> String {
-    escape_human(&Untrusted::new(text.as_bytes().to_vec()))
-}
-
-fn path_text(p: &Path) -> String {
-    escape_human(&Untrusted::new(p.as_os_str().as_bytes().to_vec()))
 }
 
 #[cfg(test)]

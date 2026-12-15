@@ -8,11 +8,12 @@ use lexopt::Arg::{Long, Short, Value};
 use robosled_core::engine::cancel::TicketRef;
 use robosled_core::engine::order::Place;
 use robosled_core::spec::{
-    HoldName, Label, LabelError, MAX_LABEL_BYTES, Mib, PoolName, TicketId, Untrusted, WallNs,
-    parse_digits, parse_size,
+    HoldName, Label, LabelError, MAX_LABEL_BYTES, Mib, PoolName, TicketId, WallNs, parse_digits,
+    parse_size,
 };
-use robosled_core::wire::escape::escape_human;
 use robosled_core::wire::names::TicketName;
+
+use crate::text::escaped;
 
 /// One invocation, parsed.
 pub enum Command {
@@ -189,7 +190,7 @@ commands:
 
 https://github.com/robosled/robosled";
 
-const RUN_USAGE: &str =
+pub const RUN_USAGE: &str =
     "usage: robosled run --restart=yes|no [--mem SIZE] [--label L] [--timeout D]
        [--on-timeout run|fail] [--no-wait] [--strict] [--where local|auto]
        -- COMMAND...";
@@ -649,7 +650,7 @@ impl Args {
 
 /// A library's error, escaped: it may quote what was typed.
 fn library(e: &lexopt::Error, usage: &'static str) -> Stop {
-    let msg = escape_human(&Untrusted::new(e.to_string().into_bytes()));
+    let msg = escaped(e.to_string());
     stop(Some(msg), usage)
 }
 
@@ -659,7 +660,7 @@ fn stop(msg: Option<String>, usage: &'static str) -> Stop {
 
 /// A value from the command line, escaped for a message.
 fn shown(v: &OsStr) -> String {
-    escape_human(&Untrusted::new(v.as_encoded_bytes().to_vec()))
+    escaped(v.as_encoded_bytes())
 }
 
 /// A wall time in ns, digits alone, that fits an `i64`.
@@ -889,8 +890,8 @@ pub mod tests {
         version --help => help Some("usage: robosled version")
     "#;
 
-    /// What is refused, and the message. Every option the rewrite removed is refused like any
-    /// unknown one, as are one-dash long options and Go's spellings of booleans and integers.
+    /// What is refused, and the message. An unknown option is refused, as are one-dash long
+    /// options and other spellings of booleans and integers.
     /// Mutation: accept `--refusal-code N` in run, and its row reddens; let a pool name start with
     /// `.`, and its row parses.
     #[test]

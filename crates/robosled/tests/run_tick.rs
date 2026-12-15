@@ -132,7 +132,7 @@ fn floor_round(
     (listed, got, b.stderr())
 }
 
-/// Go's watchdog table, the stop row: a floor round kills the newest victim's command group, and
+/// The watchdog table's stop row: a floor round kills the newest victim's command group, and
 /// the run, which `--no-wait` keeps from coming back, refuses naming the stop; the oldest run is
 /// never listed. Mutation: send signal 0 in place of the kill, and B's command lives.
 #[test]
@@ -419,7 +419,7 @@ fn the_sample_lists_the_live_holds_and_is_recorded() {
 
 /// A learned run whose command uses far less than its need follows what it uses once its label's
 /// window has passed. The readings hook lowers the window's floor to 1 s and its default to 2 s,
-/// as in the reference client's test build, and three lines of the label carrying a window of 1 s
+/// and three lines of the label carrying a window of 1 s
 /// make it 2 s. Mutation: ignore `TailFloorS`, and the window of 120 s keeps the need it asked.
 #[test]
 fn a_learned_run_follows_its_use_once_its_window_has_passed() {
@@ -464,7 +464,7 @@ fn a_learned_run_follows_its_use_once_its_window_has_passed() {
 }
 
 /// A run whose hold the last red round kept says so once, with the round's estimate: the record
-/// reaches the line from `watch.json` as the reference client writes it, a detector with no stop
+/// reaches the line from `watch.json`, a detector with no stop
 /// list spelled `null`. Mutation: refuse `null` for the list, and the record is read as the empty
 /// state, which says nothing.
 #[test]

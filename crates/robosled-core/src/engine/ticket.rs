@@ -23,7 +23,8 @@ use crate::engine::report::{Snapshot, TicketView, WaitReason, hold_view, mem_vie
 use crate::errors::{Op, StateError};
 use crate::hooks::{self, point};
 use crate::memsample::Sampler;
-use crate::spec::{Mib, MonoNs, Ns, Pid, Request, TicketId, Untrusted, WallNs};
+use crate::spec::{Mib, MonoNs, Pid, Request, TicketId, Untrusted, WallNs};
+use crate::store::format::FormatState;
 use crate::store::holds::{LiveHold, probe};
 use crate::store::layout::{Entry, read_names};
 use crate::store::policy::Stray;
@@ -293,7 +294,7 @@ impl<'e> Ticket<'e> {
         if requested(self.engine.store(), Entry::Cancel, &id).map_err(Refusal::Strict)? {
             return Err(self.cancelled(Some(sec)));
         }
-        let mut snap = Snapshot::queue_only(Vec::new(), clock);
+        let mut snap = Snapshot::empty(FormatState::Ours, clock);
         if !forced {
             // An invalid configuration or an unknown memory is the attempt's state error.
             let cfg = self.engine.config().map_err(Refusal::Strict)?;
@@ -365,7 +366,12 @@ impl<'e> Ticket<'e> {
         (cancelled, forced): (bool, bool),
     ) -> Result<Snapshot, StateError> {
         let mine = cancelled.then_some(self.name.id);
-        let mut snap = Snapshot::queue_only(mine.into_iter().collect(), clock);
+        // A waiter's view: the queue alone, its tickets added below, and the cancel request it
+        // found; it read nothing else, so the rest is an empty directory's.
+        let mut snap = Snapshot {
+            cancel_requests: mine.into_iter().collect(),
+            ..Snapshot::empty(FormatState::Ours, clock)
+        };
         if cancelled || forced {
             return Ok(snap);
         }
@@ -490,32 +496,8 @@ impl<'e> Ticket<'e> {
             Refusal::Strict(StateError::Machine { detail })
         })?;
         let body = Hold {
-            label: req.label.clone(),
-            pid,
-            start_ns: WallNs(now.0.max(0)),
-            arrival_ns: self.arrival,
-            need: req.need,
-            typical_s: req.typical_s,
-            stops: 0,
-            footprint: Mib(0),
-            d_user_ns: Ns(0),
-            d_sys_ns: Ns(0),
-            d_page_wait_ns: Ns(0),
-            normal_share: 0.0,
-            sampled_ns: WallNs(0),
-            victim: false,
-            learned: false,
-            child_exited: false,
-            cpu_ns: Ns(0),
-            typical_cpu_s: 0.0,
-            stall_ewma: 0.0,
-            container: false,
-            no_cpu_s: 0,
-            asked: Mib(0),
-            trimmed: false,
-            target: None,
             forced: how == How::Forced,
-            pool_from: req.pool_from.clone(),
+            ..Hold::fresh(req, pid, WallNs(now.0.max(0)), self.arrival, req.need)
         };
         let (name, hold) = sec.publish_hold(&body).map_err(Refusal::Strict)?;
         // A mark lost to a state error fails open, and what stays of the ticket is dead.
@@ -680,7 +662,7 @@ fn since(now: MonoNs, then: MonoNs) -> Duration {
 /// What `decide` reads besides the snapshot for the waiter `me` asking `req`, at the snapshot's
 /// clock. Without `watch` (outside the section) only the election is acted on, so the gate, the
 /// calm and the pressure are read with it alone.
-pub fn observer(
+fn observer(
     snap: &Snapshot,
     me: TicketId,
     req: &Request,
@@ -724,7 +706,7 @@ pub fn observer(
 /// The decision for `obs` on `snap` after `history`, with the room confirmed only where section
 /// 12.1's step 6a measures it: once it would admit by turn, by duration or out of turn, with the
 /// memory read. The confirmation is left in `obs`.
-pub fn decide_confirmed(
+fn decide_confirmed(
     snap: &Snapshot,
     obs: &mut Observer,
     history: &History,

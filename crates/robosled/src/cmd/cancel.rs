@@ -9,7 +9,7 @@ use robosled_core::engine::decide::Clock;
 use robosled_core::engine::errors::Refusal;
 
 use crate::exit::{ExitStatus, Io};
-use crate::support::{CANCEL_WAIT, RealClock, open_engine, refusal};
+use crate::support::{CANCEL_WAIT, RealClock, open_engine, refusal, said};
 
 /// Publishes a cancel request for the waiting ticket `target` (PROTOCOL.md section 13.1), named
 /// by its id or by the label of the one waiting ticket that has it. The ticket's own run finds
@@ -52,9 +52,4 @@ pub fn request<T>(
         Ok(done) => Ok((engine, done)),
         Err(r) => Err(refusal(io, command, &r, Some(&engine))),
     }
-}
-
-/// Prints `line` on stdout and ends the command with 0.
-pub fn said(io: &mut Io, line: &str) -> ExitStatus {
-    io.out(line).map_or_else(|s| s, |()| ExitStatus::Ok)
 }

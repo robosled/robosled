@@ -101,7 +101,7 @@ impl Home {
         assert!(st.unwrap().success(), "{GIT}");
         let shim = s.0.join("shim");
         std::fs::create_dir_all(&shim).unwrap();
-        let hold = hold.then(|| s.publish_hold(&s.store(), b"holder").1);
+        let hold = hold.then(|| s.publish_hold(b"holder").1);
         let h = Home {
             s,
             shim,

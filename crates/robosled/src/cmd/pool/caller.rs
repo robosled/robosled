@@ -13,10 +13,10 @@ use robosled_core::config::{Paths, file};
 use robosled_core::engine::report::Snapshot;
 use robosled_core::engine::ticket::Waiting;
 use robosled_core::needs::Where;
-use robosled_core::spec::{PoolName, Untrusted, WallNs};
-use robosled_core::wire::escape::escape_human;
+use robosled_core::spec::{PoolName, WallNs};
 use robosled_core::wire::names::TicketName;
 use robosled_sys::event::EventLoop;
+use robosled_sys::signal::SIGKILL;
 use robosled_sys::spawn::{Child, Exit, Group, Search, SpawnSpec, set_nonblocking};
 use serde_json::json;
 
@@ -27,6 +27,7 @@ use crate::cli::{RunOpts, Where as Place};
 use crate::cmd::run::request::{Asked, container_program};
 use crate::cmd::run::wait::{Around, Taken};
 use crate::support::RealClock;
+use crate::text::escaped;
 
 /// Offers open only while the run is this far up its home's queue.
 pub const OFFER_DEPTH: u32 = 8;
@@ -37,7 +38,6 @@ pub(super) const BEAT_EVERY: Duration = Duration::from_secs(5);
 /// A failed peer is skipped this long by the run, doubled after each further failure.
 const BACKOFF: Duration = Duration::from_secs(60);
 const BACKOFF_MAX: Duration = Duration::from_secs(600);
-const SIGKILL: i32 = 9;
 /// What a line about `[pool]` starts with.
 const IN_CONFIG: &str = "robosled: [pool] in config.toml";
 /// With its wait here unknown, a run goes to a peer only after waiting this long.
@@ -102,17 +102,23 @@ pub struct Ask {
     pub forced: bool,
 }
 
-/// Whether a peer's `ready` takes the run: it saves more than the difference of the run times,
-/// the shipping and a margin, against the known wait here or, unknown, against what the run has
-/// waited, at least 60 s. An unknown run time on either side makes the difference 0; the shipping
-/// is 1 s, or 120 s for a `prepare` the peer has not done. A forced start always takes it.
-pub fn confirm(a: &Ask) -> bool {
+/// The wait, in nanoseconds, that a peer's `ready` must save: the difference of the run times,
+/// the shipping and a margin. An unknown run time on either side makes the difference 0; the
+/// shipping is 1 s, or 120 s for a `prepare` the peer has not done.
+fn bar(a: &Ask) -> i128 {
     let ship = if a.prepared || !a.has_prepare { 1 } else { 120 };
     let d = match (a.d_there, a.d_here) {
         (Some(there), Some(here)) => i128::from(there) - i128::from(here),
         _ => 0,
     };
-    let bar = (d + ship + MARGIN_S) * 1_000_000_000;
+    (d + ship + MARGIN_S) * 1_000_000_000
+}
+
+/// Whether a peer's `ready` takes the run: it saves more than the [`bar`], against the known wait
+/// here or, unknown, against what the run has waited, at least 60 s. A forced start always takes
+/// it.
+pub fn confirm(a: &Ask) -> bool {
+    let bar = bar(a);
     let ns = |w: Duration| i128::try_from(w.as_nanos()).unwrap_or(i128::MAX);
     a.forced
         || match a.w_here {
@@ -127,12 +133,7 @@ pub fn confirm(a: &Ask) -> bool {
 /// The time an early `ready`'s peer is offered the run again; `due_agrees_with_confirm` holds the
 /// two to one rule.
 pub fn due(a: &Ask) -> Option<Duration> {
-    let ship = if a.prepared || !a.has_prepare { 1 } else { 120 };
-    let d = match (a.d_there, a.d_here) {
-        (Some(there), Some(here)) => i128::from(there) - i128::from(here),
-        _ => 0,
-    };
-    let bar = (d + ship + MARGIN_S) * 1_000_000_000;
+    let bar = bar(a);
     let ns = |w: Duration| i128::try_from(w.as_nanos()).unwrap_or(i128::MAX);
     let least = match a.w_here {
         _ if a.forced => 0,
@@ -516,10 +517,10 @@ impl<'a> Pool<'a> {
         }
     }
 
-    /// The predicted taker among the peers that said `queued`, or `ready` where the confirm test
-    /// declines it (a wait of 0 there), when its offer said the run is not `prepared` there and
-    /// this run has not staged it: once per peer per run. A `ready` that passes is not staged: the
-    /// run goes there and `go` prepares.
+    /// The predicted taker among the peers that said `queued`, or a `ready` that [`stages_on`]
+    /// passes (a wait of 0 there), when its offer said the run is not `prepared` there and this
+    /// run has not staged it: once per peer per run. A `ready` the confirm test takes is not
+    /// staged: the run goes there and `go` prepares.
     pub fn stage_due(&mut self) -> Option<&str> {
         let peers: Vec<_> = (self.sessions.iter())
             .filter_map(|(n, s)| match &s.ready {
@@ -700,7 +701,7 @@ impl Around for Pool<'_> {
 
 /// Says `line` on stderr, escaped, for a run that has no other way to say it; nothing to return.
 fn say<T>(line: &str) -> Option<T> {
-    let line = escape_human(&Untrusted::new(line.as_bytes().to_vec()));
+    let line = escaped(line.as_bytes());
     let _ = writeln!(io::stderr(), "{line}");
     None
 }
@@ -782,8 +783,6 @@ mod tests {
         }
     }
 
-    /// An ask, not forced and with nothing waited, for every combination of a wait here, the two
-    /// run times and the two `prepare` flags.
     /// Which `ready` a run stages on, with a `prepare` still to run there: one the confirm test
     /// declines now and would grant later at this wait here. Mutations: stage on every declined
     /// `ready`, and the short known wait here, which the run starts here, stages a peer it never
@@ -832,6 +831,8 @@ mod tests {
         }
     }
 
+    /// An ask, not forced and with nothing waited, for every combination of a wait here, the two
+    /// run times and the two `prepare` flags.
     fn grid(waits: &[Option<u64>], secs: &[Option<u64>]) -> Vec<Ask> {
         let mut asks = Vec::new();
         for &w in waits {

@@ -234,7 +234,7 @@ const BACKED_OFF: Duration = Duration::from_secs(90);
 fn refused_once(name: &str) -> (Home, Scratch, home::Run, home::Run) {
     let (h, peer) = sent(name, ANYWHERE, "");
     assert_eq!(h.wait("t", &OLD).exited(BOUND), Some(0));
-    let held = peer.publish_hold(&peer.store(), b"holder").1;
+    let held = peer.publish_hold(b"holder").1;
     let run = h.wait("t", &[&OLD[..], &["--", "echo", "ran"]].concat());
     until("the proxy's ticket", || ticket(&peer, "t").is_some());
     // Moved out in one step, since a stage may be writing the store: it cannot fail on a write.
@@ -275,7 +275,7 @@ fn checkout_failure_requeues() {
 #[test]
 fn edit_after_stage_runs_new_tree() {
     let (h, peer) = sent("send-edit", ANYWHERE, "");
-    let held = peer.publish_hold(&peer.store(), b"holder").1;
+    let held = peer.publish_hold(b"holder").1;
     std::fs::write(h.repo().join("f"), "old").unwrap();
     let run = h.wait("t", &[&OLD[..], &["--", "cat", "f"]].concat());
     until("the stage", || read(&h, 1).contains("\npack "));
@@ -344,7 +344,7 @@ fn staged_run_skips_prepare_end_to_end() {
     std::fs::write(h.s.state().join("needs.toml"), needs).unwrap();
     std::fs::write(h.repo().join("k.lock"), "1").unwrap();
     slow_git(&h, "sleep 2");
-    let held = peer.publish_hold(&peer.store(), b"holder").1;
+    let held = peer.publish_hold(b"holder").1;
     let run = shell(&h, "echo >> \"$0\"", "ran");
     // Ahead of the proxy in the peer's queue, the stage's `prepare` starts beside the hold.
     until("the stage's prepare", || {

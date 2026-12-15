@@ -65,6 +65,23 @@ pub enum Mode {
     Observe,
 }
 
+impl Mode {
+    /// The name the configuration, the settings and the CLI give the mode.
+    pub fn name(self) -> &'static str {
+        match self {
+            Mode::Enforce => "enforce",
+            Mode::Observe => "observe",
+        }
+    }
+
+    /// The mode called `name`.
+    pub fn named(name: &str) -> Option<Mode> {
+        [Mode::Enforce, Mode::Observe]
+            .into_iter()
+            .find(|m| m.name() == name)
+    }
+}
+
 /// What admission reads of the machine: its physical memory, and the memory the kernel can hand
 /// out without paging anything anonymous out, `None` when that cannot be read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -221,11 +238,8 @@ fn parse(data: &[u8]) -> Result<Config, String> {
         c.test_reserve = Some(reserve(v).map_err(|e| format!("[memory] {e}"))?);
     }
     if let Some(v) = table(&raw, "watch")?.and_then(|t| t.get("mode")) {
-        c.mode = match v.as_str() {
-            Some("enforce") => Mode::Enforce,
-            Some("observe") => Mode::Observe,
-            _ => return Err(format!("[watch] mode {v}: want \"enforce\" or \"observe\"")),
-        };
+        c.mode = (v.as_str().and_then(Mode::named))
+            .ok_or_else(|| format!("[watch] mode {v}: want \"enforce\" or \"observe\""))?;
     }
     // The switch of an opt-in recorder must not make an admission fail: anything but a boolean
     // in a table reads as off.

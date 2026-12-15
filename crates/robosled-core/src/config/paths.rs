@@ -10,6 +10,7 @@ use std::os::unix::net::UnixStream;
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use robosled_sys::signal::SIGKILL;
 use robosled_sys::spawn::{Child, Exit, Group, Search, SpawnError, SpawnSpec};
 
 use crate::errors::StateError;
@@ -44,8 +45,6 @@ const READ_WAIT: Duration = Duration::from_millis(50);
 /// How long a killed getent is waited for before it is left to the system.
 const KILL_WAIT: Duration = Duration::from_secs(1);
 
-const SIGKILL: i32 = 9;
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Paths {
     pub state_dir: PathBuf,
@@ -71,16 +70,17 @@ impl Paths {
 /// absolute, that directory and its `config.toml` and `needs.toml`; otherwise the platform's
 /// directory under the home directory, with the files in `<home>/.config/robosled/`.
 pub fn paths() -> Result<Paths, StateError> {
-    locate(last_value(std::env::vars_os(), STATE_DIR_ENV), home)
+    locate(
+        env_value(&std::env::vars_os().collect::<Vec<_>>(), STATE_DIR_ENV),
+        home,
+    )
 }
 
-/// The value of the last entry named `key`: a duplicated environment key is resolved one way
-/// everywhere, as the spawn primitive passes it on.
-fn last_value(env: impl IntoIterator<Item = (OsString, OsString)>, key: &str) -> Option<OsString> {
-    env.into_iter()
-        .filter(|(k, _)| k == key)
-        .last()
-        .map(|(_, v)| v)
+/// The value of the last entry named `key`, an empty one read as unset: a duplicated environment
+/// key is resolved one way everywhere, as the spawn primitive passes it on.
+pub fn env_value(env: &[(OsString, OsString)], key: &str) -> Option<OsString> {
+    let last = env.iter().rev().find(|(k, _)| k == key);
+    last.map(|(_, v)| v.clone()).filter(|v| !v.is_empty())
 }
 
 /// `paths()` for the override's value `over`. `home` is called at most once, and not under the
@@ -503,14 +503,15 @@ mod tests {
         assert_eq!(err_text(locate(None, failing)), "machine: x");
     }
 
-    /// Of two entries of one name the last counts, as the spawn primitive passes them on.
-    /// Mutation: taking the first entry reddens it.
+    /// Of two entries of one name the last counts, as the spawn primitive passes them on, and an
+    /// empty last value is unset. Mutation: taking the first entry reddens it.
     #[test]
     fn a_duplicated_key_is_its_last_value() {
-        let env = [("K", "/first"), ("B", "2"), ("K", "/last")];
+        let env = [("K", "/first"), ("E", "x"), ("K", "/last"), ("E", "")];
         let env = env.map(|(k, v)| (OsString::from(k), OsString::from(v)));
-        assert_eq!(last_value(env.clone(), "K"), Some("/last".into()));
-        assert_eq!(last_value(env, "C"), None);
+        assert_eq!(env_value(&env, "K"), Some("/last".into()));
+        assert_eq!(env_value(&env, "C"), None);
+        assert_eq!(env_value(&env, "E"), None);
     }
 
     /// `paths()` takes the home directory from the password database, never from `$HOME` or the

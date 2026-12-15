@@ -251,7 +251,7 @@ impl Store {
     /// Publishes `body` as the file `e` of the state directory (`gen`, `FORMAT`, `degraded` and
     /// the other shared files), or with a `name` as that entry of the directory `e` (an order
     /// override), replacing what is there with a plain rename.
-    pub fn replace(&self, e: Entry, name: &OsStr, body: &[u8]) -> Result<(), StateError> {
+    pub(crate) fn replace(&self, e: Entry, name: &OsStr, body: &[u8]) -> Result<(), StateError> {
         let row = e.row();
         let (in_dir, path, name) = match (row.dir, name.is_empty()) {
             (false, true) => (None, self.path.clone(), OsStr::new(row.name)),

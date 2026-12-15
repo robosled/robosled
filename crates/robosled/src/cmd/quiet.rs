@@ -4,8 +4,9 @@ use robosled_core::engine::Engine;
 use robosled_core::engine::marks::{MarkKind, Marked, Target};
 
 use crate::cli::Mark;
-use crate::cmd::cancel::{request, said};
+use crate::cmd::cancel::request;
 use crate::exit::{ExitStatus, Io};
+use crate::support::said;
 
 /// Marks the waiting or running job `mark` names quiet: while it runs, no other job is admitted.
 /// With `off` it removes the mark.

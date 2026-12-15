@@ -14,6 +14,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use robosled_core::config;
 use robosled_sys::event::{Event, EventLoop};
+use robosled_sys::signal::SIGKILL;
 use robosled_sys::spawn::{Child, Exit, Group, Search, SpawnSpec, kill_group};
 use serde_json::{Value, json};
 
@@ -29,7 +30,6 @@ use crate::support::RealClock;
 const SILENCE: Duration = Duration::from_secs(30);
 /// How long after the lease's SIGTERM the command's group gets SIGKILL.
 const GRACE: Duration = Duration::from_secs(5);
-const SIGKILL: i32 = 9;
 /// The argv before the command of a label with `prepare`, fixed when the offer is answered. It
 /// reads what `go` wrote in the run directory, named by `ROBOSLED_POOL_RUN_DIR`, which is set for
 /// it alone and unset before anything runs. Unless the workspace's stamp has the key, it removes

@@ -7,11 +7,13 @@ use robosled_core::config::{self, Paths};
 use robosled_core::runstats;
 use robosled_core::spec::{Label, MAX_STOPS, Mib, WallNs, format_mib};
 use robosled_core::store::runlog::RunRecord;
+use serde::{Serialize, Serializer};
 
-use super::stats::{Json, count, json, label, out, problem, read_run_log, utc};
+use super::stats::{json, lossy, read_run_log};
 use crate::cli::ReportOpts;
 use crate::exit::{ExitStatus, Io};
-use crate::text::{duration_text, plural};
+use crate::support::{problem, said};
+use crate::text::{count, duration_text, label_text, plural, utc};
 
 /// The version of the `report --json` document.
 const REPORT_SCHEMA: u32 = 1;
@@ -33,7 +35,7 @@ const NOT_MEASURED: [&str; 3] = [
 /// What `report` prints. An attempt is a run-log line; a run is a line without stops, or a
 /// give-up. `skipped_lines` counts the lines that did not decode, lie in the future or hold an
 /// impossible value; `fail_open_runs` the runs outside the budget.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Report {
     pub days: u32,
     pub since_ns: i64,
@@ -50,7 +52,7 @@ pub struct Report {
 
 /// Over the attempts that waited at least `WAITED_FROM_S`; over 2 and 10 minutes count the waits
 /// above 120 and 600 s.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Waits {
     pub attempts: usize,
     pub total_s: f64,
@@ -63,7 +65,7 @@ pub struct Waits {
 
 /// The attempts stopped for memory, the `ran_s` they lost, and the runs that gave up after
 /// `MAX_STOPS` stops.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Stops {
     pub stopped_attempts: usize,
     pub lost_s: f64,
@@ -73,15 +75,19 @@ pub struct Stops {
 /// One label in the window. The peak, `ran_s` and `waited_s` cover every attempt, stopped ones
 /// included; the need is the one learned from the whole log, as `stats` prints it. `container`
 /// says an attempt in the window was container work, which the peak and the need leave out.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Heavy {
+    #[serde(serialize_with = "lossy")]
     pub label: Label,
     pub runs: usize,
     pub attempts: usize,
+    #[serde(rename = "peak_mib", serialize_with = "mib")]
     pub peak: Option<Mib>,
+    #[serde(rename = "need_mib", serialize_with = "mib")]
     pub need: Option<Mib>,
     pub ran_s: f64,
     pub waited_s: f64,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub container: bool,
 }
 
@@ -102,8 +108,8 @@ fn run_in(paths: &Paths, opts: &ReportOpts, io: &mut Io, now: i64) -> ExitStatus
     };
     let rep = build(&runs, skipped, now, opts.days);
     match opts.json {
-        true => out(io, &json(&report_json(&rep))),
-        false => out(io, &human(&rep)),
+        true => said(io, &json(&report_json(&rep))),
+        false => said(io, &human(&rep)),
     }
 }
 
@@ -256,7 +262,7 @@ fn human(rep: &Report) -> String {
         ];
         let shown = &rep.heaviest[..rep.heaviest.len().min(HEAVIEST_SHOWN)];
         let rows = shown.iter().map(|h| {
-            let name = format!("  {}", label(&h.label));
+            let name = format!("  {}", label_text(h.label.as_bytes()));
             let (runs, attempts) = (h.runs.to_string(), h.attempts.to_string());
             let (ran, waited) = (secs(h.ran_s), secs(h.waited_s));
             vec![name, runs, attempts, mib(h.peak), mib(h.need), ran, waited]
@@ -268,7 +274,7 @@ fn human(rep: &Report) -> String {
         let marked: Vec<_> = shown
             .iter()
             .filter(|h| h.container)
-            .map(|h| label(&h.label))
+            .map(|h| label_text(h.label.as_bytes()))
             .collect();
         if !marked.is_empty() {
             let names = marked.join(", ");
@@ -292,50 +298,24 @@ fn human(rep: &Report) -> String {
     b.trim_end_matches('\n').to_owned()
 }
 
-fn report_json(rep: &Report) -> Json {
-    let mib = |m: Option<Mib>| m.map_or(Json::Null, |m| Json::num(m.0));
-    let heaviest = rep.heaviest.iter().map(|h| {
-        let mut kv = vec![
-            ("label", Json::str(&h.label)),
-            ("runs", Json::num(h.runs)),
-            ("attempts", Json::num(h.attempts)),
-            ("peak_mib", mib(h.peak)),
-            ("need_mib", mib(h.need)),
-            ("ran_s", Json::num(h.ran_s)),
-            ("waited_s", Json::num(h.waited_s)),
-        ];
-        kv.extend(h.container.then_some(("container", Json::Bool(true))));
-        Json::Obj(kv)
-    });
-    let (w, st) = (&rep.waits, &rep.stops);
-    let waits = Json::Obj(vec![
-        ("attempts", Json::num(w.attempts)),
-        ("total_s", Json::num(w.total_s)),
-        ("median_s", Json::num(w.median_s)),
-        ("p90_s", Json::num(w.p90_s)),
-        ("longest_s", Json::num(w.longest_s)),
-        ("over_2_min", Json::num(w.over_2_min)),
-        ("over_10_min", Json::num(w.over_10_min)),
-    ]);
-    let stops = Json::Obj(vec![
-        ("stopped_attempts", Json::num(st.stopped_attempts)),
-        ("lost_s", Json::num(st.lost_s)),
-        ("gave_up_runs", Json::num(st.gave_up_runs)),
-    ]);
-    Json::Obj(vec![
-        ("schema", Json::num(REPORT_SCHEMA)),
-        ("days", Json::num(rep.days)),
-        ("since_ns", Json::num(rep.since_ns)),
-        ("until_ns", Json::num(rep.until_ns)),
-        ("skipped_lines", Json::num(rep.skipped_lines)),
-        ("runs", Json::num(rep.runs)),
-        ("attempts", Json::num(rep.attempts)),
-        ("fail_open_runs", Json::num(rep.fail_open_runs)),
-        ("labels", Json::num(rep.labels)),
-        ("waits", waits),
-        ("stops", stops),
-        ("heaviest", Json::List(heaviest.collect())),
-    ])
+fn report_json(rep: &Report) -> ReportDoc<'_> {
+    ReportDoc {
+        schema: REPORT_SCHEMA,
+        report: rep,
+    }
+}
+
+/// The report as `--json` writes it: the schema, then the report's fields.
+#[derive(Serialize)]
+struct ReportDoc<'a> {
+    schema: u32,
+    #[serde(flatten)]
+    report: &'a Report,
+}
+
+/// A memory size in MiB as a JSON number, or null.
+fn mib<S: Serializer>(m: &Option<Mib>, s: S) -> Result<S::Ok, S::Error> {
+    m.map(|m| m.0).serialize(s)
 }
 
 #[cfg(test)]

@@ -1,19 +1,24 @@
 //! `robosled stats [--label L] [--json]`: per label, what its last runs used and the need learned
-//! from them. The run log's reading, the JSON writer and the dates are shared with `report`.
+//! from them. The run log's reading and the JSON writer are shared with `report`.
+
+use std::io::{self, Write};
 
 use robosled_core::config::{self, Paths};
 use robosled_core::errors::StateError;
 use robosled_core::needs::{self, Needs};
 use robosled_core::runstats::{self, LabelStats};
-use robosled_core::spec::{Label, Untrusted, WallNs, format_mib, need_text};
+use robosled_core::spec::{Label, Untrusted, format_mib, need_text};
 use robosled_core::state::tail::{TAIL_DEFAULT_S, TAIL_FLOOR_S};
 use robosled_core::store::Store;
 use robosled_core::store::runlog::RunRecord;
 use robosled_core::wire::escape::{escape_human, escape_json_line};
+use serde::{Serialize, Serializer};
+use serde_json::ser::{CharEscape, Formatter, PrettyFormatter};
 
 use crate::cli::StatsOpts;
 use crate::exit::{ExitStatus, Io};
-use crate::text::label_text;
+use crate::support::{problem, said};
+use crate::text::{count, escaped, label_text, plural, utc};
 
 /// The version of the `stats --json` document.
 const STATS_SCHEMA: u32 = 1;
@@ -41,7 +46,7 @@ fn run_in(paths: &Paths, opts: &StatsOpts, io: &mut Io) -> ExitStatus {
         Ok(needs) => needs,
         Err(e) => {
             let path = Untrusted::new(paths.needs_file.as_os_str().as_encoded_bytes().to_vec());
-            let (path, why) = (escape_human(&path), escape(&e.0));
+            let (path, why) = (escape_human(&path), escaped(&e.0));
             let notice = format!("robosled: stats: needs file {path}: {why}; ignoring it");
             if let Err(s) = io.err(&notice) {
                 return s;
@@ -50,8 +55,8 @@ fn run_in(paths: &Paths, opts: &StatsOpts, io: &mut Io) -> ExitStatus {
         }
     };
     match opts.json {
-        true => out(io, &json(&stats_json(&stats, skipped, &needs))),
-        false => out(io, &stats_text(&stats, skipped, &needs)),
+        true => said(io, &json(&stats_json(&stats, skipped, &needs))),
+        false => said(io, &stats_text(&stats, skipped, &needs)),
     }
 }
 
@@ -64,37 +69,17 @@ pub fn read_run_log(paths: &Paths) -> Result<(Vec<RunRecord>, usize), StateError
     }
 }
 
-/// Says on stderr what `cmd` could not read; the command exits 1.
-pub fn problem(io: &mut Io, cmd: &str, text: &str) -> ExitStatus {
-    let said = io.err(&format!("robosled: {cmd}: {text}"));
-    said.map_or_else(|s| s, |()| ExitStatus::DoctorProblem)
-}
-
-/// Prints `text`, which has no last newline, and exits 0.
-pub fn out(io: &mut Io, text: &str) -> ExitStatus {
-    io.out(text).map_or_else(|s| s, |()| ExitStatus::Ok)
-}
-
-fn escape(text: &str) -> String {
-    escape_human(&Untrusted::new(text.as_bytes().to_vec()))
-}
-
-/// `n` and `one`, or its plural with an s.
-pub fn count(n: usize, one: &str) -> String {
-    format!("{n} {one}{}", if n == 1 { "" } else { "s" })
-}
-
-pub fn label(l: &Label) -> String {
-    label_text(&Untrusted::new(l.as_bytes().to_vec()))
-}
-
 fn stats_text(stats: &[LabelStats], skipped: usize, needs: &Needs) -> String {
     let mut b = String::new();
     if stats.is_empty() {
         b.push_str("no runs recorded\n");
     }
     for s in stats {
-        b.push_str(&format!("{}  {}\n", label(&s.label), count(s.runs, "run")));
+        b.push_str(&format!(
+            "{}  {}\n",
+            label_text(s.label.as_bytes()),
+            count(s.runs, "run")
+        ));
         let reserve = match runstats::window_s(s, TAIL_FLOOR_S) {
             Some(w) => format!("follows use over a {w} s window"),
             None => format!("follows use over a {TAIL_DEFAULT_S} s window (default)"),
@@ -112,8 +97,10 @@ fn stats_text(stats: &[LabelStats], skipped: usize, needs: &Needs) -> String {
         }
     }
     if skipped > 0 {
-        let lines = count(skipped, "line").replacen(' ', " run-log ", 1);
-        b.push_str(&format!("skipped {lines} that did not decode\n"));
+        let lines = plural(skipped, "line", "lines");
+        b.push_str(&format!(
+            "skipped {skipped} run-log {lines} that did not decode\n"
+        ));
     }
     b.trim_end_matches('\n').to_owned()
 }
@@ -133,7 +120,7 @@ fn need_line(s: &LabelStats) -> String {
 
 fn current_text(needs: &Needs, l: &Label) -> String {
     let entry = match needs.lookup(l) {
-        Err(e) => return format!("unreadable: {}", escape(&e.0)),
+        Err(e) => return format!("unreadable: {}", escaped(&e.0)),
         Ok(None) => return "none".into(),
         Ok(Some(entry)) => entry,
     };
@@ -154,132 +141,138 @@ fn current_text(needs: &Needs, l: &Label) -> String {
 /// (`window_runs`); `mem_peak_kib` and `need` are null when no run recorded a peak, `need` being
 /// the need the needs file would pin, learned from the peaks; `current` is null when the needs
 /// file has no entry.
-fn stats_json(stats: &[LabelStats], skipped: usize, needs: &Needs) -> Json {
+#[derive(Serialize)]
+struct StatsDoc {
+    schema: u32,
+    skipped_lines: usize,
+    labels: Vec<LabelDoc>,
+}
+
+#[derive(Serialize)]
+struct LabelDoc {
+    #[serde(serialize_with = "lossy")]
+    label: Label,
+    runs: usize,
+    window_runs: usize,
+    first_ns: i64,
+    last_ns: i64,
+    mem_peak_kib: Option<u64>,
+    need: Option<String>,
+    waited_s: f64,
+    current: Option<Current>,
+}
+
+/// A needs file's entry, or the reason it cannot be read.
+#[derive(Serialize)]
+struct Current {
+    mem: Option<String>,
+    no_restart: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+}
+
+fn stats_json(stats: &[LabelStats], skipped: usize, needs: &Needs) -> StatsDoc {
     let labels = stats.iter().map(|s| {
         let current = match needs.lookup(&s.label) {
-            Err(e) => Json::Obj(vec![
-                ("mem", Json::Null),
-                ("no_restart", Json::Bool(false)),
-                ("error", Json::Str(e.0)),
-            ]),
-            Ok(None) => Json::Null,
-            Ok(Some(e)) => Json::Obj(vec![
-                ("mem", e.mem.map_or(Json::Null, |m| Json::Str(need_text(m)))),
-                ("no_restart", Json::Bool(e.no_restart)),
-            ]),
+            Err(e) => Some(Current {
+                mem: None,
+                no_restart: false,
+                error: Some(e.0),
+            }),
+            Ok(entry) => entry.map(|e| Current {
+                mem: e.mem.map(need_text),
+                no_restart: e.no_restart,
+                error: None,
+            }),
         };
-        let time = |r: Option<&RunRecord>| Json::num(r.map_or(0, |r| r.time_ns.0));
-        let peak = runstats::peak_of(s).filter(|k| k.0 > 0);
-        let need = runstats::peak_need_of(s).filter(|m| m.0 > 0);
-        Json::Obj(vec![
-            ("label", Json::str(&s.label)),
-            ("runs", Json::num(s.runs)),
-            ("window_runs", Json::num(s.window.len())),
-            ("first_ns", time(s.window.first())),
-            ("last_ns", time(s.window.last())),
-            ("mem_peak_kib", peak.map_or(Json::Null, |k| Json::num(k.0))),
-            ("need", need.map_or(Json::Null, |m| Json::Str(need_text(m)))),
-            ("waited_s", Json::num(runstats::waited_s(s))),
-            ("current", current),
-        ])
+        let time = |r: Option<&RunRecord>| r.map_or(0, |r| r.time_ns.0);
+        LabelDoc {
+            label: s.label.clone(),
+            runs: s.runs,
+            window_runs: s.window.len(),
+            first_ns: time(s.window.first()),
+            last_ns: time(s.window.last()),
+            mem_peak_kib: runstats::peak_of(s).filter(|k| k.0 > 0).map(|k| k.0),
+            need: runstats::peak_need_of(s).filter(|m| m.0 > 0).map(need_text),
+            waited_s: runstats::waited_s(s),
+            current,
+        }
     });
-    Json::Obj(vec![
-        ("schema", Json::num(STATS_SCHEMA)),
-        ("skipped_lines", Json::num(skipped)),
-        ("labels", Json::List(labels.collect())),
-    ])
+    StatsDoc {
+        schema: STATS_SCHEMA,
+        skipped_lines: skipped,
+        labels: labels.collect(),
+    }
 }
 
-/// A JSON value, written as Go's encoder indents it.
-#[derive(Debug)]
-pub enum Json {
-    Null,
-    Bool(bool),
-    /// A number as it is written.
-    Num(String),
-    Str(String),
-    List(Vec<Json>),
-    Obj(Vec<(&'static str, Json)>),
+/// A label as a JSON string, its bytes that are not UTF-8 replaced.
+pub fn lossy<S: Serializer>(l: &Label, s: S) -> Result<S::Ok, S::Error> {
+    s.serialize_str(&String::from_utf8_lossy(l.as_bytes()))
 }
 
-impl Json {
-    pub fn num(n: impl ToString) -> Json {
-        Json::Num(n.to_string())
+/// `doc` indented by two spaces, with what acts on a terminal escaped and no last newline.
+pub fn json(doc: &impl Serialize) -> String {
+    let mut b = Vec::new();
+    let mut ser = serde_json::Serializer::with_formatter(&mut b, Indented(PrettyFormatter::new()));
+    doc.serialize(&mut ser)
+        .unwrap_or_else(|_| unreachable!("a document of numbers and strings serializes"));
+    escape_json_line(&mut b);
+    String::from_utf8_lossy(&b).into_owned()
+}
+
+/// serde_json's indented output, except that a whole number is written without `.0` and every
+/// C0 control other than `\n`, `\r` and `\t` as `\u00XX`, as these documents always were.
+struct Indented<'a>(PrettyFormatter<'a>);
+
+impl Formatter for Indented<'_> {
+    fn write_f64<W: ?Sized + Write>(&mut self, w: &mut W, value: f64) -> io::Result<()> {
+        write!(w, "{value}")
     }
 
-    pub fn str(l: &Label) -> Json {
-        Json::Str(String::from_utf8_lossy(l.as_bytes()).into_owned())
-    }
-
-    fn write(&self, b: &mut String, depth: usize) {
-        let (open, close, items): (_, _, Vec<(Option<&str>, &Json)>) = match self {
-            Json::Null => return b.push_str("null"),
-            Json::Bool(v) => return b.push_str(if *v { "true" } else { "false" }),
-            Json::Num(n) => return b.push_str(n),
-            Json::Str(s) => return quote(b, s),
-            Json::List(v) => ('[', ']', v.iter().map(|j| (None, j)).collect()),
-            Json::Obj(v) => ('{', '}', v.iter().map(|(k, j)| (Some(*k), j)).collect()),
+    fn write_char_escape<W: ?Sized + Write>(&mut self, w: &mut W, c: CharEscape) -> io::Result<()> {
+        let c = match c {
+            CharEscape::Backspace => CharEscape::AsciiControl(0x08),
+            CharEscape::FormFeed => CharEscape::AsciiControl(0x0c),
+            c => c,
         };
-        b.push(open);
-        for (i, (key, value)) in items.iter().enumerate() {
-            b.push_str(if i == 0 { "\n" } else { ",\n" });
-            b.push_str(&"  ".repeat(depth + 1));
-            if let Some(key) = key {
-                quote(b, key);
-                b.push_str(": ");
-            }
-            value.write(b, depth + 1);
-        }
-        if !items.is_empty() {
-            b.push('\n');
-            b.push_str(&"  ".repeat(depth));
-        }
-        b.push(close);
+        self.0.write_char_escape(w, c)
     }
-}
 
-/// `s` as a JSON string: the quote, the backslash and the C0 controls escaped.
-fn quote(b: &mut String, s: &str) {
-    b.push('"');
-    for c in s.chars() {
-        match c {
-            '"' => b.push_str("\\\""),
-            '\\' => b.push_str("\\\\"),
-            '\n' => b.push_str("\\n"),
-            '\r' => b.push_str("\\r"),
-            '\t' => b.push_str("\\t"),
-            c if c < ' ' => b.push_str(&format!("\\u{:04x}", u32::from(c))),
-            c => b.push(c),
-        }
+    fn begin_array<W: ?Sized + Write>(&mut self, w: &mut W) -> io::Result<()> {
+        self.0.begin_array(w)
     }
-    b.push('"');
-}
 
-/// The document as text, with what acts on a terminal escaped and no last newline.
-pub fn json(doc: &Json) -> String {
-    let mut b = String::new();
-    doc.write(&mut b, 0);
-    let mut bytes = b.into_bytes();
-    escape_json_line(&mut bytes);
-    String::from_utf8_lossy(&bytes).into_owned()
-}
+    fn end_array<W: ?Sized + Write>(&mut self, w: &mut W) -> io::Result<()> {
+        self.0.end_array(w)
+    }
 
-/// The UTC date and time of `t`: year, month, day, hour and minute.
-pub fn utc(t: WallNs) -> [i64; 5] {
-    let s = t.0.div_euclid(1_000_000_000);
-    let (days, secs) = (s.div_euclid(86_400), s.rem_euclid(86_400));
-    // The proleptic Gregorian calendar from days since 1970-01-01, in eras of 400 years.
-    let z = days + 719_468;
-    let (era, doe) = (z.div_euclid(146_097), z.rem_euclid(146_097));
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let (d, m) = (
-        doy - (153 * mp + 2) / 5 + 1,
-        if mp < 10 { mp + 3 } else { mp - 9 },
-    );
-    let y = yoe + era * 400 + i64::from(m <= 2);
-    [y, m, d, secs / 3600, secs % 3600 / 60]
+    fn begin_array_value<W: ?Sized + Write>(&mut self, w: &mut W, first: bool) -> io::Result<()> {
+        self.0.begin_array_value(w, first)
+    }
+
+    fn end_array_value<W: ?Sized + Write>(&mut self, w: &mut W) -> io::Result<()> {
+        self.0.end_array_value(w)
+    }
+
+    fn begin_object<W: ?Sized + Write>(&mut self, w: &mut W) -> io::Result<()> {
+        self.0.begin_object(w)
+    }
+
+    fn end_object<W: ?Sized + Write>(&mut self, w: &mut W) -> io::Result<()> {
+        self.0.end_object(w)
+    }
+
+    fn begin_object_key<W: ?Sized + Write>(&mut self, w: &mut W, first: bool) -> io::Result<()> {
+        self.0.begin_object_key(w, first)
+    }
+
+    fn begin_object_value<W: ?Sized + Write>(&mut self, w: &mut W) -> io::Result<()> {
+        self.0.begin_object_value(w)
+    }
+
+    fn end_object_value<W: ?Sized + Write>(&mut self, w: &mut W) -> io::Result<()> {
+        self.0.end_object_value(w)
+    }
 }
 
 /// The window, such as `5 runs 2026-10-20..21`: its dates from first to last, UTC, as
@@ -306,6 +299,8 @@ pub mod tests {
     use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU32, Ordering};
+
+    use robosled_core::spec::WallNs;
 
     use super::*;
     use crate::exit::tests::captured;
@@ -367,7 +362,7 @@ pub mod tests {
     }
 
     /// The text names each label's runs, its window and the need learned from it; a fail-open
-    /// run's line changes none of it. The JSON keeps Go's keys and counts the line that did not
+    /// run's line changes none of it. The JSON keeps its keys and counts the line that did not
     /// decode, and `--label` keeps one label. Mutations: learn from the window's first run
     /// instead of its 90th percentile → 2.1 GiB; leave skipped_lines at 0.
     #[test]

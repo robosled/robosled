@@ -8,13 +8,12 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use robosled_core::spec::Untrusted;
-use robosled_core::wire::escape::escape_human;
 use robosled_sys::spawn::{Captured, Exit, Input, Output, capture, is_executable};
 use serde_json::Value;
 
 use crate::cli::DoctorOpts;
 use crate::exit::{ExitStatus, Io};
+use crate::text::escaped;
 
 type Env = (OsString, OsString);
 
@@ -25,8 +24,15 @@ machine has the memory it needs: `robosled run --restart=yes -- <command>`. Use 
 command that changes anything outside its own output (migrations, deploys, pushes). If robosled says
 a command was stopped for memory, it runs it again by itself: do not run it again or change code.";
 
+/// The plugin's id in both agents, as a literal for `concat!`.
+macro_rules! plugin {
+    () => {
+        "robosled@robosled"
+    };
+}
+
 /// The plugin's id in both agents.
-const PLUGIN: &str = "robosled@robosled";
+pub const PLUGIN: &str = plugin!();
 
 /// Codex runs a plugin's hook only once the user trusts it, which its CLI cannot show.
 pub const CODEX_TRUST: &str =
@@ -40,17 +46,21 @@ pub const AGENTS: [Agent; 2] = [
         "claude",
         [
             "claude plugin marketplace add robosled/robosled",
-            "claude plugin install robosled@robosled",
+            concat!("claude plugin install ", plugin!()),
         ],
-        "undo: claude plugin uninstall robosled@robosled",
+        concat!("undo: claude plugin uninstall ", plugin!()),
     ),
     (
         "codex",
         [
             "codex plugin marketplace add robosled/robosled",
-            "codex plugin add robosled@robosled",
+            concat!("codex plugin add ", plugin!()),
         ],
-        "undo: codex plugin remove robosled@robosled; then: trust it in /hooks (again after each update)",
+        concat!(
+            "undo: codex plugin remove ",
+            plugin!(),
+            "; then: trust it in /hooks (again after each update)"
+        ),
     ),
 ];
 
@@ -104,7 +114,7 @@ fn answer(program: &OsStr, args: &[&str], env: &[Env]) -> Result<Captured, Strin
 /// The last line of `bytes`, escaped for a terminal.
 pub(crate) fn last_line(bytes: &[u8]) -> String {
     let line = bytes.trim_ascii().rsplit(|&b| b == b'\n').next();
-    escape_human(&Untrusted::new(line.unwrap_or_default().to_vec()))
+    escaped(line.unwrap_or_default())
 }
 
 /// The plugin's state in `agent`, from its `plugin list --json` run with `env`. Claude Code lists
@@ -192,7 +202,7 @@ pub fn run(apply: bool, io: &mut Io) -> ExitStatus {
                 Err(e) => format!("did not start: {e}"),
             };
             let said = io.err(&format!("robosled: setup: {c} {failed}"));
-            return said.err().unwrap_or(ExitStatus::DoctorProblem);
+            return said.err().unwrap_or(ExitStatus::Problem);
         }
     }
     crate::cmd::doctor::run(&DoctorOpts::default(), io)

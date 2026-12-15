@@ -22,9 +22,9 @@ fn log_share(s: &Scratch, share: f64) {
     std::fs::rename(tmp, s.state().join("log/runs.jsonl")).unwrap();
 }
 
-/// The tick starts from the label's runs as the request read them, as the reference client's
-/// does: a log written anew while the run waits to start its command is not read again. Mutation:
-/// read the log again at the tick's start, and the hold says the new log's share.
+/// The tick starts from the label's runs as the request read them: a log written anew while the run
+/// waits to start its command is not read again. Mutation: read the log again at the tick's start,
+/// and the hold says the new log's share.
 #[test]
 fn the_tick_starts_from_what_the_request_read() {
     let (s, log) = (Scratch::new("runlog-once"), Permissions::from_mode(0o700));

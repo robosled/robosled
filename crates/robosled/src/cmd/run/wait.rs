@@ -188,7 +188,7 @@ fn signal(events: &mut EventLoop, pause: Duration) -> Option<i32> {
         Ok(Some(Event::Signal(sig))) if signals::between_steps(sig) => Some(sig),
         Ok(_) => None,
         Err(_) => {
-            RealClock.sleep(pause);
+            std::thread::sleep(pause);
             None
         }
     }

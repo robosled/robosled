@@ -11,7 +11,7 @@ use crate::wire::files;
 use crate::wire::strict::MAX_BODY_BYTES;
 
 /// The body of `gen`: the generation, 0 to `GEN_MAX`, and when the directory was last reconciled.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Gen {
     pub n: u64,
     pub reconciled_ns: WallNs,
@@ -55,7 +55,7 @@ impl Store {
     }
 
     /// Writes `g` as `gen`, replacing it. Inside the section only.
-    pub fn write_gen(&self, g: Gen) -> Result<(), StateError> {
+    pub(crate) fn write_gen(&self, g: Gen) -> Result<(), StateError> {
         let path = self.path.join(Entry::Gen.row().name);
         let value = i64::try_from(g.n).map_err(|_| Op::Write.at(&path, "gen above 2^63 - 1"))?;
         let reconciled_ns = g.reconciled_ns;
@@ -69,7 +69,7 @@ impl Store {
 
     /// Bumps `gen`: the generation increased by one, or 0 after `GEN_MAX`, and `reconciled_ns`
     /// unchanged. Inside the section only.
-    pub fn bump_gen(&self) -> Result<(), StateError> {
+    pub(crate) fn bump_gen(&self) -> Result<(), StateError> {
         point("gen.before-bump");
         let g = self.r#gen()?;
         let n = next_gen(g.n);

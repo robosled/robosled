@@ -8,15 +8,15 @@ use robosled_core::engine::Engine;
 use robosled_core::memsample;
 use robosled_core::needs::{self, Entry};
 use robosled_core::runstats::{self, LabelStats};
-use robosled_core::spec::{Label, Mib, Request, Untrusted, WallNs, cold_start_mib, format_mib};
+use robosled_core::spec::{Label, Mib, Request, WallNs, cold_start_mib, format_mib};
 use robosled_core::store::Store;
-use robosled_core::wire::escape::escape_human;
 use robosled_sys::spawn::stdin_is_foreground_terminal;
 
 use super::label;
-use crate::cli::{RUN_HELP, RunOpts, UsageError};
+use crate::cli::{RUN_USAGE, RunOpts, UsageError};
 use crate::exit::Io;
 use crate::support::RealClock;
+use crate::text::escaped;
 
 /// Where a run's need came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,7 +79,7 @@ pub fn request(opts: &RunOpts, paths: Option<&Paths>, store: Option<&Store>, io:
         .argv
         .first()
         .is_some_and(|p| container_program(p.as_encoded_bytes()));
-    let total = robosled_core::config::machine().map_or(Mib(0), |m| m.total);
+    let total = memsample::mem_total().unwrap_or(Mib(0));
     let (need, source) = need(opts.mem, entry.mem, learned, container, total);
     let no_restart = entry.no_restart || container;
     let request = Request {
@@ -109,9 +109,11 @@ pub fn restart_missing(opts: &RunOpts, asked: &Asked) -> Option<UsageError> {
     if opts.restart.is_some() || asked.no_restart || stdin_is_foreground_terminal() {
         return None;
     }
-    let usage = RUN_HELP.split_once("\n\n").map_or(RUN_HELP, |(u, _)| u);
     let msg = Some(RESTART_MISSING.to_owned());
-    Some(UsageError { msg, usage })
+    Some(UsageError {
+        msg,
+        usage: RUN_USAGE,
+    })
 }
 
 /// The notice of a run whose `need` is more than the machine of `total` has above what admission
@@ -140,10 +142,8 @@ fn entry_of(label: &Label, path: &Path, io: &mut Io) -> Entry {
     let found = needs::load(path).and_then(|n| n.lookup(label));
     found
         .unwrap_or_else(|e| {
-            let path = escape_human(&Untrusted::new(
-                path.as_os_str().as_encoded_bytes().to_vec(),
-            ));
-            let why = escape_human(&Untrusted::new(e.0.into_bytes()));
+            let path = escaped(path.as_os_str().as_encoded_bytes());
+            let why = escaped(e.0);
             let _ = io.err(&format!("robosled: needs file {path}: {why}; ignoring it"));
             None
         })
@@ -178,7 +178,7 @@ fn need(
 mod tests {
     use super::*;
 
-    /// The Go client's order: `--mem` beats the needs file's pin, which beats the learned need,
+    /// The order: `--mem` beats the needs file's pin, which beats the learned need,
     /// which beats a container client's 1 MiB, and only then the cold start, the smaller of 4 GiB
     /// and a quarter of the machine. Mutations: take `--mem` after the needs file, and the first
     /// row gives 2048; let the learned need beat the pin, and the second gives 1536; put the
@@ -220,7 +220,7 @@ mod tests {
         }
     }
 
-    /// Go's notice of a need above the machine less its reserve, none at that bound, and a
+    /// The notice of a need above the machine less its reserve, none at that bound, and a
     /// bound of 0 when the reserve is above the machine's size. Mutation: compare with `>=`, and the row at the bound gives the notice.
     #[test]
     fn a_need_above_the_machine() {

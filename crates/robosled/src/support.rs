@@ -1,6 +1,6 @@
 //! What the commands share: the engine opened or the reason it was not, the one place a refusal
-//! is printed, the texts they render from the view model, the observer `status` asks the decision
-//! with, the waits for a run's answer outside the section, the command's clock, and `git`.
+//! is printed, the texts they render from the view model, the waits for a run's answer outside
+//! the section, the command's clock, and `git`.
 
 use std::ffi::{OsStr, OsString};
 use std::io::{self, ErrorKind::PermissionDenied};
@@ -10,32 +10,33 @@ use std::time::Duration;
 
 use robosled_core::config::Mode;
 use robosled_core::engine::Engine;
-use robosled_core::engine::decide::{Clock, Decision, History, Observer};
+use robosled_core::engine::decide::Clock;
 use robosled_core::engine::errors::{ExitClass, Misuse, Refusal, Verb};
-use robosled_core::engine::report::{HoldView, SectionInfo, Snapshot, TicketView, WaitReason};
-use robosled_core::engine::ticket::{decide_confirmed, observer};
+use robosled_core::engine::report::{HoldView, SectionInfo, Snapshot, WaitReason};
 use robosled_core::errors::StateError;
 use robosled_core::hooks::realtime_offset_ns;
 use robosled_core::memsample::Sampler;
-use robosled_core::spec::{
-    HoldName, HostNs, Label, Mib, MonoNs, Request, TicketId, Untrusted, WallNs, format_mib,
-};
+use robosled_core::spec::{HoldName, HostNs, Mib, MonoNs, Request, TicketId, WallNs, format_mib};
 use robosled_core::store::Ignored;
 use robosled_core::store::side::hold_id;
-use robosled_core::store::watch::WatchState;
 use robosled_core::watch::Level;
 use robosled_core::wire::admitlock::AdmitLock;
-use robosled_core::wire::escape::escape_human;
 use robosled_sys::host;
 use robosled_sys::spawn::{Exit, Input, Output, capture};
 
 use crate::cli::MOVE_USAGE;
 use crate::exit::{ExitStatus, Io};
-use crate::text::{duration_text, label_text};
+use crate::text::{duration_text, escaped, label_text};
 
 /// How long a verb waits to enter the admission section, so that a client stopped inside it
 /// cannot keep the verb waiting; then it refuses.
 pub const CANCEL_WAIT: Duration = Duration::from_secs(1);
+
+/// How long `start` and `trim` wait for the run to answer their request.
+pub const ANSWER_WAIT: Duration = Duration::from_secs(8);
+
+/// What a command says after a state error that runs fail open on.
+pub const FAILS_OPEN: &str = "runs fail open until it is fixed (`robosled doctor` checks it)";
 
 /// More than any output of `git` read here.
 const GIT_MAX: usize = 1 << 20;
@@ -65,48 +66,24 @@ pub fn open_engine(io: &mut Io, command: &str, strict: bool) -> Result<Option<En
     if strict {
         return Err(refusal(io, command, &r, None));
     }
-    let fails = "runs fail open until it is fixed (`robosled doctor` checks it)";
-    let said = io.err(&format!("robosled: {command}: {}; {fails}", r.text()));
+    let said = io.err(&format!("robosled: {command}: {}; {FAILS_OPEN}", r.text()));
     Err(said.err().unwrap_or(ExitStatus::Degraded))
 }
 
-/// The observer `ticket` would decide with now on `snap`, outside the section, and its decision
-/// with `History::default()`: the machine gate over `watch`, the kernel's pressure, the calm a
-/// restart still needs, and the room confirmed only where a waiter's attempt confirms it. A
-/// ticket's body carries no typical run time and no container flag, so it is a request without
-/// them; a well-formed start request naming it forces it.
-#[allow(dead_code)]
-pub fn observer_for(
-    snap: &Snapshot,
-    watch: &WatchState,
-    ticket: &TicketView,
-    sampler: &mut Sampler,
-) -> (Observer, Decision) {
-    let id = ticket.name.id;
-    // The view's label was a ticket body's label, so it is one; the empty label always is.
-    let label = Label::new(ticket.label.as_bytes().to_vec()).or_else(|_| Label::new(Vec::new()));
-    let request = Request {
-        need: ticket.need,
-        label: label.unwrap_or_else(|_| unreachable!("the empty label is a label")),
-        restart: ticket.restart,
-        real_memory: false,
-        typical_s: 0,
-        arrival: None,
-        pool_from: ticket.pool_from.clone(),
-    };
-    let mut starts = snap.start_requests.iter();
-    let forced = starts.any(|s| s.id == id && s.requested_ns.is_some());
-    let mut obs = Observer {
-        in_section: false,
-        ..observer(snap, id, &request, forced, Some(watch))
-    };
-    let (decided, _) = decide_confirmed(snap, &mut obs, &History::default(), sampler);
-    (obs, decided)
+/// Prints `line` on stdout and ends the command with 0.
+pub fn said(io: &mut Io, line: &str) -> ExitStatus {
+    io.out(line).map_or_else(|s| s, |()| ExitStatus::Ok)
 }
 
-/// Why a waiter asking `req` waits, for a person, from `snap`, in the Go client's order: the room
-/// it lacks while a hold is live, then the memory level that holds admissions, then a restart's
-/// wait for calm; empty when none applies. A quiet window (`r`) says until whose end instead.
+/// Says on stderr what `cmd` could not read; the command exits 1.
+pub fn problem(io: &mut Io, cmd: &str, text: &str) -> ExitStatus {
+    let said = io.err(&format!("robosled: {cmd}: {text}"));
+    said.map_or_else(|s| s, |()| ExitStatus::Problem)
+}
+
+/// Why a waiter asking `req` waits, for a person, from `snap`, in this order: the room it lacks
+/// while a hold is live, then the memory level that holds admissions, then a restart's wait for
+/// calm; empty when none applies. A quiet window (`r`) says until whose end instead.
 pub fn reason_text(r: &WaitReason, snap: &Snapshot, req: &Request) -> String {
     if *r == WaitReason::MemoryRefresh {
         return "waiting for a fresh memory reading".into();
@@ -145,7 +122,7 @@ pub fn hold_need_text(h: &HoldView) -> String {
 pub fn holders_text(holds: &[HoldView], now: WallNs) -> String {
     let each = holds.iter().map(|h| {
         let held = duration_text(since(now, h.start_ns));
-        let (label, pid) = (label_text(&h.label), h.pid.get());
+        let (label, pid) = (label_text(h.label.as_bytes()), h.pid.get());
         format!("{label} pid {pid} {} ({held})", hold_need_text(h))
     });
     let each: Vec<String> = each.collect();
@@ -179,7 +156,7 @@ fn alive(pid: i64) -> bool {
 }
 
 /// The time from `then` to `now`, never below 0.
-fn since(now: WallNs, then: WallNs) -> Duration {
+pub fn since(now: WallNs, then: WallNs) -> Duration {
     Duration::from_nanos(u64::try_from(now.0.saturating_sub(then.0)).unwrap_or(0))
 }
 
@@ -196,7 +173,7 @@ pub fn ignored_text(i: &Ignored) -> String {
 /// The live quiet holds by label, `check ends` or `check and e2e end`; empty when none is.
 pub fn quiet_labels(snap: &Snapshot) -> String {
     let quiet = snap.holds.iter().filter(|h| h.quiet);
-    let labels: Vec<String> = quiet.map(|h| label_text(&h.label)).collect();
+    let labels: Vec<String> = quiet.map(|h| label_text(h.label.as_bytes())).collect();
     match labels.as_slice() {
         [] => String::new(),
         [one] => format!("{one} ends"),
@@ -204,24 +181,16 @@ pub fn quiet_labels(snap: &Snapshot) -> String {
     }
 }
 
-/// The mode as the configuration spells it.
-pub fn mode_name(m: Mode) -> &'static str {
-    match m {
-        Mode::Enforce => "enforce",
-        Mode::Observe => "observe",
-    }
-}
-
 /// The mode `m` while this machine's override sets it, with `configured` the configuration's
 /// own mode (`WatchView::configured`): switched by hand, which lasts until switched back. The
-/// configuration's mode and the default (`None`) say nothing, as in the reference client.
+/// configuration's mode and the default (`None`) say nothing.
 pub fn mode_text(m: Mode, configured: Option<Mode>) -> String {
-    let m = mode_name(m);
+    let m = m.name();
     let text = configured.map(|c| {
         format!(
             "{m} mode switched by hand until switched back, the configuration says {} \
              (`robosled watch config` returns to it)",
-            mode_name(c)
+            c.name()
         )
     });
     text.unwrap_or_default()
@@ -230,7 +199,7 @@ pub fn mode_text(m: Mode, configured: Option<Mode>) -> String {
 /// The command for a message: escaped for a terminal, cut at 200 characters, between backquotes.
 pub fn command_text(argv: &[OsString]) -> String {
     let words: Vec<&[u8]> = argv.iter().map(|a| a.as_bytes()).collect();
-    let text = escape_human(&Untrusted::new(words.join(&b' ')));
+    let text = escaped(words.join(&b' '));
     let mut cut: String = text.chars().take(200).collect();
     if text.chars().nth(200).is_some() {
         cut.push_str("...");
@@ -244,10 +213,9 @@ pub fn waiting_tickets(snap: &Snapshot) -> Vec<TicketId> {
     live.map(|t| t.name.id).collect()
 }
 
-/// Prints the refusal `r` of `command` on stderr, once, in the frame the Go client printed it in
-/// for that command, and returns its exit status. A held section names its holder from a
-/// snapshot of `engine` read now, a run refused at once names the holders, and a move next to
-/// itself shows the usage.
+/// Prints the refusal `r` of `command` on stderr, once, in that command's frame, and returns its
+/// exit status. A held section names its holder from a snapshot of `engine` read now, a run refused
+/// at once names the holders, and a move next to itself shows the usage.
 pub fn refusal(io: &mut Io, command: &str, r: &Refusal, engine: Option<&Engine>) -> ExitStatus {
     use Refusal::*;
     let text = r.text();
@@ -256,8 +224,11 @@ pub fn refusal(io: &mut Io, command: &str, r: &Refusal, engine: Option<&Engine>)
     let read = |sampler: Option<&mut Sampler>| engine?.snapshot(sampler, || RealClock.now()).ok();
     let line = match r {
         Usage(Misuse::NextToItself) => format!("robosled: {text}\n{MOVE_USAGE}"),
-        Usage(_) | Timeout(..) | Cancelled | GaveUp(_) => format!("robosled: {text}"),
-        NotAdmittedAtOnce {
+        Usage(_)
+        | Timeout(..)
+        | Cancelled
+        | GaveUp(_)
+        | NotAdmittedAtOnce {
             restart: Some(_), ..
         } => format!("robosled: {text}"),
         NotAdmittedAtOnce { container, .. } => {
@@ -312,7 +283,7 @@ pub fn refusal(io: &mut Io, command: &str, r: &Refusal, engine: Option<&Engine>)
     let status = match r.exit() {
         ExitClass::Usage => ExitStatus::Usage,
         ExitClass::Refusal => ExitStatus::Refusal,
-        ExitClass::Problem => ExitStatus::DoctorProblem,
+        ExitClass::Problem => ExitStatus::Problem,
     };
     io.err(&line).map_or_else(|s| s, |()| status)
 }
@@ -371,7 +342,7 @@ fn poll<T>(bound: Duration, mut look: impl FnMut(Clock) -> Option<T>) -> Option<
         match (look(now), bound.saturating_sub(waited)) {
             (Some(seen), _) => return Some(seen),
             (None, Duration::ZERO) => return None,
-            (None, left) => clock.sleep(ANSWER_POLL.min(left)),
+            (None, left) => std::thread::sleep(ANSWER_POLL.min(left)),
         }
     }
 }
@@ -389,10 +360,6 @@ impl RealClock {
             mono: MonoNs(host::mono_ns()),
             host: HostNs(host::host_clock_ns()),
         }
-    }
-
-    pub fn sleep(&self, d: Duration) {
-        std::thread::sleep(d);
     }
 }
 
@@ -438,7 +405,7 @@ mod tests {
     use robosled_core::engine::errors::{LiveJob, Misuse, Stopped};
     use robosled_core::engine::report::{MemView, WatchView};
     use robosled_core::errors::{Op, StateError};
-    use robosled_core::spec::Pid;
+    use robosled_core::spec::{Label, Pid, Untrusted};
     use robosled_core::store::format::FormatState;
     use robosled_core::store::r#gen::Gen;
 
@@ -504,32 +471,21 @@ mod tests {
         });
         let watch = WatchView {
             level,
-            excess: 0.0,
             sampled_ns: wall,
             fresh,
             mode: Mode::Enforce,
-            configured: None,
-            enforce_round_live: false,
-            next_victim: None,
-            learning: 0,
+            ..WatchView::default()
         };
-        let (n, reconciled_ns, held, recorded) = (1, wall, false, None);
+        let r#gen = Gen {
+            n: 1,
+            reconciled_ns: wall,
+        };
         Snapshot {
-            format: FormatState::Ours,
-            r#gen: Gen { n, reconciled_ns },
-            section: SectionInfo { held, recorded },
+            r#gen,
             mem,
             watch,
             holds,
-            live: vec![],
-            tickets: vec![],
-            sent: vec![],
-            cancel_requests: vec![],
-            start_requests: vec![],
-            degraded: None,
-            ignored: Ignored::default(),
-            config_error: None,
-            now: RealClock.now(),
+            ..Snapshot::empty(FormatState::Ours, RealClock.now())
         }
     }
 
@@ -546,7 +502,7 @@ mod tests {
         }
     }
 
-    /// What each text said for the rows of `each_text_says_what_go_said`, one per line.
+    /// What each text said for the rows of `each_shared_text`, one per line.
     const TEXTS: &str = "\
 needs 2.4 GiB, 1.1 GiB free
 memory is yellow
@@ -576,13 +532,13 @@ observe mode switched by hand until switched back, the configuration says enforc
 `printf \\x1b[2J`
 ";
 
-    /// Each text says what the Go client said: the wait's reason in Go's order (the room first,
-    /// then the level, then a restart's calm), the quiet window's holders, the holders of a
+    /// Each shared text: the wait's reason in its order (the room first, then the level, then a
+    /// restart's calm), the quiet window's holders, the holders of a
     /// waiting line with each hold's need, the section's holder, the ignored entries, the mode's
     /// source and a command cut at 200 characters, every label escaped. Mutation: print a label
     /// without the escaper, and the label rows redden.
     #[test]
-    fn each_text_says_what_go_said() {
+    fn each_shared_text() {
         let why = |rooms, level, fresh, need, restart, real| {
             let snap = snap(vec![hold("a", 4711, 192, 1024, false)], rooms, level, fresh);
             reason_text(&WaitReason::RoomShort, &snap, &request(need, restart, real))
@@ -695,19 +651,18 @@ observe mode switched by hand until switched back, the configuration says enforc
 1 doctor --reset: robosled: doctor --reset: state error: mkdir /s: gone
 1 doctor --reset: robosled: doctor --reset: open /s/queue: permission denied
 1 doctor --clear: robosled: doctor --clear: open /s/gen: permission denied
-64 trim: robosled: trim --to: want more than 0
 64 trim: robosled: trim --to: at most the 2 GiB it asked for
 64 move: robosled: move: a ticket cannot be moved next to itself
 MOVE_USAGE
 ";
 
-    /// Every refusal, one row each, prints once the line the reference client printed for that
-    /// command, naming every subject it names (the verb, the label, the ids), its labels escaped,
-    /// with PROTOCOL.md section 19's status: 75, a usage error 64 and doctor's problem 1, through
-    /// the refusal's text and exit class. Mutations: give every command cancel's tail for a
-    /// held section, and the quiet row reddens; print a label without the escaper, and the label
-    /// rows redden; drop the label from an ambiguous label's text, and its rows redden; say
-    /// `state error: ` before an entry that cannot be opened, and its verb and doctor rows redden.
+    /// Every refusal, one row each, prints once its line for that command, naming every subject it
+    /// names (the verb, the label, the ids), its labels escaped, with PROTOCOL.md section 19's
+    /// status: 75, a usage error 64 and doctor's problem 1, through the refusal's text and exit
+    /// class. Mutations: give every command cancel's tail for a held section, and the quiet row
+    /// reddens; print a label without the escaper, and the label rows redden; drop the label from
+    /// an ambiguous label's text, and its rows redden; say `state error: ` before an entry that
+    /// cannot be opened, and its verb and doctor rows redden.
     #[test]
     fn each_refusal_prints_its_line_once() {
         use Refusal::*;
@@ -826,7 +781,6 @@ MOVE_USAGE
             ("doctor --reset", DoctorState(gone())),
             ("doctor --reset", DoctorState(denied("/s/queue"))),
             ("doctor --clear", DoctorState(denied("/s/gen"))),
-            ("trim", Usage(Misuse::TrimToZero)),
             ("trim", Usage(Misuse::TrimAboveAsked(Mib(2048)))),
             ("move", Usage(Misuse::NextToItself)),
         ];
@@ -884,48 +838,11 @@ MOVE_USAGE
             let e = open_engine(&mut io, command, strict);
             (e, err.text().replace('\n', "|"))
         };
-        if what == "open" {
-            for (command, strict) in [("cancel", true), ("status", false)] {
-                let (e, err) = opened(command, strict);
-                let opened = e.map(|e| e.map_or("nothing has run", |_| "opened"));
-                say!("{opened:?} {err}");
-            }
-            return;
-        }
-        let Ok(e) = Engine::open() else {
-            panic!("the engine did not open");
-        };
-        let (clock, mut sampler) = (RealClock, Sampler::new());
-        let ticket = e.enqueue(&request(1, false, false), &mut || clock.now(), CANCEL_WAIT);
-        let (_ticket, snap) = (
-            ticket.ok().unwrap(),
-            e.snapshot(Some(&mut sampler), || clock.now()),
-        );
-        let (snap, watch) = (snap.ok().unwrap(), e.store().read_watch());
-        let (obs, d) = observer_for(&snap, &watch, &snap.tickets[0], &mut sampler);
-        say!(
-            "observer {} {} {:?} {d:?}",
-            obs.in_section,
-            obs.forced,
-            obs.confirm
-        );
-    }
-
-    /// The parent of a state directory `state`; removed when dropped.
-    struct Scratch(std::path::PathBuf);
-
-    impl Scratch {
-        fn new(name: &str) -> Scratch {
-            let dir = format!("robosled-support-{}-{name}", std::process::id());
-            let dir = std::env::temp_dir().join(dir);
-            let _ = std::fs::remove_dir_all(&dir);
-            Scratch(dir)
-        }
-    }
-
-    impl Drop for Scratch {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
+        assert_eq!(what, "open");
+        for (command, strict) in [("cancel", true), ("status", false)] {
+            let (e, err) = opened(command, strict);
+            let opened = e.map(|e| e.map_or("nothing has run", |_| "opened"));
+            say!("{opened:?} {err}");
         }
     }
 
@@ -941,14 +858,5 @@ MOVE_USAGE
             format!("Err(Degraded) robosled: status: {why}; {fails}|"),
         ];
         assert_eq!(run_helper("open", OsStr::new("state")), want);
-    }
-
-    /// Over a real state directory, the observer a waiter would get outside the section decides
-    /// idle for the only ticket. Mutation: build it as the attempt's, and it reads in the section.
-    #[test]
-    fn the_observer_over_a_state_directory() {
-        let s = Scratch::new("observer");
-        let want = ["observer false false NotChecked Admit(Idle, None)"];
-        assert_eq!(run_helper("observer", s.0.join("state").as_os_str()), want);
     }
 }

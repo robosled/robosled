@@ -6,6 +6,7 @@ use std::os::unix::ffi::OsStrExt;
 
 use robosled_sys::fs::OpenHow;
 
+use crate::config::paths::env_value;
 use crate::engine::env::{HOLD, UNBUDGETED};
 use crate::memsample::Sampler;
 use crate::spec::{HoldName, Pid};
@@ -69,10 +70,7 @@ fn decide(
     mut is_ancestor: impl FnMut(Pid) -> bool,
     store: Option<&Store>,
 ) -> Nested {
-    let set = |key: &str| {
-        let last = env.iter().rev().find(|(k, _)| k == key);
-        last.map(|(_, v)| v.clone()).filter(|v| !v.is_empty())
-    };
+    let set = |key: &str| env_value(env, key);
     if let Some(reason) = set(UNBUDGETED) {
         return Nested::Unbudgeted { reason };
     }

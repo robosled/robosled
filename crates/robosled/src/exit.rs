@@ -3,10 +3,12 @@
 use std::io::{ErrorKind, Stdin, Write};
 use std::process::ExitCode;
 
+use robosled_sys::signal::SIGPIPE;
+
 /// How an invocation ends; `code` gives each one's number. `Degraded` is `status` and `doctor`
-/// saying that runs fail open, `DoctorProblem` is `doctor`, `stats` or `report` finding a problem,
-/// `Child` the command's own exit code and `ChildSignal` the signal that killed it. `Unavailable`
-/// is a run lost with the machine it was sent to, which robosled never runs again.
+/// saying that runs fail open, `Problem` is `doctor`, `stats`, `report` or `setup` finding a
+/// problem, `Child` the command's own exit code and `ChildSignal` the signal that killed it.
+/// `Unavailable` is a run lost with the machine it was sent to, which robosled never runs again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExitStatus {
     Ok,
@@ -14,7 +16,7 @@ pub enum ExitStatus {
     Refusal,
     Internal,
     Degraded,
-    DoctorProblem,
+    Problem,
     NotExecutable,
     NotFound,
     Unavailable,
@@ -22,15 +24,12 @@ pub enum ExitStatus {
     ChildSignal(i32),
 }
 
-/// SIGPIPE's number, the same on macOS and Linux.
-const SIGPIPE: i32 = 13;
-
 impl ExitStatus {
     /// The process's exit code; a child's status outside what a process can exit with is 70.
     pub fn code(self) -> u8 {
         match self {
             ExitStatus::Ok => 0,
-            ExitStatus::DoctorProblem => 1,
+            ExitStatus::Problem => 1,
             ExitStatus::Degraded => 3,
             ExitStatus::Usage => 64,
             ExitStatus::Unavailable => 69,
@@ -78,8 +77,8 @@ impl Io {
     }
 
     /// Prints `text` and a newline on stdout. When stdout's reader has gone (a closed pipe), the
-    /// command ends quietly with the status a shell saw from the Go robosled, which SIGPIPE
-    /// killed; another failure is said on stderr and ends it as an internal error.
+    /// command ends quietly with the status a shell sees from a command that SIGPIPE killed;
+    /// another failure is said on stderr and ends it as an internal error.
     pub fn out(&mut self, text: &str) -> Result<(), ExitStatus> {
         match line(&mut self.stdout, text) {
             Ok(()) => Ok(()),
@@ -162,10 +161,7 @@ pub mod tests {
         use ExitStatus::*;
         let statuses = [Ok, Usage, Refusal, Internal, Degraded];
         assert_eq!(statuses.map(ExitStatus::code), [0, 64, 75, 70, 3]);
-        assert_eq!(
-            [DoctorProblem, NotExecutable].map(ExitStatus::code),
-            [1, 126]
-        );
+        assert_eq!([Problem, NotExecutable].map(ExitStatus::code), [1, 126]);
         let statuses = [NotFound, Child(255), Child(256), Child(-1)];
         assert_eq!(statuses.map(ExitStatus::code), [127, 255, 70, 70]);
         let statuses = [ChildSignal(9), ChildSignal(0), ChildSignal(128)];

@@ -108,12 +108,12 @@ fn has(out: &str, wants: &[&str]) {
 const FIX: &str = "`robosled doctor --clear` removes the record";
 
 /// Each exit status with the lines that go with it: 0 healthy; 3 for a degraded record alone, the
-/// section's holder named; 70 for a clear while another client is inside the section, as the Go
-/// client's; 1 for an invalid configuration, another or a malformed `FORMAT` and a directory open
-/// to group or others, which is named with the `chmod` that fixes it; 75 for a clear under another
-/// or a malformed format, in doctor's own words, which changes nothing; 1 for a clear or a reset
-/// of a directory that cannot be used, and a reset that went ahead exits 0 though the report after
-/// it finds a problem. Mutations: leave the `chmod` out, and the mode row reddens; map the unusable
+/// section's holder named; 70 for a clear while another client is inside the section; 1 for an
+/// invalid configuration, another or a malformed `FORMAT` and a directory open to group or others,
+/// which is named with the `chmod` that fixes it; 75 for a clear under another or a malformed
+/// format, in doctor's own words, which changes nothing; 1 for a clear or a reset of a directory
+/// that cannot be used, and a reset that went ahead exits 0 though the report after it finds a
+/// problem. Mutations: leave the `chmod` out, and the mode row reddens; map the unusable
 /// directory's state error back to 75, and its rows read 75; give a held section 75, or print the
 /// malformed `FORMAT` as the engine's state error, and their rows redden; exit with the report's
 /// status after a reset, and the reset row reads 1.
@@ -149,8 +149,8 @@ fn each_exit_status_says_why() {
         &["\nlocal record: on, for runs started from now on\n"],
     );
 
-    ok(st.record_degraded(b"fail-open: test\x1b[2J"));
     let sec = st.enter(Duration::from_secs(5)).ok().unwrap();
+    ok(sec.write_degraded(b"fail-open: test\x1b[2J"));
     let (code, out, _) = doctor(&s.state(), &[]);
     let me = std::process::id();
     assert!(code == 3 && !out.contains("no problems"), "{code} {out}");
@@ -197,6 +197,9 @@ fn each_exit_status_says_why() {
     has(&out, &["reset: removed ", "\nPROBLEM: configuration "]);
     std::fs::remove_file(s.state().join("config.toml")).unwrap();
 
+    let sec = st.enter(Duration::from_secs(5)).ok().unwrap();
+    ok(sec.write_degraded(b"test"));
+    drop(sec);
     for (format, line) in [
         (
             "0",
@@ -212,7 +215,6 @@ fn each_exit_status_says_why() {
             "{code} {out}"
         );
     }
-    ok(st.record_degraded(b"test"));
     for (format, why) in [
         ("x", "refused: FORMAT is malformed (malformed FORMAT "),
         (
@@ -261,8 +263,8 @@ fn each_exit_status_says_why() {
     }
 }
 
-/// Go's rows for an entry that cannot be read: `doctor --reset` and `--clear` exit 1 with the I/O
-/// error's own text (`TestUnreadableStateEntryExitStatuses`).
+/// An entry that cannot be read: `doctor --reset` and `--clear` exit 1 with the I/O error's own
+/// text.
 #[test]
 #[ignore = "the I/O error's own text (`open …`) arrives with a later engine change"]
 fn an_unreadable_entry_is_a_problem() {
@@ -270,8 +272,8 @@ fn an_unreadable_entry_is_a_problem() {
     let st = ok(Store::open(&s.state()));
     let sec = st.enter(Duration::from_secs(5)).ok().unwrap();
     ok(sec.bump_gen());
+    ok(sec.write_degraded(b"fail-open: test"));
     drop(sec);
-    ok(st.record_degraded(b"fail-open: test"));
     s.write("queue/.keep", "");
     s.write("holds/.keep", "");
     for (entry, arg) in [

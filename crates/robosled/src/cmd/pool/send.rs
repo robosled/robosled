@@ -13,8 +13,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use robosled_core::config;
 use robosled_core::engine::report::SentRun;
-use robosled_core::spec::{Label, PoolName, Untrusted};
-use robosled_core::wire::escape::escape_human;
+use robosled_core::spec::{Label, PoolName};
 use robosled_sys::event::{Event, EventLoop};
 use robosled_sys::spawn::{Exit, Input, Output, capture, set_nonblocking};
 use serde::Deserialize;
@@ -26,7 +25,7 @@ use crate::cmd::run::signals;
 use crate::cmd::run::wait::Taken;
 use crate::exit::{ExitStatus, Io};
 use crate::support::{self, RealClock};
-use crate::text::duration_text;
+use crate::text::{duration_text, escaped};
 
 /// The longest the sendability check's `git` may take, in all.
 const GIT_DEADLINE: Duration = Duration::from_secs(2);
@@ -321,7 +320,7 @@ pub fn go(mut t: Taken, label: &Label, corner: &Path, events: &mut EventLoop, io
             "robosled: left on this machine: {}",
             snap.left_out.join(", ")
         );
-        let _ = io.err(&escape_human(&Untrusted::new(line.into_bytes())));
+        let _ = io.err(&escaped(line));
     }
     let mut to = &stdin;
     let written = set_nonblocking(stdin.as_fd(), false)

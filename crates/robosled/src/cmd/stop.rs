@@ -5,9 +5,9 @@ use robosled_core::memsample::Sampler;
 use robosled_core::spec::HoldName;
 use robosled_core::store::side::hold_id;
 
-use crate::cmd::cancel::{opened, said};
+use crate::cmd::cancel::opened;
 use crate::exit::{ExitStatus, Io};
-use crate::support::refusal;
+use crate::support::{refusal, said};
 
 /// Sends SIGTERM to the run of the live hold `hold`, through the engine, which signals only the
 /// process the listing just confirmed. It writes nothing; a refusal sends nothing, 75.

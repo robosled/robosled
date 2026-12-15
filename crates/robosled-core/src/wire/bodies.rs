@@ -4,7 +4,7 @@
 
 use std::fmt::Display;
 
-use crate::spec::{HoldName, Label, MAX_NEED_MIB, Mib, Ns, Pid, PoolName, WallNs};
+use crate::spec::{HoldName, Label, MAX_NEED_MIB, Mib, Ns, Pid, PoolName, Request, WallNs};
 use crate::wire::strict::{ANY_INT, Malformed, StrictObject, check, malformed, read_strict};
 
 /// The body of a queue entry (PROTOCOL.md section 7.3).
@@ -102,6 +102,39 @@ impl Ticket {
 }
 
 impl Hold {
+    /// The body a hold of `req` is published with, reserving `need`: nothing measured, stopped,
+    /// trimmed or forced yet.
+    pub fn fresh(req: &Request, pid: Pid, start_ns: WallNs, arrival_ns: WallNs, need: Mib) -> Hold {
+        Hold {
+            label: req.label.clone(),
+            pid,
+            start_ns,
+            arrival_ns,
+            need,
+            typical_s: req.typical_s,
+            stops: 0,
+            footprint: Mib(0),
+            d_user_ns: Ns(0),
+            d_sys_ns: Ns(0),
+            d_page_wait_ns: Ns(0),
+            normal_share: 0.0,
+            sampled_ns: WallNs(0),
+            victim: false,
+            learned: false,
+            child_exited: false,
+            cpu_ns: Ns(0),
+            typical_cpu_s: 0.0,
+            stall_ewma: 0.0,
+            container: false,
+            no_cpu_s: 0,
+            asked: Mib(0),
+            trimmed: false,
+            target: None,
+            forced: false,
+            pool_from: req.pool_from.clone(),
+        }
+    }
+
     /// Reads the body of the hold named `name`. A body whose `pid` or `start_ns` is not the
     /// name's is malformed (PROTOCOL.md section 7.4), and so is one whose pid no name can carry.
     pub fn decode(b: &[u8], name: &HoldName) -> Result<Self, Malformed> {

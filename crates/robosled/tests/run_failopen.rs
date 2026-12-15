@@ -20,7 +20,6 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use robosled_core::store::Store;
 use robosled_core::store::publish::HoldLock;
 use robosled_sys::fs::try_lock_exclusive;
 use robosled_sys::spawn::{Child, Group, Search, SpawnSpec};
@@ -110,8 +109,8 @@ impl Scratch {
     }
 
     /// A hold of this test process, as a parent run's: its name and its lock.
-    fn hold(&self, store: &Store) -> (String, HoldLock) {
-        let (name, lock) = self.publish_hold(store, b"parent");
+    fn hold(&self) -> (String, HoldLock) {
+        let (name, lock) = self.publish_hold(b"parent");
         (name.format().unwrap(), lock)
     }
 }
@@ -289,8 +288,7 @@ fn a_state_error_publishes_an_unbudgeted_hold_and_records_it() {
 #[test]
 fn a_run_inside_a_live_parent_hold_passes_through() {
     let s = Scratch::new("nested");
-    let store = Store::open(&s.state()).ok().unwrap();
-    let (name, lock) = s.hold(&store);
+    let (name, lock) = s.hold();
     let before = std::fs::read(s.state().join("gen")).unwrap_or_default();
     let vars = [
         ("ROBOSLED_HOLD", name.as_str()),
@@ -336,7 +334,7 @@ fn a_run_inside_a_live_parent_hold_passes_through() {
 fn a_stale_hold_variable_gives_the_command_its_own_hold() {
     use robosled_core::spec::{HoldName, Label, Pid};
     let s = Scratch::new("stale");
-    let store = Store::open(&s.state()).ok().unwrap();
+    let store = s.store();
     let me = Pid::new(std::process::id().into()).unwrap();
     let label = Label::new(b"parent".to_vec()).unwrap();
     let stale = HoldName::new(store.now_ns(), me, 7, &label)
