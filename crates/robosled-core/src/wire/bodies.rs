@@ -308,24 +308,6 @@ mod tests {
 
     const CORPUS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/wire/bodies");
 
-    /// Cases that exist only for a key format 8 removed. Under format 8 the key is unknown, so the
-    /// body is accepted.
-    const REMOVED_KEY_CASES: [&str; 5] = [
-        "ticket/bad-docker-need-zero",
-        "ticket/bad-typical-s-negative",
-        "hold/bad-docker-footprint-negative",
-        "hold/bad-docker-growth-negative",
-        "hold/bad-docker-note-uppercase",
-    ];
-
-    /// Valid in format 7, whose pid may be 0 or any 64-bit value: no hold name carries such a pid
-    /// (a pid is 1 to `i32::MAX`), so its body is malformed.
-    const PID_RULE_CASES: [&str; 2] = ["hold/ok-minimal", "hold/ok-largest-possible"];
-
-    fn removed_key(kind: &str, key: &str) -> bool {
-        key.starts_with("docker_") || (kind == "ticket" && key == "typical_s")
-    }
-
     fn label(s: &[u8]) -> Label {
         Label::new(s.to_vec()).unwrap()
     }
@@ -392,28 +374,20 @@ mod tests {
         let count = |kind: &str| cases.iter().filter(|c| c.0 == kind).count();
         assert_eq!(
             (count("cancel"), count("hold"), count("ticket")),
-            (15, 82, 69)
+            (15, 79, 67)
         );
         for (kind, stem, body) in &cases {
             let case = format!("{kind}/{stem}");
             let dir = Path::new(CORPUS).join(kind);
             let got = codec(kind, body, &name_of(body));
-            if REMOVED_KEY_CASES.contains(&case.as_str()) {
-                assert!(got.is_ok(), "{case}: {got:?}");
-            } else if PID_RULE_CASES.contains(&case.as_str()) {
-                assert!(got.unwrap_err().0.contains("pid"), "{case}");
-            } else if stem.starts_with("bad-") {
+            if stem.starts_with("bad-") {
                 assert!(got.is_err(), "{case} accepted");
                 assert!(dir.join(format!("{stem}.why")).exists(), "{case}");
             } else {
                 assert!(stem.starts_with("ok-"), "{case}");
                 let enc = got.unwrap_or_else(|e| panic!("{case}: {e}"));
                 let expect = std::fs::read(dir.join(format!("{stem}.expect.json"))).unwrap();
-                let mut want = json(&expect);
-                want.as_object_mut()
-                    .unwrap()
-                    .retain(|k, _| !removed_key(kind, k));
-                assert_eq!(json(&enc), want, "{case}");
+                assert_eq!(json(&enc), json(&expect), "{case}");
                 // The expectation is itself a valid body and reads as the same value.
                 assert_eq!(codec(kind, &expect, &name_of(&expect)), Ok(enc), "{case}");
             }
@@ -438,7 +412,7 @@ mod tests {
         let b = back.encode().unwrap();
         assert!(b.ends_with(br#""created_ns":1791720000000000000,"restart":true}"#));
         assert_eq!(Ticket::decode(&b), Ok(back));
-        // A format-7 client's typical_s and docker_need_mib are unknown keys: dropped.
+        // Unknown keys, such as typical_s and docker_need_mib, are dropped.
         let old = br#"{"label":"gate:unit","need_mib":3072,"created_ns":1791720000000000000,"typical_s":-1,"docker_need_mib":0}"#;
         assert_eq!(
             Ticket::decode(old).and_then(|t| t.encode()),
