@@ -8,13 +8,12 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use robosled_core::spec::Untrusted;
-use robosled_core::wire::escape::escape_human;
 use robosled_sys::spawn::{Captured, Exit, Input, Output, capture, is_executable};
 use serde_json::Value;
 
 use crate::cli::DoctorOpts;
 use crate::exit::{ExitStatus, Io};
+use crate::text::escaped;
 
 type Env = (OsString, OsString);
 
@@ -104,7 +103,7 @@ fn answer(program: &OsStr, args: &[&str], env: &[Env]) -> Result<Captured, Strin
 /// The last line of `bytes`, escaped for a terminal.
 pub(crate) fn last_line(bytes: &[u8]) -> String {
     let line = bytes.trim_ascii().rsplit(|&b| b == b'\n').next();
-    escape_human(&Untrusted::new(line.unwrap_or_default().to_vec()))
+    escaped(line.unwrap_or_default())
 }
 
 /// The plugin's state in `agent`, from its `plugin list --json` run with `env`. Claude Code lists

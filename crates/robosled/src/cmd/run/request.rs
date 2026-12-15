@@ -8,15 +8,15 @@ use robosled_core::engine::Engine;
 use robosled_core::memsample;
 use robosled_core::needs::{self, Entry};
 use robosled_core::runstats::{self, LabelStats};
-use robosled_core::spec::{Label, Mib, Request, Untrusted, WallNs, cold_start_mib, format_mib};
+use robosled_core::spec::{Label, Mib, Request, WallNs, cold_start_mib, format_mib};
 use robosled_core::store::Store;
-use robosled_core::wire::escape::escape_human;
 use robosled_sys::spawn::stdin_is_foreground_terminal;
 
 use super::label;
 use crate::cli::{RUN_USAGE, RunOpts, UsageError};
 use crate::exit::Io;
 use crate::support::RealClock;
+use crate::text::escaped;
 
 /// Where a run's need came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -110,7 +110,10 @@ pub fn restart_missing(opts: &RunOpts, asked: &Asked) -> Option<UsageError> {
         return None;
     }
     let msg = Some(RESTART_MISSING.to_owned());
-    Some(UsageError { msg, usage: RUN_USAGE })
+    Some(UsageError {
+        msg,
+        usage: RUN_USAGE,
+    })
 }
 
 /// The notice of a run whose `need` is more than the machine of `total` has above what admission
@@ -139,10 +142,8 @@ fn entry_of(label: &Label, path: &Path, io: &mut Io) -> Entry {
     let found = needs::load(path).and_then(|n| n.lookup(label));
     found
         .unwrap_or_else(|e| {
-            let path = escape_human(&Untrusted::new(
-                path.as_os_str().as_encoded_bytes().to_vec(),
-            ));
-            let why = escape_human(&Untrusted::new(e.0.into_bytes()));
+            let path = escaped(path.as_os_str().as_encoded_bytes());
+            let why = escaped(e.0);
             let _ = io.err(&format!("robosled: needs file {path}: {why}; ignoring it"));
             None
         })

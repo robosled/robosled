@@ -162,10 +162,7 @@ pub mod tests {
         use ExitStatus::*;
         let statuses = [Ok, Usage, Refusal, Internal, Degraded];
         assert_eq!(statuses.map(ExitStatus::code), [0, 64, 75, 70, 3]);
-        assert_eq!(
-            [Problem, NotExecutable].map(ExitStatus::code),
-            [1, 126]
-        );
+        assert_eq!([Problem, NotExecutable].map(ExitStatus::code), [1, 126]);
         let statuses = [NotFound, Child(255), Child(256), Child(-1)];
         assert_eq!(statuses.map(ExitStatus::code), [127, 255, 70, 70]);
         let statuses = [ChildSignal(9), ChildSignal(0), ChildSignal(128)];

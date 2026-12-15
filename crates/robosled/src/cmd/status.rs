@@ -11,26 +11,25 @@ use robosled_core::engine::report::{
     mem_view,
 };
 use robosled_core::memsample::Sampler;
-use robosled_core::spec::{FORMAT, HoldName, Mib, PoolName, Untrusted, WallNs};
+use robosled_core::spec::{FORMAT, HoldName, Mib, PoolName, WallNs};
 use robosled_core::store::Ignored;
 use robosled_core::store::degraded::DegradedRecord;
 use robosled_core::store::format::FormatState;
 use robosled_core::store::r#gen::Gen;
 use robosled_core::store::side::hold_id;
 use robosled_core::watch::Level;
-use robosled_core::wire::escape::{escape_human, escape_json_line};
+use robosled_core::wire::escape::escape_json_line;
 use robosled_core::wire::files::Degraded;
 use serde::Serialize;
 
 use crate::cli::StatusOpts;
-use crate::cmd::stats::utc;
 use crate::cmd::status_docker::{DockerView, docker_text, docker_view};
 use crate::exit::{ExitStatus, Io};
 use crate::support::{
-    RealClock, hold_need_text, ignored_text, mode_name, mode_text, open_engine, quiet_labels,
-    section_holder_text, waiting_tickets,
+    FAILS_OPEN, RealClock, hold_need_text, ignored_text, mode_name, mode_text, open_engine,
+    quiet_labels, section_holder_text, since, waiting_tickets,
 };
-use crate::text::{duration_text, label_text, plural};
+use crate::text::{duration_text, escaped, label_text, plural, utc};
 
 /// The `status --json` document's schema number.
 const SCHEMA: u32 = 1;
@@ -38,8 +37,6 @@ const SCHEMA: u32 = 1;
 /// A start request older than this whose ticket still waits is unanswered: a live run acts on it
 /// at its next poll.
 const START_ANSWER_AGE: Duration = Duration::from_secs(10);
-
-const FAILS_OPEN: &str = "runs fail open until it is fixed (`robosled doctor` checks it)";
 
 /// What one `status` renders: one snapshot, where it was read, and the Docker view when asked.
 struct View {
@@ -139,15 +136,6 @@ pub(crate) fn unread(paths: &Paths, now: Clock) -> Snapshot {
     }
 }
 
-/// The time from `then` to `now`, never below 0.
-fn age(now: WallNs, then: WallNs) -> Duration {
-    Duration::from_nanos(u64::try_from(now.0.saturating_sub(then.0)).unwrap_or(0))
-}
-
-fn escaped(text: &str) -> String {
-    escape_human(&Untrusted::new(text.as_bytes().to_vec()))
-}
-
 // ---------------------------------------------------------------- text
 
 /// The report for a person, every label and engine string escaped.
@@ -158,7 +146,7 @@ fn text(v: &View) -> String {
         out.push("no state directory yet (nothing has run)".into());
     }
     out.push(match &s.format {
-        FormatState::Malformed(e) => format!("format: MALFORMED ({})", escaped(&e.text())),
+        FormatState::Malformed(e) => format!("format: MALFORMED ({})", escaped(e.text())),
         FormatState::Other(n) => format!("format: {n}, which this client does not implement"),
         FormatState::Absent => {
             format!("format: not written yet (the first client writes {FORMAT})")
@@ -205,9 +193,9 @@ fn text(v: &View) -> String {
     out.push(heading("queue", "empty", s.tickets.is_empty()));
     out.extend(s.tickets.iter().map(|t| ticket_line(t, now)));
     out.extend(s.sent.iter().map(|r| {
-        let label = label_text(&Untrusted::new(r.label.as_bytes().to_vec()));
-        let since = duration_text(age(now, WallNs(r.since_ns)));
-        format!("sent: {label} to {} ({since})", escaped(&r.host))
+        let label = label_text(r.label.as_bytes());
+        let ago = duration_text(since(now, WallNs(r.since_ns)));
+        format!("sent: {label} to {} ({ago})", escaped(&r.host))
     }));
     match &v.docker {
         Some(d) => out.push(docker_text(d).trim_end_matches('\n').to_owned()),
@@ -348,7 +336,11 @@ fn hold_line(h: &HoldView, next: Option<&HoldName>, now: WallNs) -> String {
     if h.container {
         need += "  container: its containers' memory is not measured";
     }
-    let (label, pid, held) = (label_text(&h.label), h.pid.get(), age(now, h.start_ns));
+    let (label, pid, held) = (
+        label_text(h.label.as_bytes()),
+        h.pid.get(),
+        since(now, h.start_ns),
+    );
     let footprint = format_size(h.footprint.unwrap_or(Mib(0)));
     let from = from_text(h.pool_from.as_ref());
     let mut line = format!(
@@ -356,7 +348,7 @@ fn hold_line(h: &HoldView, next: Option<&HoldName>, now: WallNs) -> String {
         duration_text(held)
     );
     if let Some(a) = h.arrival_ns {
-        line += &format!("  arrived {} ago", duration_text(age(now, a)));
+        line += &format!("  arrived {} ago", duration_text(since(now, a)));
     }
     if h.no_cpu_s > 0 {
         let idle = duration_text(Duration::from_secs(h.no_cpu_s));
@@ -385,8 +377,8 @@ fn ticket_line(t: &TicketView, now: WallNs) -> String {
         0 => "-".to_owned(),
         n => n.to_string(),
     };
-    let (label, pid) = (label_text(&t.label), t.name.id.pid.get());
-    let (need, waited) = (format_size(t.need), duration_text(age(now, t.created_ns)));
+    let (label, pid) = (label_text(t.label.as_bytes()), t.name.id.pid.get());
+    let (need, waited) = (format_size(t.need), duration_text(since(now, t.created_ns)));
     let from = from_text(t.pool_from.as_ref());
     let mut line = format!("  {pos}. {label}{from}  pid {pid}  need mem {need}  waiting {waited}");
     if t.position == 0 {
@@ -558,7 +550,7 @@ fn starts(s: &Snapshot) -> Vec<StartDoc> {
         // A malformed body has no time; its run ignores it.
         let age = r
             .requested_ns
-            .map_or(Duration::ZERO, |t| age(s.now.wall, t));
+            .map_or(Duration::ZERO, |t| since(s.now.wall, t));
         StartDoc {
             ticket: r.id.format(),
             age_s: age.as_secs_f64(),
@@ -601,7 +593,7 @@ fn document(v: &View) -> Doc<'_> {
         HolderDoc {
             pid: rec.map_or(0, |a| a.pid),
             held_for_s: entered
-                .map_or(Duration::ZERO, |t| age(now, t))
+                .map_or(Duration::ZERO, |t| since(now, t))
                 .as_secs_f64(),
         }
     });
@@ -673,7 +665,7 @@ fn hold_doc(h: &HoldView, now: WallNs) -> HoldDoc {
         pool_from: h.pool_from.as_ref().map(|p| p.as_str().into()),
         pid: h.pid.get(),
         start_ns: h.start_ns.0,
-        held_for_s: age(now, h.start_ns).as_secs_f64(),
+        held_for_s: since(now, h.start_ns).as_secs_f64(),
         arrival_ns: h.arrival_ns.map_or(0, |t| t.0),
         need_mib: h.reserved.0,
         asked_mib: h.asked.0,
@@ -702,7 +694,7 @@ fn ticket_doc(t: &TicketView, now: WallNs) -> TicketDoc {
         pid: t.name.id.pid.get(),
         need_mib: t.need.0,
         created_ns: t.created_ns.0,
-        waited_s: age(now, t.created_ns).as_secs_f64(),
+        waited_s: since(now, t.created_ns).as_secs_f64(),
         position: t.position,
         state: if t.position == 0 { "dead" } else { "waiting" },
         expected_wait_s: t.expected_wait.map(|w| w.as_secs()),
@@ -713,7 +705,7 @@ fn ticket_doc(t: &TicketView, now: WallNs) -> TicketDoc {
 
 #[cfg(test)]
 mod tests {
-    use robosled_core::spec::{Label, Pid, TicketId};
+    use robosled_core::spec::{Label, Pid, TicketId, Untrusted};
     use robosled_core::wire::names::TicketName;
 
     use super::*;

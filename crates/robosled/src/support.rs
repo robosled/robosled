@@ -16,20 +16,17 @@ use robosled_core::engine::report::{HoldView, SectionInfo, Snapshot, WaitReason}
 use robosled_core::errors::StateError;
 use robosled_core::hooks::realtime_offset_ns;
 use robosled_core::memsample::Sampler;
-use robosled_core::spec::{
-    HoldName, HostNs, Label, Mib, MonoNs, Request, TicketId, Untrusted, WallNs, format_mib,
-};
+use robosled_core::spec::{HoldName, HostNs, Mib, MonoNs, Request, TicketId, WallNs, format_mib};
 use robosled_core::store::Ignored;
 use robosled_core::store::side::hold_id;
 use robosled_core::watch::Level;
 use robosled_core::wire::admitlock::AdmitLock;
-use robosled_core::wire::escape::escape_human;
 use robosled_sys::host;
 use robosled_sys::spawn::{Exit, Input, Output, capture};
 
 use crate::cli::MOVE_USAGE;
 use crate::exit::{ExitStatus, Io};
-use crate::text::{duration_text, label_text};
+use crate::text::{duration_text, escaped, label_text};
 
 /// How long a verb waits to enter the admission section, so that a client stopped inside it
 /// cannot keep the verb waiting; then it refuses.
@@ -37,6 +34,9 @@ pub const CANCEL_WAIT: Duration = Duration::from_secs(1);
 
 /// How long `start` and `trim` wait for the run to answer their request.
 pub const ANSWER_WAIT: Duration = Duration::from_secs(8);
+
+/// What a command says after a state error that runs fail open on.
+pub const FAILS_OPEN: &str = "runs fail open until it is fixed (`robosled doctor` checks it)";
 
 /// More than any output of `git` read here.
 const GIT_MAX: usize = 1 << 20;
@@ -66,9 +66,19 @@ pub fn open_engine(io: &mut Io, command: &str, strict: bool) -> Result<Option<En
     if strict {
         return Err(refusal(io, command, &r, None));
     }
-    let fails = "runs fail open until it is fixed (`robosled doctor` checks it)";
-    let said = io.err(&format!("robosled: {command}: {}; {fails}", r.text()));
+    let said = io.err(&format!("robosled: {command}: {}; {FAILS_OPEN}", r.text()));
     Err(said.err().unwrap_or(ExitStatus::Degraded))
+}
+
+/// Prints `line` on stdout and ends the command with 0.
+pub fn said(io: &mut Io, line: &str) -> ExitStatus {
+    io.out(line).map_or_else(|s| s, |()| ExitStatus::Ok)
+}
+
+/// Says on stderr what `cmd` could not read; the command exits 1.
+pub fn problem(io: &mut Io, cmd: &str, text: &str) -> ExitStatus {
+    let said = io.err(&format!("robosled: {cmd}: {text}"));
+    said.map_or_else(|s| s, |()| ExitStatus::Problem)
 }
 
 /// Why a waiter asking `req` waits, for a person, from `snap`, in the Go client's order: the room
@@ -112,7 +122,7 @@ pub fn hold_need_text(h: &HoldView) -> String {
 pub fn holders_text(holds: &[HoldView], now: WallNs) -> String {
     let each = holds.iter().map(|h| {
         let held = duration_text(since(now, h.start_ns));
-        let (label, pid) = (label_text(&h.label), h.pid.get());
+        let (label, pid) = (label_text(h.label.as_bytes()), h.pid.get());
         format!("{label} pid {pid} {} ({held})", hold_need_text(h))
     });
     let each: Vec<String> = each.collect();
@@ -146,7 +156,7 @@ fn alive(pid: i64) -> bool {
 }
 
 /// The time from `then` to `now`, never below 0.
-fn since(now: WallNs, then: WallNs) -> Duration {
+pub fn since(now: WallNs, then: WallNs) -> Duration {
     Duration::from_nanos(u64::try_from(now.0.saturating_sub(then.0)).unwrap_or(0))
 }
 
@@ -163,7 +173,7 @@ pub fn ignored_text(i: &Ignored) -> String {
 /// The live quiet holds by label, `check ends` or `check and e2e end`; empty when none is.
 pub fn quiet_labels(snap: &Snapshot) -> String {
     let quiet = snap.holds.iter().filter(|h| h.quiet);
-    let labels: Vec<String> = quiet.map(|h| label_text(&h.label)).collect();
+    let labels: Vec<String> = quiet.map(|h| label_text(h.label.as_bytes())).collect();
     match labels.as_slice() {
         [] => String::new(),
         [one] => format!("{one} ends"),
@@ -197,7 +207,7 @@ pub fn mode_text(m: Mode, configured: Option<Mode>) -> String {
 /// The command for a message: escaped for a terminal, cut at 200 characters, between backquotes.
 pub fn command_text(argv: &[OsString]) -> String {
     let words: Vec<&[u8]> = argv.iter().map(|a| a.as_bytes()).collect();
-    let text = escape_human(&Untrusted::new(words.join(&b' ')));
+    let text = escaped(words.join(&b' '));
     let mut cut: String = text.chars().take(200).collect();
     if text.chars().nth(200).is_some() {
         cut.push_str("...");
@@ -404,7 +414,7 @@ mod tests {
     use robosled_core::engine::errors::{LiveJob, Misuse, Stopped};
     use robosled_core::engine::report::{MemView, WatchView};
     use robosled_core::errors::{Op, StateError};
-    use robosled_core::spec::Pid;
+    use robosled_core::spec::{Label, Pid, Untrusted};
     use robosled_core::store::format::FormatState;
     use robosled_core::store::r#gen::Gen;
 

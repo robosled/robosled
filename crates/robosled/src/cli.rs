@@ -4,14 +4,14 @@ use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
 use std::time::Duration;
 
+use crate::text::escaped;
 use lexopt::Arg::{Long, Short, Value};
 use robosled_core::engine::cancel::TicketRef;
 use robosled_core::engine::order::Place;
 use robosled_core::spec::{
-    HoldName, Label, LabelError, MAX_LABEL_BYTES, Mib, PoolName, TicketId, Untrusted, WallNs,
-    parse_digits, parse_size,
+    HoldName, Label, LabelError, MAX_LABEL_BYTES, Mib, PoolName, TicketId, WallNs, parse_digits,
+    parse_size,
 };
-use robosled_core::wire::escape::escape_human;
 use robosled_core::wire::names::TicketName;
 
 /// One invocation, parsed.
@@ -496,7 +496,12 @@ fn command(a: &mut Args) -> Result<Command, Stop> {
             Command::Version
         }
         "help" => Command::Help(None),
-        _ => return Err(a.fail(format!("unknown command \"{}\"", shown(&name)))),
+        _ => {
+            return Err(a.fail(format!(
+                "unknown command \"{}\"",
+                escaped(name.as_encoded_bytes())
+            )));
+        }
     })
 }
 
@@ -597,7 +602,14 @@ impl Args {
         parse: impl Fn(&OsStr) -> Option<T>,
         want: &str,
     ) -> Result<Option<T>, Stop> {
-        let check = |v| parse(v).ok_or_else(|| self.fail(format!("--{name} {}: {want}", shown(v))));
+        let check = |v| {
+            parse(v).ok_or_else(|| {
+                self.fail(format!(
+                    "--{name} {}: {want}",
+                    escaped(v.as_encoded_bytes())
+                ))
+            })
+        };
         g.value(name).map(check).transpose()
     }
 
@@ -627,7 +639,10 @@ impl Args {
     }
 
     fn not_id(&self, v: &OsStr, what: &str, column: &str) -> Stop {
-        self.fail(format!("\"{}\" is not {what} ({column})", shown(v)))
+        self.fail(format!(
+            "\"{}\" is not {what} ({column})",
+            escaped(v.as_encoded_bytes())
+        ))
     }
 
     /// A ticket named by its id or by `--label`.
@@ -649,17 +664,12 @@ impl Args {
 
 /// A library's error, escaped: it may quote what was typed.
 fn library(e: &lexopt::Error, usage: &'static str) -> Stop {
-    let msg = escape_human(&Untrusted::new(e.to_string().into_bytes()));
+    let msg = escaped(e.to_string());
     stop(Some(msg), usage)
 }
 
 fn stop(msg: Option<String>, usage: &'static str) -> Stop {
     Stop::Usage(UsageError { msg, usage })
-}
-
-/// A value from the command line, escaped for a message.
-fn shown(v: &OsStr) -> String {
-    escape_human(&Untrusted::new(v.as_encoded_bytes().to_vec()))
 }
 
 /// A wall time in ns, digits alone, that fits an `i64`.

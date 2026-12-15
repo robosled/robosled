@@ -6,9 +6,8 @@ use robosled_core::engine::errors::{Open, Refusal};
 use robosled_core::engine::report::{MemView, format_size, mem_view};
 
 use crate::cli::MemoryOpts;
-use crate::cmd::cancel::said;
 use crate::exit::{ExitStatus, Io};
-use crate::support::{CANCEL_WAIT, RealClock, open_engine, refusal};
+use crate::support::{CANCEL_WAIT, RealClock, open_engine, refusal, said};
 
 /// Sets this machine's reserve, a whole percent of its memory, in its settings (PROTOCOL.md
 /// section 7.15), which holds until set again or a reset. Then, or with nothing to set, prints it

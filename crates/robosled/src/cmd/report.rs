@@ -8,10 +8,11 @@ use robosled_core::runstats::{self, MAX_STOPS};
 use robosled_core::spec::{Label, Mib, WallNs, format_mib};
 use robosled_core::store::runlog::RunRecord;
 
-use super::stats::{Json, count, json, label, out, problem, read_run_log, utc};
+use super::stats::{Json, json, read_run_log};
 use crate::cli::ReportOpts;
 use crate::exit::{ExitStatus, Io};
-use crate::text::{duration_text, plural};
+use crate::support::{problem, said};
+use crate::text::{count, duration_text, label_text, plural, utc};
 
 /// The version of the `report --json` document.
 const REPORT_SCHEMA: u32 = 1;
@@ -102,8 +103,8 @@ fn run_in(paths: &Paths, opts: &ReportOpts, io: &mut Io, now: i64) -> ExitStatus
     };
     let rep = build(&runs, skipped, now, opts.days);
     match opts.json {
-        true => out(io, &json(&report_json(&rep))),
-        false => out(io, &human(&rep)),
+        true => said(io, &json(&report_json(&rep))),
+        false => said(io, &human(&rep)),
     }
 }
 
@@ -256,7 +257,7 @@ fn human(rep: &Report) -> String {
         ];
         let shown = &rep.heaviest[..rep.heaviest.len().min(HEAVIEST_SHOWN)];
         let rows = shown.iter().map(|h| {
-            let name = format!("  {}", label(&h.label));
+            let name = format!("  {}", label_text(h.label.as_bytes()));
             let (runs, attempts) = (h.runs.to_string(), h.attempts.to_string());
             let (ran, waited) = (secs(h.ran_s), secs(h.waited_s));
             vec![name, runs, attempts, mib(h.peak), mib(h.need), ran, waited]
@@ -268,7 +269,7 @@ fn human(rep: &Report) -> String {
         let marked: Vec<_> = shown
             .iter()
             .filter(|h| h.container)
-            .map(|h| label(&h.label))
+            .map(|h| label_text(h.label.as_bytes()))
             .collect();
         if !marked.is_empty() {
             let names = marked.join(", ");

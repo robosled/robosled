@@ -1,13 +1,12 @@
 //! `robosled start`.
 
-
 use robosled_core::engine::cancel::TicketRef;
 use robosled_core::memsample::Sampler;
 use robosled_core::spec::format_mib;
 
-use crate::cmd::cancel::{request, said};
+use crate::cmd::cancel::request;
 use crate::exit::{ExitStatus, Io};
-use crate::support::{ANSWER_WAIT, RealClock, await_ticket_gone};
+use crate::support::{ANSWER_WAIT, RealClock, await_ticket_gone, said};
 use crate::text::label_text;
 
 /// Publishes a start request for the waiting ticket `target` (PROTOCOL.md section 7.16), then
@@ -39,7 +38,7 @@ pub fn run(target: TicketRef, io: &mut Io) -> ExitStatus {
     let line = match holds.find(|h| h.forced && h.pid == id.pid) {
         Some(h) => format!(
             "robosled: {} started now, out of turn; its full need ({}) still counts",
-            label_text(&h.label),
+            label_text(h.label.as_bytes()),
             format_mib(h.asked)
         ),
         None => format!(

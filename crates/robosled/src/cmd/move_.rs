@@ -1,8 +1,9 @@
 //! `robosled move`.
 
 use crate::cli::MoveOpts;
-use crate::cmd::cancel::{request, said};
+use crate::cmd::cancel::request;
 use crate::exit::{ExitStatus, Io};
+use crate::support::said;
 
 /// Changes a waiting ticket's place in the queue by publishing its order override (PROTOCOL.md
 /// section 13.3), never touching the ticket or its run. A ticket or a reference that is not

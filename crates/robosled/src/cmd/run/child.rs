@@ -7,13 +7,12 @@ use std::os::fd::BorrowedFd;
 use std::path::Path;
 use std::time::Duration;
 
-use robosled_core::spec::Untrusted;
-use robosled_core::wire::escape::escape_human;
 use robosled_sys::event::{Event, EventLoop};
 use robosled_sys::spawn::{Child, Exit, Group, Search, SpawnError, SpawnSpec};
 
 use super::signals;
 use crate::exit::ExitStatus;
+use crate::text::escaped;
 
 /// How often a run looks for its command's end when its event loop cannot report it.
 const POLL: Duration = Duration::from_millis(100);
@@ -89,7 +88,7 @@ pub fn start(
 /// `PATH` entry or any other failure.
 fn not_started(program: &OsStr, e: SpawnError) -> NotStarted {
     let bytes = program.as_encoded_bytes();
-    let name = escape_human(&Untrusted::new(bytes.to_vec()));
+    let name = escaped(bytes);
     let (status, why) = match e {
         SpawnError::NotFound if !bytes.contains(&b'/') => (
             ExitStatus::NotFound,

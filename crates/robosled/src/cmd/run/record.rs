@@ -14,14 +14,13 @@ use robosled_core::engine::report::{HoldView, MemView, Snapshot, WaitReason};
 use robosled_core::engine::ticket::Waiting;
 use robosled_core::engine::tunables::{calm_s, post_kill_s};
 use robosled_core::errors::StateError;
-use robosled_core::spec::{HoldName, Kib, Label, Mib, MonoNs, Request, Untrusted};
+use robosled_core::spec::{HoldName, Kib, Label, Mib, MonoNs, Request};
 use robosled_core::state::tail::gap;
 use robosled_core::store::Store;
 use robosled_core::store::format::FormatState;
 use robosled_core::store::runlog::RunRecord;
 use robosled_core::telemetry::{Event, Fields, Recorder};
 use robosled_core::watch::{self, Level, Thresholds};
-use robosled_core::wire::escape::escape_human;
 use robosled_core::wire::names::TicketName;
 use robosled_sys::spawn::Usage;
 use serde_json::json;
@@ -30,6 +29,7 @@ use super::tick::Measured;
 use crate::cli::{OnTimeout, RunOpts};
 use crate::exit::{ExitStatus, Io};
 use crate::support::RealClock;
+use crate::text::escaped;
 
 /// How long the run log's rotation waits to enter the section.
 const ROTATE_WAIT: Duration = Duration::from_secs(2);
@@ -470,7 +470,7 @@ fn append(io: &mut Io, store: &Store, rec: &RunRecord) {
 
 /// Says `what` and the state error `e`, escaped for a terminal.
 fn say(io: &mut Io, what: &str, e: &StateError) {
-    let e = escape_human(&Untrusted::new(e.text().into_bytes()));
+    let e = escaped(e.text());
     let _ = io.err(&format!("robosled: {what}: {e}"));
 }
 

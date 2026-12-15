@@ -6,6 +6,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use crate::text::escaped;
 use robosled_core::docker::{self, Container, NoReading, Off, Reading};
 use robosled_core::memsample::{self, DockerVm, DockerVmState, Sampler};
 use robosled_core::spec::{Mib, Untrusted, format_mib};
@@ -94,7 +95,7 @@ pub fn docker_text(v: &DockerView) -> String {
         DockerView::NotRunning => return "docker: not running (no Docker Desktop VM on Docker VMM was found; OrbStack and Colima are not read)\n".to_owned(),
         DockerView::OtherEngine => return "docker: the engine is not Docker Desktop; no figures\n".to_owned(),
         DockerView::NoReading(NoReading::NoSocket, looked) => {
-            let path = |p: &PathBuf| escape_human(&Untrusted::new(p.as_os_str().as_bytes().to_vec()));
+            let path = |p: &PathBuf| escaped(p.as_os_str().as_bytes());
             let mut at = looked.iter().map(path).collect::<Vec<_>>().join(", ");
             if at.is_empty() {
                 at = "any usual place: no home directory was located".to_owned();

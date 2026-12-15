@@ -17,9 +17,7 @@ use robosled_core::engine::tunables::{post_kill_s, trim_window_s};
 use robosled_core::hooks;
 use robosled_core::memsample::{self, HostSample, PERIOD_NS, Reading, Sampler, Tree, TreeTimes};
 use robosled_core::runstats::{self, LabelStats};
-use robosled_core::spec::{
-    HoldName, Kib, Label, Mib, Ns, Pid, ProcRoot, Untrusted, WallNs, format_mib,
-};
+use robosled_core::spec::{HoldName, Kib, Label, Mib, Ns, Pid, ProcRoot, WallNs, format_mib};
 use robosled_core::state::tail::{TAIL_DEFAULT_S, TAIL_FLOOR_S};
 use robosled_core::state::{Tail, fresh};
 use robosled_core::store::format::FormatState;
@@ -30,7 +28,6 @@ use robosled_core::store::side::hold_id;
 use robosled_core::telemetry::{Event, Fields, Recorder, SampleInputs};
 use robosled_core::watch::{self, Detector, Level, NoRound, RunningHold};
 use robosled_core::wire::bodies::Hold;
-use robosled_core::wire::escape::escape_human;
 use robosled_core::wire::strict::MAX_BODY_BYTES;
 use robosled_sys::host::TelemetryReadings;
 use robosled_sys::spawn::Child;
@@ -40,6 +37,7 @@ use super::request::container_program;
 use super::watchdog::{Seen, Stopped, Watch};
 use crate::exit::Io;
 use crate::support::{RealClock, command_text};
+use crate::text::escaped;
 
 /// How long a tick may wait to enter the section; one that cannot leaves the period to the others.
 const SECTION_BOUND: Duration = Duration::from_millis(500);
@@ -166,7 +164,7 @@ impl<'a> Tick<'a> {
                 .unwrap_or_else(|| tail_s("TailDefaultS", TAIL_DEFAULT_S)),
             false => trim_window_s,
         };
-        let label = escape_human(&Untrusted::new(body.label.as_bytes().to_vec()));
+        let label = escaped(body.label.as_bytes());
         let shared = Shared::new(a.engine, &body.label);
         let mut t = Tick {
             tail: Tail::new(a.need, usize::try_from(window).unwrap_or(usize::MAX)),

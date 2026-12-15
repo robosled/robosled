@@ -6,13 +6,13 @@ use std::fs::File;
 use std::os::fd::OwnedFd;
 
 use robosled_core::engine::nested::Nested;
-use robosled_core::spec::{Mib, Request, Untrusted, format_mib};
+use robosled_core::spec::{Mib, Request, format_mib};
 use robosled_core::store::Store;
-use robosled_core::wire::escape::escape_human;
 
 use super::child::Launch;
 use super::record::{Of, Record};
 use crate::exit::{ExitStatus, Io};
+use crate::text::escaped;
 
 /// Runs the command of a pass-through, inside its parent's reservation, or under a parent that
 /// runs outside the budget, which a notice says, as `nested` decided: it takes no ticket and
@@ -31,7 +31,7 @@ pub fn pass_through(
         Nested::Unbudgeted { .. } | Nested::Own { .. } => (None, "parent_unbudgeted"),
     };
     if let Nested::Unbudgeted { reason } = nested {
-        let reason = escape_human(&Untrusted::new(reason.as_encoded_bytes().to_vec()));
+        let reason = escaped(reason.as_encoded_bytes());
         let need = format_mib(req.need);
         let line = format!(
             "robosled: the parent run is unbudgeted ({reason}); running unbudgeted with mem={need}"

@@ -5,7 +5,7 @@ use robosled_core::config::{self, Paths};
 use robosled_core::errors::StateError;
 use robosled_core::needs::{self, Needs};
 use robosled_core::runstats::{self, LabelStats};
-use robosled_core::spec::{Label, Untrusted, WallNs, format_mib, need_text};
+use robosled_core::spec::{Label, Untrusted, format_mib, need_text};
 use robosled_core::state::tail::{TAIL_DEFAULT_S, TAIL_FLOOR_S};
 use robosled_core::store::Store;
 use robosled_core::store::runlog::RunRecord;
@@ -13,7 +13,8 @@ use robosled_core::wire::escape::{escape_human, escape_json_line};
 
 use crate::cli::StatsOpts;
 use crate::exit::{ExitStatus, Io};
-use crate::text::label_text;
+use crate::support::{problem, said};
+use crate::text::{count, escaped, label_text, plural, utc};
 
 /// The version of the `stats --json` document.
 const STATS_SCHEMA: u32 = 1;
@@ -41,7 +42,7 @@ fn run_in(paths: &Paths, opts: &StatsOpts, io: &mut Io) -> ExitStatus {
         Ok(needs) => needs,
         Err(e) => {
             let path = Untrusted::new(paths.needs_file.as_os_str().as_encoded_bytes().to_vec());
-            let (path, why) = (escape_human(&path), escape(&e.0));
+            let (path, why) = (escape_human(&path), escaped(&e.0));
             let notice = format!("robosled: stats: needs file {path}: {why}; ignoring it");
             if let Err(s) = io.err(&notice) {
                 return s;
@@ -50,8 +51,8 @@ fn run_in(paths: &Paths, opts: &StatsOpts, io: &mut Io) -> ExitStatus {
         }
     };
     match opts.json {
-        true => out(io, &json(&stats_json(&stats, skipped, &needs))),
-        false => out(io, &stats_text(&stats, skipped, &needs)),
+        true => said(io, &json(&stats_json(&stats, skipped, &needs))),
+        false => said(io, &stats_text(&stats, skipped, &needs)),
     }
 }
 
@@ -64,37 +65,17 @@ pub fn read_run_log(paths: &Paths) -> Result<(Vec<RunRecord>, usize), StateError
     }
 }
 
-/// Says on stderr what `cmd` could not read; the command exits 1.
-pub fn problem(io: &mut Io, cmd: &str, text: &str) -> ExitStatus {
-    let said = io.err(&format!("robosled: {cmd}: {text}"));
-    said.map_or_else(|s| s, |()| ExitStatus::Problem)
-}
-
-/// Prints `text`, which has no last newline, and exits 0.
-pub fn out(io: &mut Io, text: &str) -> ExitStatus {
-    io.out(text).map_or_else(|s| s, |()| ExitStatus::Ok)
-}
-
-fn escape(text: &str) -> String {
-    escape_human(&Untrusted::new(text.as_bytes().to_vec()))
-}
-
-/// `n` and `one`, or its plural with an s.
-pub fn count(n: usize, one: &str) -> String {
-    format!("{n} {one}{}", if n == 1 { "" } else { "s" })
-}
-
-pub fn label(l: &Label) -> String {
-    label_text(&Untrusted::new(l.as_bytes().to_vec()))
-}
-
 fn stats_text(stats: &[LabelStats], skipped: usize, needs: &Needs) -> String {
     let mut b = String::new();
     if stats.is_empty() {
         b.push_str("no runs recorded\n");
     }
     for s in stats {
-        b.push_str(&format!("{}  {}\n", label(&s.label), count(s.runs, "run")));
+        b.push_str(&format!(
+            "{}  {}\n",
+            label_text(s.label.as_bytes()),
+            count(s.runs, "run")
+        ));
         let reserve = match runstats::window_s(s, TAIL_FLOOR_S) {
             Some(w) => format!("follows use over a {w} s window"),
             None => format!("follows use over a {TAIL_DEFAULT_S} s window (default)"),
@@ -112,8 +93,10 @@ fn stats_text(stats: &[LabelStats], skipped: usize, needs: &Needs) -> String {
         }
     }
     if skipped > 0 {
-        let lines = count(skipped, "line").replacen(' ', " run-log ", 1);
-        b.push_str(&format!("skipped {lines} that did not decode\n"));
+        let lines = plural(skipped, "line", "lines");
+        b.push_str(&format!(
+            "skipped {skipped} run-log {lines} that did not decode\n"
+        ));
     }
     b.trim_end_matches('\n').to_owned()
 }
@@ -133,7 +116,7 @@ fn need_line(s: &LabelStats) -> String {
 
 fn current_text(needs: &Needs, l: &Label) -> String {
     let entry = match needs.lookup(l) {
-        Err(e) => return format!("unreadable: {}", escape(&e.0)),
+        Err(e) => return format!("unreadable: {}", escaped(&e.0)),
         Ok(None) => return "none".into(),
         Ok(Some(entry)) => entry,
     };
@@ -264,24 +247,6 @@ pub fn json(doc: &Json) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
-/// The UTC date and time of `t`: year, month, day, hour and minute.
-pub fn utc(t: WallNs) -> [i64; 5] {
-    let s = t.0.div_euclid(1_000_000_000);
-    let (days, secs) = (s.div_euclid(86_400), s.rem_euclid(86_400));
-    // The proleptic Gregorian calendar from days since 1970-01-01, in eras of 400 years.
-    let z = days + 719_468;
-    let (era, doe) = (z.div_euclid(146_097), z.rem_euclid(146_097));
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let (d, m) = (
-        doy - (153 * mp + 2) / 5 + 1,
-        if mp < 10 { mp + 3 } else { mp - 9 },
-    );
-    let y = yoe + era * 400 + i64::from(m <= 2);
-    [y, m, d, secs / 3600, secs % 3600 / 60]
-}
-
 /// The window, such as `5 runs 2026-10-20..21`: its dates from first to last, UTC, as
 /// `2026-10-20`, `2026-10-20..21`, `2026-10-30..11-02` or `2026-12-30..2027-01-02`.
 fn span(window: &[RunRecord]) -> String {
@@ -306,6 +271,8 @@ pub mod tests {
     use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU32, Ordering};
+
+    use robosled_core::spec::WallNs;
 
     use super::*;
     use crate::exit::tests::captured;

@@ -3,9 +3,9 @@
 use robosled_core::config::Mode;
 
 use crate::cli::WatchTo;
-use crate::cmd::cancel::{opened, said};
+use crate::cmd::cancel::opened;
 use crate::exit::{ExitStatus, Io};
-use crate::support::{CANCEL_WAIT, mode_name, refusal};
+use crate::support::{CANCEL_WAIT, mode_name, refusal, said};
 
 /// Sets this machine's override of the watchdog's mode in its settings (PROTOCOL.md section
 /// 7.15), which holds until `watch config` removes it or a reset; never the configuration file. A

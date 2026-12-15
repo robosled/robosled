@@ -60,7 +60,7 @@ impl Scratch {
     /// test process until `release`, or its end.
     fn hold(&self) -> Holder {
         let store = self.store();
-        let lock = self.publish_hold(&store, b"x\x1b[2J").1;
+        let lock = self.publish_hold(b"x\x1b[2J").1;
         Holder(store, lock)
     }
 }

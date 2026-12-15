@@ -13,8 +13,7 @@ use robosled_core::config::{Paths, file};
 use robosled_core::engine::report::Snapshot;
 use robosled_core::engine::ticket::Waiting;
 use robosled_core::needs::Where;
-use robosled_core::spec::{PoolName, Untrusted, WallNs};
-use robosled_core::wire::escape::escape_human;
+use robosled_core::spec::{PoolName, WallNs};
 use robosled_core::wire::names::TicketName;
 use robosled_sys::event::EventLoop;
 use robosled_sys::spawn::{Child, Exit, Group, Search, SpawnSpec, set_nonblocking};
@@ -27,6 +26,7 @@ use crate::cli::{RunOpts, Where as Place};
 use crate::cmd::run::request::{Asked, container_program};
 use crate::cmd::run::wait::{Around, Taken};
 use crate::support::RealClock;
+use crate::text::escaped;
 
 /// Offers open only while the run is this far up its home's queue.
 pub const OFFER_DEPTH: u32 = 8;
@@ -701,7 +701,7 @@ impl Around for Pool<'_> {
 
 /// Says `line` on stderr, escaped, for a run that has no other way to say it; nothing to return.
 fn say<T>(line: &str) -> Option<T> {
-    let line = escape_human(&Untrusted::new(line.as_bytes().to_vec()));
+    let line = escaped(line.as_bytes());
     let _ = writeln!(io::stderr(), "{line}");
     None
 }

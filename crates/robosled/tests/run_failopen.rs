@@ -20,7 +20,6 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use robosled_core::store::Store;
 use robosled_core::store::publish::HoldLock;
 use robosled_sys::fs::try_lock_exclusive;
 use robosled_sys::spawn::{Child, Group, Search, SpawnSpec};
@@ -335,7 +334,7 @@ fn a_run_inside_a_live_parent_hold_passes_through() {
 fn a_stale_hold_variable_gives_the_command_its_own_hold() {
     use robosled_core::spec::{HoldName, Label, Pid};
     let s = Scratch::new("stale");
-    let store = Store::open(&s.state()).ok().unwrap();
+    let store = s.store();
     let me = Pid::new(std::process::id().into()).unwrap();
     let label = Label::new(b"parent".to_vec()).unwrap();
     let stale = HoldName::new(store.now_ns(), me, 7, &label)
