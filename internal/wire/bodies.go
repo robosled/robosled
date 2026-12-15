@@ -63,18 +63,6 @@ type Hold struct {
 	Forced                       bool    // optional: admitted at once on a start request, whatever the room (section 7.16)
 }
 
-// Cancel is the body of a cancel request (section 7.5).
-type Cancel struct {
-	RequestedNS  int64
-	RequesterPID int
-}
-
-// Order is the body of an order override, order/<ticket-id> (section 7.12): the ticket's effective
-// order key, which replaces its name's in every ordering of the queue.
-type Order struct {
-	OrderNS int64
-}
-
 // ---------------------------------------------------------------- encoding
 
 type ticketJSON struct {
@@ -119,18 +107,9 @@ type holdJSON struct {
 	Forced             bool    `json:"forced,omitempty"`
 }
 
-type cancelJSON struct {
-	RequestedNS  int64 `json:"requested_ns"`
-	RequesterPID int   `json:"requester_pid"`
-}
-
-type orderJSON struct {
-	OrderNS int64 `json:"order_ns"`
-}
-
-// Encode returns the body of a Ticket, Hold, Cancel or Order (or a pointer to one): compact JSON with
-// every key of its table, in the table's order. It refuses, with ErrMalformed, a value no reader
-// would accept.
+// Encode returns the body of a Ticket or Hold (or a pointer to one): compact JSON with every key
+// of its table, in the table's order. It refuses, with ErrMalformed, a value no reader would
+// accept.
 func Encode(v any) ([]byte, error) {
 	var out any
 	switch t := v.(type) {
@@ -145,18 +124,6 @@ func Encode(v any) ([]byte, error) {
 	case *Hold:
 		if t != nil {
 			out = holdJSON(*t)
-		}
-	case Cancel:
-		out = cancelJSON(t)
-	case *Cancel:
-		if t != nil {
-			out = cancelJSON(*t)
-		}
-	case Order:
-		out = orderJSON(t)
-	case *Order:
-		if t != nil {
-			out = orderJSON(*t)
 		}
 	default:
 		return nil, malformed("cannot encode a %T", v)
@@ -180,14 +147,6 @@ func validate(v any) error {
 		return t.validate()
 	case *Hold:
 		return t.validate()
-	case Cancel:
-		return t.validate()
-	case *Cancel:
-		return t.validate()
-	case Order:
-		return t.validate()
-	case *Order:
-		return t.validate()
 	}
 	return nil
 }
@@ -203,20 +162,6 @@ func (t Ticket) validate() error {
 	}
 	if t.DockerNeedMiB < 0 || t.DockerNeedMiB > spec.MaxNeedMiB {
 		return malformed("docker_need_mib is in [1, %d] when present", spec.MaxNeedMiB)
-	}
-	return nil
-}
-
-func (c Cancel) validate() error {
-	if c.RequestedNS < 0 || c.RequesterPID < 0 {
-		return malformed("requested_ns and requester_pid are at least 0")
-	}
-	return nil
-}
-
-func (o Order) validate() error {
-	if o.OrderNS < 0 {
-		return malformed("order_ns is negative")
 	}
 	return nil
 }
@@ -390,39 +335,4 @@ func positive(o object, key string) (int64, error) {
 		return 0, malformed("%s is at least 1 when present", key)
 	}
 	return n, err
-}
-
-// DecodeOrder parses and validates an order override body.
-func DecodeOrder(body []byte) (Order, error) {
-	o, err := parseObject(body)
-	if err != nil {
-		return Order{}, err
-	}
-	var r Order
-	if r.OrderNS, err = o.int64("order_ns"); err != nil {
-		return Order{}, err
-	}
-	if err := r.validate(); err != nil {
-		return Order{}, err
-	}
-	return r, nil
-}
-
-// DecodeCancel parses and validates a cancel request body.
-func DecodeCancel(body []byte) (Cancel, error) {
-	o, err := parseObject(body)
-	if err != nil {
-		return Cancel{}, err
-	}
-	var c Cancel
-	if c.RequestedNS, err = o.int64("requested_ns"); err != nil {
-		return Cancel{}, err
-	}
-	if c.RequesterPID, err = o.smallInt("requester_pid"); err != nil {
-		return Cancel{}, err
-	}
-	if err := c.validate(); err != nil {
-		return Cancel{}, err
-	}
-	return c, nil
 }

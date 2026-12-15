@@ -1,11 +1,9 @@
-// Package spec holds the validated request type shared by the engine and the CLI: a memory need
-// in MiB and a label, with the bounds of PROTOCOL.md.
+// Package spec holds the request type and the bounds of PROTOCOL.md that the wire bodies check: a
+// memory need in MiB and a label.
 package spec
 
 import (
 	"fmt"
-	"strconv"
-	"strings"
 	"unicode/utf8"
 )
 
@@ -16,9 +14,6 @@ const (
 	// them never overflows.
 	MaxNeedMiB = 1 << 30
 )
-
-// ColdStartMiB is the need of a label with no pin and no counted run, on a machine of totalMiB.
-func ColdStartMiB(totalMiB int64) int64 { return max(1, min(4096, totalMiB/4)) }
 
 // Request is what a client asks for: NeedMiB of memory.
 type Request struct {
@@ -45,17 +40,6 @@ func (e *UsageError) Error() string { return e.Msg }
 
 func usagef(format string, args ...any) error {
 	return &UsageError{Msg: fmt.Sprintf(format, args...)}
-}
-
-// ParseDigits parses one to nine ASCII decimal digits and nothing else: no sign, no space,
-// leading zeros allowed. It is the number of the FORMAT line (PROTOCOL.md section 7.6); nine digits
-// always fit an int.
-func ParseDigits(s string) (int, bool) {
-	if s == "" || len(s) > 9 || strings.Trim(s, "0123456789") != "" {
-		return 0, false
-	}
-	n, err := strconv.Atoi(s)
-	return n, err == nil
 }
 
 // Validate checks every bound of a request; a need of 0 is a *UsageError.
