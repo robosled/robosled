@@ -4,7 +4,7 @@
 #[path = "support/run.rs"]
 mod support;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -328,11 +328,11 @@ fn requested(s: &Scratch, args: &[&str], (id, entry): (&str, &str)) -> Child {
     let child = spawn(&s.state(), args);
     let want = format!(r#""{id}":{entry}"#);
     let deadline = Instant::now() + 10 * SECOND;
-    while !trim_json(&s).contains(&want) {
+    while !trim_json(s).contains(&want) {
         assert!(
             Instant::now() < deadline,
             "no request {want} in {}",
-            trim_json(&s)
+            trim_json(s)
         );
         std::thread::sleep(Duration::from_millis(10));
     }
