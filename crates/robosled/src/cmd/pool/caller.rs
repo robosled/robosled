@@ -102,17 +102,23 @@ pub struct Ask {
     pub forced: bool,
 }
 
-/// Whether a peer's `ready` takes the run: it saves more than the difference of the run times,
-/// the shipping and a margin, against the known wait here or, unknown, against what the run has
-/// waited, at least 60 s. An unknown run time on either side makes the difference 0; the shipping
-/// is 1 s, or 120 s for a `prepare` the peer has not done. A forced start always takes it.
-pub fn confirm(a: &Ask) -> bool {
+/// The wait, in nanoseconds, that a peer's `ready` must save: the difference of the run times,
+/// the shipping and a margin. An unknown run time on either side makes the difference 0; the
+/// shipping is 1 s, or 120 s for a `prepare` the peer has not done.
+fn bar(a: &Ask) -> i128 {
     let ship = if a.prepared || !a.has_prepare { 1 } else { 120 };
     let d = match (a.d_there, a.d_here) {
         (Some(there), Some(here)) => i128::from(there) - i128::from(here),
         _ => 0,
     };
-    let bar = (d + ship + MARGIN_S) * 1_000_000_000;
+    (d + ship + MARGIN_S) * 1_000_000_000
+}
+
+/// Whether a peer's `ready` takes the run: it saves more than the [`bar`], against the known wait
+/// here or, unknown, against what the run has waited, at least 60 s. A forced start always takes
+/// it.
+pub fn confirm(a: &Ask) -> bool {
+    let bar = bar(a);
     let ns = |w: Duration| i128::try_from(w.as_nanos()).unwrap_or(i128::MAX);
     a.forced
         || match a.w_here {
@@ -127,12 +133,7 @@ pub fn confirm(a: &Ask) -> bool {
 /// The time an early `ready`'s peer is offered the run again; `due_agrees_with_confirm` holds the
 /// two to one rule.
 pub fn due(a: &Ask) -> Option<Duration> {
-    let ship = if a.prepared || !a.has_prepare { 1 } else { 120 };
-    let d = match (a.d_there, a.d_here) {
-        (Some(there), Some(here)) => i128::from(there) - i128::from(here),
-        _ => 0,
-    };
-    let bar = (d + ship + MARGIN_S) * 1_000_000_000;
+    let bar = bar(a);
     let ns = |w: Duration| i128::try_from(w.as_nanos()).unwrap_or(i128::MAX);
     let least = match a.w_here {
         _ if a.forced => 0,
@@ -516,10 +517,10 @@ impl<'a> Pool<'a> {
         }
     }
 
-    /// The predicted taker among the peers that said `queued`, or `ready` where the confirm test
-    /// declines it (a wait of 0 there), when its offer said the run is not `prepared` there and
-    /// this run has not staged it: once per peer per run. A `ready` that passes is not staged: the
-    /// run goes there and `go` prepares.
+    /// The predicted taker among the peers that said `queued`, or a `ready` that [`stages_on`]
+    /// passes (a wait of 0 there), when its offer said the run is not `prepared` there and this
+    /// run has not staged it: once per peer per run. A `ready` the confirm test takes is not
+    /// staged: the run goes there and `go` prepares.
     pub fn stage_due(&mut self) -> Option<&str> {
         let peers: Vec<_> = (self.sessions.iter())
             .filter_map(|(n, s)| match &s.ready {
@@ -782,8 +783,6 @@ mod tests {
         }
     }
 
-    /// An ask, not forced and with nothing waited, for every combination of a wait here, the two
-    /// run times and the two `prepare` flags.
     /// Which `ready` a run stages on, with a `prepare` still to run there: one the confirm test
     /// declines now and would grant later at this wait here. Mutations: stage on every declined
     /// `ready`, and the short known wait here, which the run starts here, stages a peer it never
@@ -832,6 +831,8 @@ mod tests {
         }
     }
 
+    /// An ask, not forced and with nothing waited, for every combination of a wait here, the two
+    /// run times and the two `prepare` flags.
     fn grid(waits: &[Option<u64>], secs: &[Option<u64>]) -> Vec<Ask> {
         let mut asks = Vec::new();
         for &w in waits {
