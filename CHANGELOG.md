@@ -20,8 +20,8 @@ release could change anything, and this file says what it changed.
   and the next run of the same label.
 - On Linux, a run sent to another machine of the pool could carry a file's staged contents instead
   of an edit of the same size made in the second of its `git add`; it now carries the edit.
-- A nested run whose inherited `ROBOSLED_HOLD` names another user's process, with this run not
-  below it, now queues as an ordinary request instead of passing through.
+- On macOS, a nested run whose inherited `ROBOSLED_HOLD` names another user's process, with this
+  run not below it, now queues as an ordinary request instead of passing through.
 
 ## v1.0.0 (2026-12-14)
 

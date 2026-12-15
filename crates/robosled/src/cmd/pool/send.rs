@@ -4,6 +4,7 @@ use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
 use std::io::{self, BufRead, PipeWriter, Read, Seek, Write};
 use std::os::fd::AsFd;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, PoisonError};
@@ -35,7 +36,7 @@ const BUILD_DEADLINE: Duration = Duration::from_secs(600);
 const SECRETS: [&str; 7] = [
     ".env*", ".npmrc", ".netrc", "*.pem", "*.key", "id_*", "*.p12",
 ];
-/// A file this old in `out/` is a killed run's.
+/// A file in `out/` unchanged this long is a killed run's.
 const STALE: Duration = Duration::from_secs(3600);
 /// The files this run last named as left here: a snapshot leaving others names them again.
 static LEFT_SAID: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -505,10 +506,12 @@ fn relay(
 fn out_dir(corner: &Path) -> io::Result<std::path::PathBuf> {
     let out = corner.join("out");
     fs::create_dir_all(&out)?;
-    let now = SystemTime::now();
+    let now = SystemTime::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_secs());
     for entry in fs::read_dir(&out)?.flatten() {
-        let modified = entry.metadata().and_then(|m| m.modified()).unwrap_or(now);
-        if now.duration_since(modified).unwrap_or_default() > STALE {
+        // By the inode's change time, not mtime: a snapshot's index copy keeps its source's mtime.
+        let changed = entry.metadata().map(|m| m.ctime());
+        let changed = changed.map_or(now, |t| u64::try_from(t).unwrap_or(now));
+        if now.saturating_sub(changed) > STALE.as_secs() {
             let _ = fs::remove_file(entry.path());
         }
     }
@@ -549,10 +552,13 @@ fn sent_line(host: &str, waited: &str, n: u64) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::super::corner::fixture::Scratch;
+    use super::*;
+
     /// A pack over 50 MB is named, one at 50 MB is not. Mutation: never name it.
     #[test]
     fn a_big_pack_is_named() {
-        let line = |n| super::sent_line("alpha", "2m00s", n);
+        let line = |n| sent_line("alpha", "2m00s", n);
         assert_eq!(
             line(50_000_000),
             "robosled: sent to alpha (waited 2m00s here)"
@@ -562,5 +568,18 @@ mod tests {
             "robosled: sent to alpha (waited 2m00s here; 124 MB sent: untracked files travel \
              unless ignored)"
         );
+    }
+
+    /// A file written now in `out/` stays even when its mtime is older than a killed run's, as a
+    /// snapshot's index copy keeps its source's. Mutation: judge the sweep by mtime.
+    #[test]
+    fn the_sweep_leaves_a_new_file_with_an_old_mtime() {
+        let s = Scratch::new("sweep");
+        let copy = s.0.join("out/1.index");
+        fs::create_dir_all(s.0.join("out")).unwrap();
+        let file = File::create(&copy).unwrap();
+        file.set_modified(SystemTime::now() - 2 * STALE).unwrap();
+        out_dir(&s.0).unwrap();
+        assert!(copy.exists(), "the sweep removed a file written just now");
     }
 }
