@@ -1,6 +1,6 @@
 //! What the commands share: the engine opened or the reason it was not, the one place a refusal
-//! is printed, the texts they render from the view model, the observer `status` asks the decision
-//! with, the waits for a run's answer outside the section, the command's clock, and `git`.
+//! is printed, the texts they render from the view model, the waits for a run's answer outside
+//! the section, the command's clock, and `git`.
 
 use std::ffi::{OsStr, OsString};
 use std::io::{self, ErrorKind::PermissionDenied};
@@ -10,10 +10,9 @@ use std::time::Duration;
 
 use robosled_core::config::Mode;
 use robosled_core::engine::Engine;
-use robosled_core::engine::decide::{Clock, Decision, History, Observer};
+use robosled_core::engine::decide::Clock;
 use robosled_core::engine::errors::{ExitClass, Misuse, Refusal, Verb};
-use robosled_core::engine::report::{HoldView, SectionInfo, Snapshot, TicketView, WaitReason};
-use robosled_core::engine::ticket::{decide_confirmed, observer};
+use robosled_core::engine::report::{HoldView, SectionInfo, Snapshot, WaitReason};
 use robosled_core::errors::StateError;
 use robosled_core::hooks::realtime_offset_ns;
 use robosled_core::memsample::Sampler;
@@ -22,7 +21,6 @@ use robosled_core::spec::{
 };
 use robosled_core::store::Ignored;
 use robosled_core::store::side::hold_id;
-use robosled_core::store::watch::WatchState;
 use robosled_core::watch::Level;
 use robosled_core::wire::admitlock::AdmitLock;
 use robosled_core::wire::escape::escape_human;
@@ -68,40 +66,6 @@ pub fn open_engine(io: &mut Io, command: &str, strict: bool) -> Result<Option<En
     let fails = "runs fail open until it is fixed (`robosled doctor` checks it)";
     let said = io.err(&format!("robosled: {command}: {}; {fails}", r.text()));
     Err(said.err().unwrap_or(ExitStatus::Degraded))
-}
-
-/// The observer `ticket` would decide with now on `snap`, outside the section, and its decision
-/// with `History::default()`: the machine gate over `watch`, the kernel's pressure, the calm a
-/// restart still needs, and the room confirmed only where a waiter's attempt confirms it. A
-/// ticket's body carries no typical run time and no container flag, so it is a request without
-/// them; a well-formed start request naming it forces it.
-#[allow(dead_code)]
-pub fn observer_for(
-    snap: &Snapshot,
-    watch: &WatchState,
-    ticket: &TicketView,
-    sampler: &mut Sampler,
-) -> (Observer, Decision) {
-    let id = ticket.name.id;
-    // The view's label was a ticket body's label, so it is one; the empty label always is.
-    let label = Label::new(ticket.label.as_bytes().to_vec()).or_else(|_| Label::new(Vec::new()));
-    let request = Request {
-        need: ticket.need,
-        label: label.unwrap_or_else(|_| unreachable!("the empty label is a label")),
-        restart: ticket.restart,
-        real_memory: false,
-        typical_s: 0,
-        arrival: None,
-        pool_from: ticket.pool_from.clone(),
-    };
-    let mut starts = snap.start_requests.iter();
-    let forced = starts.any(|s| s.id == id && s.requested_ns.is_some());
-    let mut obs = Observer {
-        in_section: false,
-        ..observer(snap, id, &request, forced, Some(watch))
-    };
-    let (decided, _) = decide_confirmed(snap, &mut obs, &History::default(), sampler);
-    (obs, decided)
 }
 
 /// Why a waiter asking `req` waits, for a person, from `snap`, in the Go client's order: the room
@@ -884,48 +848,11 @@ MOVE_USAGE
             let e = open_engine(&mut io, command, strict);
             (e, err.text().replace('\n', "|"))
         };
-        if what == "open" {
-            for (command, strict) in [("cancel", true), ("status", false)] {
-                let (e, err) = opened(command, strict);
-                let opened = e.map(|e| e.map_or("nothing has run", |_| "opened"));
-                say!("{opened:?} {err}");
-            }
-            return;
-        }
-        let Ok(e) = Engine::open() else {
-            panic!("the engine did not open");
-        };
-        let (clock, mut sampler) = (RealClock, Sampler::new());
-        let ticket = e.enqueue(&request(1, false, false), &mut || clock.now(), CANCEL_WAIT);
-        let (_ticket, snap) = (
-            ticket.ok().unwrap(),
-            e.snapshot(Some(&mut sampler), || clock.now()),
-        );
-        let (snap, watch) = (snap.ok().unwrap(), e.store().read_watch());
-        let (obs, d) = observer_for(&snap, &watch, &snap.tickets[0], &mut sampler);
-        say!(
-            "observer {} {} {:?} {d:?}",
-            obs.in_section,
-            obs.forced,
-            obs.confirm
-        );
-    }
-
-    /// The parent of a state directory `state`; removed when dropped.
-    struct Scratch(std::path::PathBuf);
-
-    impl Scratch {
-        fn new(name: &str) -> Scratch {
-            let dir = format!("robosled-support-{}-{name}", std::process::id());
-            let dir = std::env::temp_dir().join(dir);
-            let _ = std::fs::remove_dir_all(&dir);
-            Scratch(dir)
-        }
-    }
-
-    impl Drop for Scratch {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
+        assert_eq!(what, "open");
+        for (command, strict) in [("cancel", true), ("status", false)] {
+            let (e, err) = opened(command, strict);
+            let opened = e.map(|e| e.map_or("nothing has run", |_| "opened"));
+            say!("{opened:?} {err}");
         }
     }
 
@@ -941,14 +868,5 @@ MOVE_USAGE
             format!("Err(Degraded) robosled: status: {why}; {fails}|"),
         ];
         assert_eq!(run_helper("open", OsStr::new("state")), want);
-    }
-
-    /// Over a real state directory, the observer a waiter would get outside the section decides
-    /// idle for the only ticket. Mutation: build it as the attempt's, and it reads in the section.
-    #[test]
-    fn the_observer_over_a_state_directory() {
-        let s = Scratch::new("observer");
-        let want = ["observer false false NotChecked Admit(Idle, None)"];
-        assert_eq!(run_helper("observer", s.0.join("state").as_os_str()), want);
     }
 }
