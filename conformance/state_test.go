@@ -489,9 +489,15 @@ type watchState struct {
 		Host struct {
 			WallNS int64 `json:"wall_ns"`
 		} `json:"host"`
-		Live []string `json:"live"`
+		Jobs []job `json:"jobs"`
 	} `json:"sample"`
 	Detector Detector `json:"detector"`
+}
+
+// job is a running hold in a sample, as a stop round chooses from them.
+type job struct {
+	Hold         string `json:"hold"`
+	FootprintMiB int64  `json:"footprint_mib"`
 }
 
 // Detector is watch.json's detector, the keys the traces read.

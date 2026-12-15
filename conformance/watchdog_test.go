@@ -45,10 +45,11 @@ func (e Env) Learn(labels ...string) {
 }
 
 // WaitTicked waits until the run labelled label has written its tree into its hold and a shared
-// tick has stored a sample that lists the hold, and returns the hold's name. A run writes its hold
-// before its first shared tick, so a test that changes the readings or watch.json at once could
-// otherwise act before any sample exists. A body read torn by the run's rewrite in place
-// (PROTOCOL.md section 7.4) is read again.
+// tick has stored a sample that lists the hold among its jobs with a footprint, and returns the
+// hold's name. A run writes its hold before its first shared tick, and the first sample to list
+// its job can measure the tree at 0 MiB, so a test that changes the readings or watch.json at once
+// could otherwise act on a sample where a stop round sees nothing to free in it. A body read torn
+// by the run's rewrite in place (PROTOCOL.md section 7.4) is read again.
 func (e Env) WaitTicked(label string) string {
 	e.t.Helper()
 	var name string
@@ -63,7 +64,7 @@ func (e Env) WaitTicked(label string) string {
 			return false
 		}
 		w := e.readWatch()
-		return w.SampledNS > 0 && slices.Contains(w.Sample.Live, name)
+		return w.SampledNS > 0 && slices.ContainsFunc(w.Sample.Jobs, func(j job) bool { return j.Hold == name && j.FootprintMiB > 0 })
 	})
 	return name
 }
