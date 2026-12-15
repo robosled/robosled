@@ -119,7 +119,19 @@ pub fn snapshot(dir: &Path, corner: &Path) -> Result<Snapshot, NotSendable> {
     let real = git(dir, &["rev-parse", "--git-path", "index"], &[], end).ok_or(failed)?;
     let out = out_dir(corner).map_err(|_| failed)?;
     let index = out.join(format!("{}.index", std::process::id()));
-    if let Err(e) = fs::copy(dir.join(real.trim_end()), &index) {
+    let real = dir.join(real.trim_end());
+    // The copy keeps the index's mtime, which git's check for entries written in the same second
+    // as their file compares against: a newer copy would ship a staged blob for a later edit.
+    let copied = fs::metadata(&real)
+        .and_then(|m| m.modified())
+        .and_then(|mtime| {
+            fs::copy(&real, &index)?;
+            fs::File::options()
+                .write(true)
+                .open(&index)?
+                .set_modified(mtime)
+        });
+    if let Err(e) = copied {
         // Without an index yet, `add` starts from none.
         (e.kind() == io::ErrorKind::NotFound)
             .then_some(())
