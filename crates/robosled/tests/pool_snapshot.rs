@@ -107,8 +107,9 @@ fn pool_stage_ships_one_file() {
 }
 
 /// The snapshot is the whole working tree, from a subdirectory too, untracked files included and
-/// ignored ones not, on top of `HEAD`; the user's index, `HEAD` and stash are as they were.
-/// Mutation: add to the real index.
+/// ignored ones not, on top of `HEAD`; the user's index, `HEAD` and stash are as they were. An edit
+/// of the same size in the second of its `git add` travels a second later too. Mutations: add to
+/// the real index; copy the index without its mtime, and git takes the staged "2" for current.
 #[test]
 fn snapshot_leaves_index_and_head() {
     let h = home("index");
@@ -118,6 +119,7 @@ fn snapshot_leaves_index_and_head() {
     write(&r, &[("a", "2")]);
     git(&r, &["add", "a"]);
     write(&r, &[("a", "3"), ("d/new", "n"), ("ignored", "i")]);
+    std::thread::sleep(std::time::Duration::from_millis(1100));
     let state = || {
         let index = std::fs::read(r.join(".git/index")).unwrap();
         (
