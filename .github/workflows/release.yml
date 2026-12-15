@@ -1,10 +1,10 @@
 name: release
 
 # A v* tag on a commit of main builds the release archives, attests their build provenance, and
-# only then publishes the GitHub release, then the same binaries to PyPI and the crates to crates.io.
-# Tags are pushed by the maintainer only. A manual run is a dry run: it builds, checksums, attests and
-# verifies the archives of the commit it runs on, and publishes nothing; with `registries`, run on
-# main for a version already tagged, it publishes that version to PyPI and crates.io only.
+# only then publishes the GitHub release, then, unless the tag is a pre-release, the same binaries to
+# PyPI and the crates to crates.io. Tags are pushed by the maintainer only. A manual run is a dry run:
+# it builds, checksums, attests and verifies the archives of the commit it runs on, and publishes
+# nothing.
 #
 #   tag -> ci -> build (one runner per target, read-only) -> checksums (read-only) -> attest (the
 #   only job that can sign) -> publish (the GitHub release) -> pypi, crates (the registries, in the
@@ -19,11 +19,6 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
-    inputs:
-      registries:
-        description: Publish this commit's version, already tagged, to PyPI and crates.io
-        type: boolean
-        default: false
 
 permissions: {}
 
@@ -40,26 +35,16 @@ jobs:
         with:
           fetch-depth: 0 # every branch's history, so origin/main exists
           persist-credentials: false
-      # A manual run for the registries publishes only a tagged version, built from the tag's source.
       - name: The tagged commit is on main and the tag names the crate version
-        if: github.event_name == 'push' || inputs.registries
+        if: github.event_name == 'push'
         run: |
           if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
             echo "::error::$GITHUB_REF_NAME ($GITHUB_SHA) is not on main; tag a commit of main"
             exit 1
           fi
           version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
-          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
             echo "::error::$GITHUB_REF_NAME does not name the crate version $version"
-            exit 1
-          fi
-          if ! git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
-            echo "::error::v$version is not tagged; the registries get a tagged version only"
-            exit 1
-          fi
-          if [ "$GITHUB_EVENT_NAME" != push ] &&
-            ! git diff --quiet "v$version" HEAD -- 'crates/*/src' Cargo.lock rust-toolchain.toml; then
-            echo "::error::the source, Cargo.lock or toolchain differs from v$version's"
             exit 1
           fi
 
@@ -235,7 +220,8 @@ jobs:
   # PyPI: one wheel per archive, holding that archive's binary, published with trusted publishing.
   pypi:
     needs: publish
-    if: github.event_name == 'push' || inputs.registries
+    # A pre-release (v1.1.0-rc.1) stays on GitHub: the registries get final versions only.
+    if: github.event_name == 'push' && !contains(github.ref_name, '-')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: release
@@ -264,7 +250,8 @@ jobs:
   # publishing.
   crates:
     needs: publish
-    if: github.event_name == 'push' || inputs.registries
+    # A pre-release (v1.1.0-rc.1) stays on GitHub: the registries get final versions only.
+    if: github.event_name == 'push' && !contains(github.ref_name, '-')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: release

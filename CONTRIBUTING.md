@@ -131,12 +131,11 @@ on `macos-latest`, `x86_64-unknown-linux-musl` on `ubuntu-24.04`, `aarch64-unkno
 `ubuntu-24.04-arm`), checks that the binary prints `robosled <version> (protocol formats: 8)`,
 writes `checksums.txt`, attests the archives' build provenance in a job of
 its own, verifies both, and only then publishes the GitHub release. Then, in the `release`
-environment, it publishes one wheel per archive, holding that archive's binary
-(`scripts/wheel.py`), to PyPI, and the three crates to crates.io, both with trusted publishing.
-The crates pin each other's exact version, so a version bump changes `Cargo.toml` in three places.
-A manual run of the workflow is a dry run: it does all of that but publish. A manual run on `main`
-with `registries` set publishes a version that is already tagged to PyPI and crates.io only, for a
-release the registries missed.
+environment and for a tag without a pre-release part, it publishes one wheel per archive, holding
+that archive's binary (`scripts/wheel.py`), to PyPI, and the three crates to crates.io, both with
+trusted publishing. The crates pin each other's exact version, so a version bump changes
+`Cargo.toml` in three places. The first release after v1.0.1 is the first on the registries.
+A manual run of the workflow is a dry run: it does all of that but publish.
 
 The Claude Code plugin is served from the tag that `.claude-plugin/marketplace.json` names in its
 entry's `ref`, not from `main`. Once the release is published, move that `ref` to the new tag in a

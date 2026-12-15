@@ -10,8 +10,8 @@ release could change anything, and this file says what it changed.
 
 ### Added
 
-- Robosled is published on PyPI (`pipx install robosled`, `uvx robosled`), with the release's own
-  binaries, and on crates.io (`cargo install --locked robosled`).
+- From this release on, Robosled is published on PyPI (`pipx install robosled`, `uvx robosled`),
+  with the release's own binaries, and on crates.io (`cargo install --locked robosled`).
 
 ## v1.0.1 (2026-12-15)
 
