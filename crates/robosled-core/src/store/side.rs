@@ -31,9 +31,9 @@ pub enum Step {
     Reconciliation,
 }
 
-/// The steps at which a side file is removed, as Go 0.14 removes it, and no others: a cancel
-/// request outlives an admission, and a hold's trim request outlives its release and every
-/// reconciliation. A reset removes them all.
+/// The steps at which a side file is removed, and no others: a cancel request outlives an
+/// admission, and a hold's trim request outlives its release and every reconciliation. A reset
+/// removes them all.
 pub const fn removed_at(e: Entry) -> &'static [Step] {
     use Entry::*;
     use Step::*;
@@ -271,12 +271,11 @@ pub(crate) mod tests {
         assert_eq!(of, want);
     }
 
-    /// Each step removes the side files Go removes at it, and no others: a withdrawal every file
-    /// of its ticket; an admission all but the cancel request; a release the hold's marks but
-    /// not its trim request. Another job's files stay. Mutation: skip the `start/` row in the
-    /// walk.
+    /// Each step removes its side files, and no others: a withdrawal every file of its ticket; an
+    /// admission all but the cancel request; a release the hold's marks but not its trim request.
+    /// Another job's files stay. Mutation: skip the `start/` row in the walk.
     #[test]
-    fn each_step_removes_what_go_removes() {
+    fn each_step_removes_its_side_files_and_no_others() {
         let (t, other, h) = (id(1), id(2), hold_name(0));
         let (tn, on, hn) = (t.format(), other.format(), hold_id(&h).unwrap().format());
         let of_ticket =

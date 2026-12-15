@@ -90,7 +90,7 @@ pub(crate) mod tests {
     use crate::spec::{HoldName, Label, Ns, Pid};
 
     const S: i64 = 1_000_000_000;
-    /// The machine of the Go engine tests: its cold start need is 426 MiB.
+    /// The machine of the engine tests: its cold start need is 426 MiB.
     pub(crate) const TOTAL: Mib = Mib(1707);
     const RESERVE: Mib = Mib(1024);
 
@@ -291,7 +291,7 @@ pub(crate) mod tests {
     // The expected wait of the head of the queue. Mutations: dropping the no-hold branch reddens
     // "no hold, room short"; keeping the listed order instead of sorting by time left reddens
     // "out of order"; returning the partial wait beside an unknown one reddens "partial cover".
-    // Go's row "headroom unread, a hold live" is the caller's: it calls this only with the
+    // The row "headroom unread, a hold live" is the caller's: it calls this only with the
     // headroom known.
     #[test]
     fn head_wait() {

@@ -194,7 +194,7 @@ mod tests {
     }
 
     /// A fixture row's id, or `None` for the two rows of each valid section whose pid is 0 or
-    /// 9999999999: Go and the grammar call them valid, but a pid is 1 to `i32::MAX` here, so they
+    /// 9999999999: the grammar calls them valid, but a pid is 1 to `i32::MAX` here, so they
     /// are not names of this client.
     fn row_id(row: &Value) -> Option<TicketId> {
         let order_key = row["order_key"].as_str()?.parse().ok()?;

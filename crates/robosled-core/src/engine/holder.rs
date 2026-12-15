@@ -52,7 +52,7 @@ const NO_TIME: TreeTimes = TreeTimes {
 /// The body the tick writes after `prev`, the body the run's previous tick built (written or not)
 /// or, before its first, the one its command's start wrote. A tree the tick could not read (a
 /// failed listing, a live tree none of whose processes could be read, a command gone) is written
-/// as measured at 0 with no time, `cpu_ns` and `stall_ewma` kept: Go's tick does not tell them
+/// as measured at 0 with no time, `cpu_ns` and `stall_ewma` kept: the tick does not tell them
 /// apart. `child_exited` is not the tick's to write.
 pub fn next_body(prev: &Hold, t: &TickInput<'_>) -> Hold {
     let mut h = prev.clone();
@@ -106,7 +106,7 @@ fn reserve(h: &mut Hold, t: &TickInput<'_>) {
         return;
     }
     let need = if trimmed {
-        // Go shortens the run's window once, at the first request found; a copy shortened at each
+        // The run's window is shortened once, at the first request found; a copy shortened at each
         // tick keeps the same newest readings.
         let mut tail = t.tail.clone();
         tail.shorten(usize::try_from(t.trim_window_s).unwrap_or(usize::MAX));
@@ -326,10 +326,10 @@ mod tests {
         );
     }
 
-    // A listing that failed and a child gone are written alike, as Go's tick writes a tree it could
-    // not read: footprint 0, no time, `cpu_ns` and `stall_ewma` kept, a fresh `sampled_ns`; every
-    // key the tick does not measure is the previous body's. Mutation: add the tick's times on a
-    // failed listing, and `cpu_ns` of the failed row turns red.
+    // A listing that failed and a child gone are written alike, as a tree the tick could not read:
+    // footprint 0, no time, `cpu_ns` and `stall_ewma` kept, a fresh `sampled_ns`; every key the
+    // tick does not measure is the previous body's. Mutation: add the tick's times on a failed
+    // listing, and `cpu_ns` of the failed row turns red.
     #[test]
     fn measured_table() {
         let tail = tail(3, &[100, 100]);

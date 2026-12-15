@@ -182,7 +182,7 @@ mod tests {
     use crate::watch::Detector;
 
     const S: i64 = 1_000_000_000;
-    /// The sample's host clock (Go's `sampleWallNS`).
+    /// The sample's host clock.
     const WALL: u64 = 1_000_000_000_000;
     /// The wall clock when the sample was taken.
     const T0: i64 = 5_000 * S;

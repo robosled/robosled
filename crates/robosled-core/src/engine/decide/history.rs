@@ -43,10 +43,9 @@ struct Sighting {
 /// An observer that examines only some tickets each time calls `pass` before each election. Then
 /// only the time between examinations in consecutive passes counts towards a stall: a ticket left
 /// out of a pass is not watched until its next examination, though a value that changed meanwhile
-/// still restarts its timer. Nor does the observer's own absence count: more than
-/// `MAX_PASS_GAP_NS` between its last examination and its next pass adds no watched time to any
-/// ticket. An absence after the pass, before the section's re-election, is counted as watched,
-/// as the protocol's reference client counts it.
+/// still restarts its timer. Nor does the observer's own absence count: more than `MAX_PASS_GAP_NS`
+/// between its last examination and its next pass adds no watched time to any ticket. An absence
+/// after the pass, before the section's re-election, is counted as watched.
 #[derive(Clone, Debug, Default)]
 pub struct History {
     seen: BTreeMap<Key, Sighting>,

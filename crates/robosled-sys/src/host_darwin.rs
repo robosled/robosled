@@ -175,7 +175,7 @@ pub fn host_counters() -> io::Result<HostCounters> {
 
 /// `host_statistics64` of `flavor` into `out`, a buffer of 32-bit words: the words written. The
 /// kernel rate-limits each flavor across every process outside the platform: a read soon after a
-/// burst of them gets a cached copy, about a second old, as Go's reads did.
+/// burst of them gets a cached copy, about a second old.
 fn host_stats<T: Plain>(flavor: i32, out: &mut T) -> io::Result<usize> {
     let mut count = (size_of::<T>() / 4) as u32;
     // SAFETY: out is live and exclusively borrowed for count 32-bit words; the kernel writes at most
@@ -322,7 +322,7 @@ fn loads_milli() -> io::Result<(u32, u32)> {
     Ok((milli(load1)?, milli(load5)?))
 }
 
-/// The number of CPUs, `hw.ncpu` as Go's runtime reads it; 1 when it cannot be read.
+/// The number of CPUs, `hw.ncpu`; 1 when it cannot be read.
 pub fn ncpu() -> u32 {
     sysctl_num(c"hw.ncpu")
         .ok()

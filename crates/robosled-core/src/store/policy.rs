@@ -521,9 +521,9 @@ pub(crate) mod tests {
         assert!(matches!(r, Err(Stray::State(StateError::Symlink { .. }))));
     }
 
-    /// A directory or a file of the layout that cannot be opened is the system's error on it, as
-    /// the reference client printed it. Skipped as root, who opens a mode-000 entry. Mutation:
-    /// build it without its operation, and both rows redden.
+    /// A directory or a file of the layout that cannot be opened is the system's error on it.
+    /// Skipped as root, who opens a mode-000 entry. Mutation: build it without its operation, and
+    /// both rows redden.
     #[test]
     fn an_entry_that_cannot_be_opened_is_the_systems_error() {
         if real_uid() == 0 {

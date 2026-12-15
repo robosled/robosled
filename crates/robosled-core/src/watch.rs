@@ -13,8 +13,8 @@ use crate::memsample::{HostSample, gap};
 use crate::spec::{HoldName, HostNs, Mib, Ns, WallNs};
 use crate::store::holds::LiveHold;
 
-/// The detector's thresholds. They were configuration and are now the Go robosled's defaults;
-/// calibration/README.md has the numbers.
+/// The detector's thresholds. They were configuration and are constants now; calibration/README.md
+/// has the numbers.
 pub struct Thresholds;
 
 impl Thresholds {
@@ -227,7 +227,7 @@ mod host_ns_or_none {
     }
 }
 
-/// A list the reference client writes as `null` while it is empty, read as empty.
+/// A list a writer spells `null` while it is empty, read as empty.
 pub(crate) fn null_is_empty<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     d: D,
 ) -> Result<Vec<T>, D::Error> {
@@ -1210,7 +1210,7 @@ mod tests {
         assert_eq!(round(&mut d, &holds, 60, false), Err(NoRound::Calm));
     }
 
-    /// A list spelled `null`, as the reference client writes an empty one, reads as empty.
+    /// A list spelled `null`, as a writer may spell an empty one, reads as empty.
     /// Mutations: dropping the bucket's range check reads the 11 back; refusing `null` fails the
     /// last row.
     #[test]

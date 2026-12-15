@@ -182,7 +182,7 @@ impl HoldLock {
         };
         let o = match store.open_entry(Entry::Holds, &self.name, how(write)) {
             Ok(o) => o,
-            // The reference client said a hold it could not reopen as its own state error.
+            // A hold it could not reopen is a state error of its own, around the system's error.
             Err(Stray::State(e)) => return Err(StateError::Rewrite(Box::new(e))),
             Err(Stray::Absent) => {
                 let gone = Op::Open.at(path, "the held file's name is gone");
@@ -390,9 +390,9 @@ mod tests {
         state_error(lock.rewrite(&store, &hold(0, 1)));
     }
 
-    /// A hold that cannot be opened for its rewrite is the reference client's own state error
-    /// around the system's error. Skipped as root, who opens a mode-000 file. Mutation: return
-    /// the open's error alone, and the prefix goes.
+    /// A hold that cannot be opened for its rewrite is a state error of its own around the system's
+    /// error. Skipped as root, who opens a mode-000 file. Mutation: return the open's error alone,
+    /// and the prefix goes.
     #[test]
     fn a_hold_that_cannot_be_reopened_is_a_state_error() {
         if robosled_sys::fs::real_uid() == 0 {

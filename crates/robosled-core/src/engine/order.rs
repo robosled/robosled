@@ -32,9 +32,9 @@ impl Engine {
     /// Moves the ticket `ticket` to `place` in the section, entered within `bound` (PROTOCOL.md
     /// section 13.3): from the effective order keys of the tickets in the queue, the ones the
     /// election reads, it computes the key that puts the ticket there, renames the override over
-    /// any earlier one, and then bumps `gen`, in that order, as the reference client does. A
-    /// ticket or a reference that is not in the queue is refused, and a ticket placed next to
-    /// itself, by its id or once a label names it, is a usage error; nothing is written.
+    /// any earlier one, and then bumps `gen`, in that order. A ticket or a reference that is not in
+    /// the queue is refused, and a ticket placed next to itself, by its id or once a label names
+    /// it, is a usage error; nothing is written.
     pub fn move_ticket(
         &self,
         ticket: TicketRef,

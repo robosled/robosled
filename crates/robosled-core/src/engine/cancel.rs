@@ -43,9 +43,9 @@ impl Engine {
     /// Publishes the request `e` (a cancel or a start request) for the ticket `target`, as
     /// `cancel` says, and returns the ticket's id. A refusal names the verb of `e`.
     ///
-    /// A label is looked for first outside the section, as the reference client did, reading
-    /// `holds/` as its snapshot did: one that names no waiting ticket, or several, is refused
-    /// without entering, so that a state directory with nothing to cancel gains no file.
+    /// A label is looked for first outside the section, reading `holds/` as a snapshot does: one
+    /// that names no waiting ticket, or several, is refused without entering, so that a state
+    /// directory with nothing to cancel gains no file.
     pub(crate) fn request(
         &self,
         e: Entry,
@@ -221,10 +221,9 @@ pub(crate) mod tests {
         assert!(matches!(step(&mut a, 10), Err(t) if t == Refusal::Cancelled.text()));
     }
 
-    /// A cancel by label looks for the label read only before it enters the section: on an
-    /// existing empty state directory it finds none and creates nothing, as the reference client
-    /// did. Mutation: enter the section before looking, and `FORMAT`, `admit.lock` and `gen`
-    /// appear.
+    /// A cancel by label looks for the label read only before it enters the section: on an existing
+    /// empty state directory it finds none and creates nothing. Mutation: enter the section before
+    /// looking, and `FORMAT`, `admit.lock` and `gen` appear.
     #[test]
     fn a_cancel_by_label_that_finds_none_creates_nothing() {
         use std::os::unix::fs::DirBuilderExt;
@@ -243,9 +242,9 @@ pub(crate) mod tests {
         assert!(made.is_empty(), "{made:?}");
     }
 
-    /// A cancel by label reads `holds/`, as the reference client's snapshot did: an unreadable
-    /// one refuses with the system's error on it, though reconciliation is not due. Skipped as
-    /// root, who reads a mode-000 directory. Mutation: look without reading `holds/`.
+    /// A cancel by label reads `holds/`, as a snapshot does: an unreadable one refuses with the
+    /// system's error on it, though reconciliation is not due. Skipped as root, who reads a
+    /// mode-000 directory. Mutation: look without reading `holds/`.
     #[test]
     fn a_cancel_by_label_reads_the_holds() {
         use std::os::unix::fs::PermissionsExt;

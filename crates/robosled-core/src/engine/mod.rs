@@ -45,12 +45,12 @@ impl Engine {
         Engine::with_paths(config::paths().map_err(Open::State)?)
     }
 
-    /// Opens the state directory `config::paths()` names for a reader that must leave the
-    /// machine as it found it (`status`, `doctor` and the verbs but `memory` with a value, the
-    /// one verb that creates the directory): it creates nothing, not even the directory, and
-    /// `None` is a machine where nothing has run. Another format opens too, as
-    /// in the reference client: a snapshot reports it, a reset recreates the directory, and every
-    /// write refuses it at its section entry (PROTOCOL.md section 15.2).
+    /// Opens the state directory `config::paths()` names for a reader that must leave the machine
+    /// as it found it (`status`, `doctor` and the verbs but `memory` with a value, the one verb
+    /// that creates the directory): it creates nothing, not even the directory, and `None` is a
+    /// machine where nothing has run. Another format opens too: a snapshot reports it, a reset
+    /// recreates the directory, and every write refuses it at its section entry (PROTOCOL.md
+    /// section 15.2).
     pub fn open_read_only() -> Result<Option<Engine>, StateError> {
         let paths = config::paths()?;
         let store = Store::open_read_only(&paths.state_dir)?;

@@ -91,11 +91,11 @@ pub enum Decision {
 ///   other waiter enters the section and decides again there; what this call returns for it is
 ///   the attempt on this snapshot, and changes nothing of the history beyond the election;
 /// - inside the section, the attempt, which starts no pass: an absence since the election counts
-///   as time watched, as the reference client counts it;
+///   as time watched;
 /// - step 1c: a quiet hold holds every request back;
 /// - steps 2 to 4: with a hold live and the headroom known, a request over the room waits; a
 ///   container request's room leaves the holds out; with none, a headroom known and below the
-///   reserve holds the idle start back (step 7);
+///   reserve holds the idle start back (step 4);
 /// - step 5, unless a container request with a hold live: the re-election, from the front of the
 ///   queue, to the first ticket ahead that is neither dead nor STALLED, one never observed
 ///   counting as live; the waiter waits behind it unless it may pass it (section 10.3);
@@ -190,9 +190,9 @@ fn elect(
     head
 }
 
-/// Steps 1c to 4 and step 7's wait of an attempt, which read neither the tickets nor the watch
-/// state: why a quiet hold, a room known and too short with a hold live, or with none a known
-/// headroom below the reserve, holds `req` back.
+/// Steps 1c to 4 of an attempt, the idle rule's wait included, which read neither the tickets nor
+/// the watch state: why a quiet hold, a room known and too short with a hold live, or with none a
+/// known headroom below the reserve, holds `req` back.
 pub fn held_back(snap: &Snapshot, req: &Request) -> Option<WaitReason> {
     let mem = snap.mem.as_ref();
     let room = mem.and_then(|m| m.room_for(req.real_memory));

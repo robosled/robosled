@@ -281,7 +281,7 @@ impl<'e> Ticket<'e> {
     /// found refuses it first; but for a forced start, the configuration, the machine and the live
     /// holds, where steps 1c to 4 may stop it; then the queue read there, but by a container
     /// request with a hold live, which takes no step 5; the decision, with the room confirmed only
-    /// once it would admit where the reference client measures; then step 7 when it admits.
+    /// once it would admit (step 6a); then step 7 when it admits.
     fn attempt(
         &mut self,
         sec: &Section<'_>,
@@ -356,8 +356,8 @@ impl<'e> Ticket<'e> {
     /// The queue as this waiter decides on it at `clock`, with its own well-formed cancel request
     /// when one was found; a cancelled or started ticket reads no ticket, for neither decision
     /// reads one. Outside the section `queue/` is listed again only once `gen` changed since the
-    /// last listing, as the reference client rescans; inside, always, as its re-election lists
-    /// the tickets ahead. Then what the decision reads of the tickets is read afresh.
+    /// last listing (section 10.3); inside, always, as the re-election lists the tickets ahead.
+    /// Then what the decision reads of the tickets is read afresh.
     fn queue(
         &mut self,
         clock: Clock,
@@ -562,9 +562,8 @@ impl<'e> Ticket<'e> {
         }
     }
 
-    /// Sets the ticket's mtime through its lock to the wall clock `clock` read (PROTOCOL.md
-    /// section 10.2), as the reference client does, and notes a gap since the last refresh above
-    /// the stall time on either clock.
+    /// Sets the ticket's mtime through its lock to the wall clock `clock` read (PROTOCOL.md section
+    /// 10.2), and notes a gap since the last refresh above the stall time on either clock.
     fn refresh(&mut self, clock: Clock) -> Result<(), Refusal> {
         if let Some(lock) = &self.lock {
             let queue = self.engine.store().path().join(Entry::Queue.row().name);
@@ -722,9 +721,9 @@ pub fn observer(
     }
 }
 
-/// The decision for `obs` on `snap` after `history`, with the room confirmed only where the
-/// reference client measures it: once it would admit by turn, by duration or out of turn, with
-/// the memory read. The confirmation is left in `obs`.
+/// The decision for `obs` on `snap` after `history`, with the room confirmed only where section
+/// 12.1's step 6a measures it: once it would admit by turn, by duration or out of turn, with the
+/// memory read. The confirmation is left in `obs`.
 pub fn decide_confirmed(
     snap: &Snapshot,
     obs: &mut Observer,
@@ -966,7 +965,7 @@ pub(crate) mod tests {
         ok(e.store().r#gen()).n
     }
 
-    /// The head with no hold live starts by the idle rule (PROTOCOL.md section 12.1 step 7): its
+    /// The head with no hold live starts by the idle rule (PROTOCOL.md section 12.1 step 4): its
     /// hold says its need and its ticket's arrival, its marks move to the hold, its ticket and
     /// order override go, and `gen` is bumped. Released, the hold and its marks go and `gen` is
     /// bumped again. Mutation: leave the ticket's order file behind at admission.
@@ -1397,13 +1396,13 @@ pub(crate) mod tests {
         assert_eq!(counted(), [4, 0, 0, 1, 0], "the head's step");
     }
 
-    /// The attempt reads only what its steps read, as the reference client does. A cancel request
-    /// refuses it before the configuration, the machine and the holds are read, so an invalid
-    /// configuration beside one is no state error; a container request with a hold live takes no
-    /// step 5, so it lists neither `queue/` nor `order/` and an unreadable `queue/` does not stop
-    /// it. Counts as in the tests above. Mutations: read the configuration before the cancel
-    /// request, and the first row refuses with its state error; read the queue for a container
-    /// request, and the second row lists it and decodes two tickets, and the third refuses.
+    /// The attempt reads only what its steps read (section 12.1). A cancel request refuses it
+    /// before the configuration, the machine and the holds are read, so an invalid configuration
+    /// beside one is no state error; a container request with a hold live takes no step 5, so it
+    /// lists neither `queue/` nor `order/` and an unreadable `queue/` does not stop it. Counts as
+    /// in the tests above. Mutations: read the configuration before the cancel request, and the
+    /// first row refuses with its state error; read the queue for a container request, and the
+    /// second row lists it and decodes two tickets, and the third refuses.
     #[test]
     fn the_attempt_skips_the_reads_its_steps_do_not_take() {
         use std::os::unix::fs::PermissionsExt;

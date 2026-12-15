@@ -38,8 +38,8 @@ pub struct WatchState {
     pub other: Map<String, Value>,
 }
 
-/// `watch.json` as JSON spells it, under Go's keys, before its ranges are checked. A key it
-/// lacks is the zero value; a key it does not know in `sample` is dropped.
+/// `watch.json` as JSON spells it, under the keys of PROTOCOL.md section 7.11, before its ranges
+/// are checked. A key it lacks is the zero value; a key it does not know in `sample` is dropped.
 #[derive(Default, Deserialize, Serialize)]
 #[serde(default)]
 struct Body {
@@ -63,7 +63,7 @@ struct SampleBody {
     short_mib: u64,
 }
 
-/// A reading Go writes as 0 where it is not read is left out instead.
+/// A reading the host does not report is left out rather than written as 0 (section 7.11).
 #[derive(Default, Deserialize, Serialize)]
 #[serde(default)]
 struct HostBody {
@@ -283,12 +283,12 @@ mod tests {
         w
     }
 
-    /// The state round-trips through a plain rename, a second write replacing the first, with
-    /// the sample under Go's keys and the unknown keys kept; one with a value out of range or not
-    /// finite, or past 1 MiB, is not written. Whatever is wrong with the file reads as the empty
-    /// state, never an error. Mutations: publish without replacement (the second write is lost);
-    /// drop the top-level unknown keys; drop the writer's share check, its finiteness check of the
-    /// detector or its size check; read a negative `sampled_ns`.
+    /// The state round-trips through a plain rename, a second write replacing the first, with the
+    /// sample under its section 7.11 keys and the unknown keys kept; one with a value out of range
+    /// or not finite, or past 1 MiB, is not written. Whatever is wrong with the file reads as the
+    /// empty state, never an error. Mutations: publish without replacement (the second write is
+    /// lost); drop the top-level unknown keys; drop the writer's share check, its finiteness check
+    /// of the detector or its size check; read a negative `sampled_ns`.
     #[test]
     fn the_state_round_trips_and_an_unreadable_one_is_empty() {
         let s = Scratch::new();

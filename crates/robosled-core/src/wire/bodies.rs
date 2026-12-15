@@ -1,6 +1,6 @@
 //! The bodies of a ticket and a hold (PROTOCOL.md sections 7.3 and 7.4) at format 8. The keys of
 //! the Docker forwarder and of the VM wait, and a ticket's `typical_s`, are not in these tables:
-//! a format-7 client that writes them writes unknown keys, which are read and dropped.
+//! a client of an older format that writes them writes unknown keys, which are read and dropped.
 
 use std::fmt::Display;
 
