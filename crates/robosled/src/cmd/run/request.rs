@@ -14,7 +14,7 @@ use robosled_core::wire::escape::escape_human;
 use robosled_sys::spawn::stdin_is_foreground_terminal;
 
 use super::label;
-use crate::cli::{RUN_HELP, RunOpts, UsageError};
+use crate::cli::{RUN_USAGE, RunOpts, UsageError};
 use crate::exit::Io;
 use crate::support::RealClock;
 
@@ -109,9 +109,8 @@ pub fn restart_missing(opts: &RunOpts, asked: &Asked) -> Option<UsageError> {
     if opts.restart.is_some() || asked.no_restart || stdin_is_foreground_terminal() {
         return None;
     }
-    let usage = RUN_HELP.split_once("\n\n").map_or(RUN_HELP, |(u, _)| u);
     let msg = Some(RESTART_MISSING.to_owned());
-    Some(UsageError { msg, usage })
+    Some(UsageError { msg, usage: RUN_USAGE })
 }
 
 /// The notice of a run whose `need` is more than the machine of `total` has above what admission

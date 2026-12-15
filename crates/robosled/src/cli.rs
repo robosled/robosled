@@ -189,7 +189,7 @@ commands:
 
 https://github.com/robosled/robosled";
 
-const RUN_USAGE: &str =
+pub const RUN_USAGE: &str =
     "usage: robosled run --restart=yes|no [--mem SIZE] [--label L] [--timeout D]
        [--on-timeout run|fail] [--no-wait] [--strict] [--where local|auto]
        -- COMMAND...";
