@@ -19,7 +19,7 @@ use std::time::Duration;
 
 use robosled_sys::fs::try_lock_exclusive;
 use robosled_sys::spawn::{Child, Exit, Group, Search, SpawnSpec};
-use support::{BIN, Killed, Scratch, until};
+use support::{BIN, Killed, Scratch, until, within};
 
 const SIGNALS: [(i32, &str); 4] = [(2, "INT"), (3, "QUIT"), (15, "TERM"), (1, "HUP")];
 #[cfg(target_os = "macos")]
@@ -56,7 +56,11 @@ impl Scratch {
             .map(OsString::from)
             .chain(args.iter().map(|p| p.as_os_str().to_owned()))
             .collect();
-        let null = File::open("/dev/null").unwrap();
+        let null = File::options()
+            .read(true)
+            .write(true)
+            .open("/dev/null")
+            .unwrap();
         let out = File::create(self.path("out")).unwrap();
         let err = File::create(self.path("err")).unwrap();
         let pass = [(0, null.as_fd()), (1, out.as_fd()), (2, err.as_fd())];
@@ -368,7 +372,11 @@ fn a_pass_through_command_stays_in_the_group_it_inherited() {
     let script = "echo $$ > \"$0\"; exec sleep 20";
     let argv = run.into_iter().chain([script]).map(OsString::from);
     let argv: Vec<OsString> = argv.chain([pid.clone().into_os_string()]).collect();
-    let null = File::open("/dev/null").unwrap();
+    let null = File::options()
+        .read(true)
+        .write(true)
+        .open("/dev/null")
+        .unwrap();
     let pass = [(0, null.as_fd()), (1, null.as_fd()), (2, null.as_fd())];
     let pass = [&pass[..], &[(3, lock.as_fd())]].concat();
     let spec = SpawnSpec {
@@ -382,19 +390,14 @@ fn a_pass_through_command_stays_in_the_group_it_inherited() {
     };
     let run = Killed(Child::spawn(&spec).unwrap());
     let read = || std::fs::read_to_string(&pid).ok()?.trim().parse().ok();
-    soon("the command's pid", || read().is_some());
+    within(Duration::from_secs(5), "the command's pid", || {
+        read().is_some()
+    });
     let cmd = Sleeper(read().unwrap());
     assert!(run.signal_group(9).unwrap(), "the run had ended");
-    soon("the command's end", || !alive(cmd.0));
-}
-
-/// Polls `cond` every 20 ms until it holds; the test fails after 5 s.
-fn soon(what: &str, cond: impl Fn() -> bool) {
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    while !cond() {
-        assert!(std::time::Instant::now() < deadline, "no {what} after 5 s");
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    within(Duration::from_secs(5), "the command's end", || {
+        !alive(cmd.0)
+    });
 }
 
 /// A command the test's run started, killed by its pid when the test lets go of it.
