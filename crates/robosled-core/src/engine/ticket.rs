@@ -308,11 +308,7 @@ impl<'e> Ticket<'e> {
             snap.holds = live.iter().map(view).collect();
             let mut mem = mem_view(&cfg, &m, &live, clock.wall);
             if let Some(first) = faults {
-                let room = if self.request.real_memory {
-                    mem.real_room
-                } else {
-                    mem.room
-                };
+                let room = mem.room_for(self.request.real_memory);
                 let close = !live.is_empty()
                     && !snap.holds.iter().any(|hold| hold.quiet)
                     && room.is_some_and(|room| needs_refresh(room, self.request.need, m.total));
@@ -706,7 +702,7 @@ pub fn observer(
         None => (Gate::Go { record_admit: None }, Duration::ZERO, None),
         Some(w) => {
             let mem = snap.mem.as_ref();
-            let room = mem.and_then(|m| if req.real_memory { m.real_room } else { m.room });
+            let room = mem.and_then(|m| m.room_for(req.real_memory));
             let path = match () {
                 () if forced => AdmissionPath::Forced,
                 () if snap.live.is_empty() => AdmissionPath::Idle,

@@ -16,7 +16,6 @@ use crate::engine::gate::Gate;
 use crate::engine::report::{Snapshot, TicketView, WaitReason};
 use crate::engine::reserve::expected_wait;
 use crate::spec::{HostNs, MonoNs, Request, TicketId, WallNs};
-use crate::watch::Level;
 
 use history::key;
 pub use history::{History, STALL_AFTER_NS};
@@ -196,8 +195,8 @@ fn elect(
 /// headroom below the reserve, holds `req` back.
 pub fn held_back(snap: &Snapshot, req: &Request) -> Option<WaitReason> {
     let mem = snap.mem.as_ref();
-    let room = mem.and_then(|m| if req.real_memory { m.real_room } else { m.room });
-    if snap.holds.iter().any(|v| v.quiet) {
+    let room = mem.and_then(|m| m.room_for(req.real_memory));
+    if quiet_live(snap) {
         return Some(WaitReason::Quiet);
     }
     let short = match snap.live.is_empty() {
@@ -214,19 +213,23 @@ pub fn held_back(snap: &Snapshot, req: &Request) -> Option<WaitReason> {
 /// starts the head whatever its need, so this may be less than an admission takes.
 pub fn admits(snap: &Snapshot) -> Option<i64> {
     let room = snap.mem.as_ref()?.room?;
-    let w = &snap.watch;
-    let level = w.fresh && matches!(w.level, Level::Yellow | Level::Red | Level::Floor);
+    let level = snap.watch.fresh && snap.watch.level.holds_starts();
     let held = (snap.tickets.iter().any(|t| t.position != 0))
-        || snap.holds.iter().any(|v| v.quiet)
+        || quiet_live(snap)
         || (level && !snap.live.is_empty());
     Some(if held { 0 } else { room.max(0) })
+}
+
+/// Whether a hold marked quiet is live (step 1c).
+fn quiet_live(snap: &Snapshot) -> bool {
+    snap.holds.iter().any(|v| v.quiet)
 }
 
 /// Steps 1c to 6a of an admission attempt on `snap`.
 fn attempt(snap: &Snapshot, me: &Observer, ahead: &[TicketView], h: &mut History) -> Decision {
     let (req, idle) = (&me.request, snap.live.is_empty());
     let mem = snap.mem.as_ref();
-    let room = mem.and_then(|m| if req.real_memory { m.real_room } else { m.room });
+    let room = mem.and_then(|m| m.room_for(req.real_memory));
     if let Some(why) = held_back(snap, req) {
         return Decision::Wait(why, None);
     }

@@ -66,6 +66,15 @@ impl Level {
         const NAMES: [&str; 5] = ["green", "unknown", "yellow", "red", "floor"];
         NAMES.get(self as usize).copied().unwrap_or("unknown")
     }
+
+    /// Whether a fresh sample at this level holds every start with a hold live (PROTOCOL.md
+    /// section 12.4).
+    pub fn holds_starts(self) -> bool {
+        match self {
+            Level::Yellow | Level::Red | Level::Floor => true,
+            Level::Green | Level::Unknown => false,
+        }
+    }
 }
 
 /// `watch.json` writes a level as its integer, 0 green to 4 floor; any other value is malformed.

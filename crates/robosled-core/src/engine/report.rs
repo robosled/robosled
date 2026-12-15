@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::config::{self, Config, Machine, Mode};
 use crate::engine::Engine;
 use crate::engine::decide::Clock;
-use crate::engine::gate::{GateReason, calm_left};
+use crate::engine::gate::{GateReason, calm_left, host_now};
 use crate::engine::reserve::{expected_wait, left_s, reserve, room};
 use crate::errors::{Op, StateError};
 use crate::memsample::Sampler;
@@ -93,6 +93,15 @@ pub struct MemView {
 }
 
 impl MemView {
+    /// The room of a request: `real_room` for a container request, else `room`.
+    pub fn room_for(&self, real_memory: bool) -> Option<i64> {
+        if real_memory {
+            self.real_room
+        } else {
+            self.room
+        }
+    }
+
     /// `outside` as a whole percent of the machine, rounded down.
     pub fn outside_pct(&self) -> Option<u64> {
         let pct = |o: Mib| u128::from(o.0) * 100 / u128::from(self.total.0.max(1));
@@ -542,13 +551,7 @@ impl Engine {
             let name = h.name.format();
             h.body.as_ref().is_some_and(|b| b.victim) && name.is_some_and(|n| d.stop.contains(&n))
         };
-        // The sample's host clock carried to now by its age (PROTOCOL.md section 7.11).
-        let age = now.wall.0.saturating_sub(watch.sampled_ns.0);
-        let host_now = watch
-            .sample
-            .as_ref()
-            .map_or(0, |s| s.wall_ns.0)
-            .saturating_add_signed(age);
+        let host_now = u64::try_from(host_now(&watch, now.wall)).unwrap_or(u64::MAX);
         // A sample's job is a running hold only while its hold is live and its run still measures
         // it (PROTOCOL.md section 23.3): a run that ended after the sample counts no more.
         let running = |j: &RunningHold| {

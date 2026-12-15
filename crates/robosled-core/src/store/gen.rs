@@ -18,7 +18,12 @@ pub struct Gen {
 }
 
 /// The largest generation; a bump from it writes 0.
-pub const GEN_MAX: u64 = (1 << 63) - 1;
+const GEN_MAX: u64 = (1 << 63) - 1;
+
+/// The generation after `n`: one higher, or 0 after `GEN_MAX`.
+pub(crate) fn next_gen(n: u64) -> u64 {
+    if n >= GEN_MAX { 0 } else { n + 1 }
+}
 
 /// What a missing or malformed `gen` reads as.
 const ZERO: Gen = Gen {
@@ -67,7 +72,7 @@ impl Store {
     pub fn bump_gen(&self) -> Result<(), StateError> {
         point("gen.before-bump");
         let g = self.r#gen()?;
-        let n = if g.n >= GEN_MAX { 0 } else { g.n + 1 };
+        let n = next_gen(g.n);
         self.write_gen(Gen { n, ..g })
     }
 }

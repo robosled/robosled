@@ -92,10 +92,9 @@ pub fn machine_gate(path: AdmissionPath, watch: &WatchState, now: WallNs) -> Gat
         AdmissionPath::Head => {}
     }
     match watch.detector.level {
-        _ if !ok => GO,
-        Level::Unknown => GO,
-        Level::Yellow | Level::Red | Level::Floor => Gate::Hold(GateReason::WatchLevel),
-        Level::Green => spacing(watch, now),
+        level if ok && level.holds_starts() => Gate::Hold(GateReason::WatchLevel),
+        Level::Green if ok => spacing(watch, now),
+        _ => GO,
     }
 }
 
@@ -154,7 +153,7 @@ pub fn calm_left(watch: &WatchState, now: WallNs) -> Duration {
 }
 
 /// `host_now` (section 7.11): the sample's host clock carried to `now` by the sample's age.
-fn host_now(watch: &WatchState, now: WallNs) -> i128 {
+pub(crate) fn host_now(watch: &WatchState, now: WallNs) -> i128 {
     i128::from(sample_wall(watch)) + i128::from(now.0) - i128::from(watch.sampled_ns.0)
 }
 

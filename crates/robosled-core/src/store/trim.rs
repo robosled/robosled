@@ -13,6 +13,7 @@ use crate::store::Store;
 use crate::store::layout::Entry;
 use crate::store::policy::bytes_of;
 use crate::store::section::Section;
+use crate::store::side::hold_id;
 
 /// A file above it reads as no request, and a rewrite that would pass it is refused.
 const MAX_TRIM_BYTES: usize = 64 << 10;
@@ -33,9 +34,7 @@ pub struct TrimRequest {
 
 /// A hold's id, the first three fields of its name: its key in `trim.json`.
 fn id_of(hold: &HoldName) -> Option<String> {
-    let mut id = hold.clone();
-    id.display.clear();
-    id.format()
+    hold_id(hold).map(|id| id.format())
 }
 
 impl TrimRequests {

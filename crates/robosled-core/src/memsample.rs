@@ -268,17 +268,9 @@ fn footprints_in(
         if root.pid.get() < 2 || !alive_in(procs, root) {
             return None;
         }
-        let (mut kib, mut shared) = (0u64, 0u64);
-        for pid in descendants(root.pid.get(), &children) {
-            if pid == root.pid.get() {
-                continue;
-            }
-            if let Some(u) = read(pid) {
-                kib = kib.saturating_add(u.footprint_kib);
-                shared = shared.max(u.shared_kib);
-            }
-        }
-        Some(Mib(kib.saturating_add(shared) >> 10))
+        let mut pids = descendants(root.pid.get(), &children);
+        pids.retain(|&pid| pid != root.pid.get());
+        Some(tree_sum(&pids, &read).map_or(Mib(0), |t| t.footprint))
     };
     roots.iter().map(sum).collect()
 }
