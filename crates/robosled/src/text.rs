@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use robosled_core::spec::{Untrusted, WallNs};
+use robosled_core::spec::{Mib, Untrusted, WallNs, format_mib};
 use robosled_core::wire::escape::escape_human;
 
 /// A coarse duration: `12s`, `3m12s`, `1h02m03s`.
@@ -60,9 +60,34 @@ pub fn plural(n: usize, one: &str, many: &str) -> String {
     }
 }
 
+/// Two sizes shown side by side, both in MiB when they differ and would print equal.
+pub fn format_pair(a: Mib, b: Mib) -> (String, String) {
+    let (x, y) = (format_mib(a), format_mib(b));
+    if a != b && x == y {
+        return (format!("{} MiB", a.0), format!("{} MiB", b.0));
+    }
+    (x, y)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Two figures that differ and print alike are both shown in MiB; any other pair as each
+    // prints alone. Mutation: compare the sizes, not their texts, and the 1.5 and 2.9 GiB row
+    // turns red.
+    #[test]
+    fn format_pair_shows_mib_when_two_figures_print_equal() {
+        for (a, b, want) in [
+            (4096, 4100, ("4096 MiB", "4100 MiB")),
+            (1000, 1001, ("1000 MiB", "1001 MiB")),
+            (4096, 4096, ("4 GiB", "4 GiB")),
+            (1500, 3000, ("1.5 GiB", "2.9 GiB")),
+        ] {
+            let got = format_pair(Mib(a), Mib(b));
+            assert_eq!((got.0.as_str(), got.1.as_str()), want, "{a} {b}");
+        }
+    }
 
     #[test]
     fn durations_labels_plurals() {

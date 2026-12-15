@@ -20,9 +20,7 @@ use crate::engine::gate::{GateReason, calm_left, host_now};
 use crate::engine::reserve::{expected_wait, left_s, reserve, room};
 use crate::errors::{Op, StateError};
 use crate::memsample::Sampler;
-use crate::spec::{
-    HoldName, HostNs, Mib, Pid, PoolName, ProcRoot, TicketId, Untrusted, WallNs, format_mib,
-};
+use crate::spec::{HoldName, HostNs, Mib, Pid, PoolName, ProcRoot, TicketId, Untrusted, WallNs};
 use crate::state::{fresh, room_of};
 use crate::store::degraded::DegradedRecord;
 use crate::store::format::FormatState;
@@ -660,20 +658,6 @@ fn section_info(st: &Store) -> Result<SectionInfo, StateError> {
     Ok(SectionInfo { held, recorded })
 }
 
-/// A size for a person: MiB below 1 GiB, GiB with one decimal above it.
-pub fn format_size(a: Mib) -> String {
-    format_mib(a)
-}
-
-/// Two sizes shown side by side, both in MiB when they differ and would print equal.
-pub fn format_pair(a: Mib, b: Mib) -> (String, String) {
-    let (x, y) = (format_mib(a), format_mib(b));
-    if a != b && x == y {
-        return (format!("{} MiB", a.0), format!("{} MiB", b.0));
-    }
-    (x, y)
-}
-
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
@@ -688,23 +672,6 @@ mod tests {
 
     fn body(f: impl FnOnce(&mut Hold)) -> Hold {
         hold(f).body.unwrap()
-    }
-
-    // Two figures that differ and print alike are both shown in MiB; any other pair as each
-    // prints alone. Mutation: compare the sizes, not their texts, and the 1.5 and 2.9 GiB row
-    // turns red.
-    #[test]
-    fn format_pair_shows_mib_when_two_figures_print_equal() {
-        for (a, b, want) in [
-            (4096, 4100, ("4096 MiB", "4100 MiB")),
-            (1000, 1001, ("1000 MiB", "1001 MiB")),
-            (4096, 4096, ("4 GiB", "4 GiB")),
-            (1500, 3000, ("1.5 GiB", "2.9 GiB")),
-        ] {
-            let got = format_pair(Mib(a), Mib(b));
-            assert_eq!((got.0.as_str(), got.1.as_str()), want, "{a} {b}");
-        }
-        assert_eq!(format_size(Mib(1536)), "1.5 GiB");
     }
 
     // A run measures its hold while its command lives and its sample is at most 6 s old. Mutation:

@@ -3,7 +3,8 @@
 use robosled_core::config;
 use robosled_core::engine::Engine;
 use robosled_core::engine::errors::{Open, Refusal};
-use robosled_core::engine::report::{MemView, format_size, mem_view};
+use robosled_core::engine::report::{MemView, mem_view};
+use robosled_core::spec::format_mib;
 
 use crate::cli::MemoryOpts;
 use crate::exit::{ExitStatus, Io};
@@ -52,7 +53,7 @@ pub fn run(opts: MemoryOpts, io: &mut Io) -> ExitStatus {
 /// The line of the reserve `v` keeps, and of what everything outside robosled uses when the
 /// headroom can be read.
 fn memory_text(v: &MemView) -> String {
-    let (total, kept) = (format_size(v.total), format_size(v.reserve));
+    let (total, kept) = (format_mib(v.total), format_mib(v.reserve));
     let mut line = format!(
         "robosled: memory reserve {} % of {total} ({kept}) kept free",
         v.reserve_pct
@@ -60,7 +61,7 @@ fn memory_text(v: &MemView) -> String {
     if let (Some(mib), Some(pct)) = (v.outside, v.outside_pct()) {
         line += &format!(
             "; everything outside robosled uses {pct} % ({})",
-            format_size(mib)
+            format_mib(mib)
         );
     }
     line

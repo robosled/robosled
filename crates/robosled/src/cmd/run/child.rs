@@ -143,18 +143,12 @@ pub fn supervise(
     }
 }
 
-/// Raises this process's `oom_score_adj` to 500, never lowering a higher one, before the command
-/// starts and inherits it: the kernel's out-of-memory kill then takes a robosled job rather than
-/// the desktop. A score it cannot read or write stays as it is.
+/// Raises this process's `oom_score_adj` to 500 before the command starts and inherits it: the
+/// kernel's out-of-memory kill then takes a robosled job rather than the desktop. A score it
+/// cannot write stays as it is.
 #[cfg(target_os = "linux")]
 fn raise_oom_score() {
-    const PATH: &str = "/proc/self/oom_score_adj";
-    const SCORE: i32 = 500;
-    let now = std::fs::read_to_string(PATH).ok();
-    if now.and_then(|s| s.trim().parse::<i32>().ok()) >= Some(SCORE) {
-        return;
-    }
-    let _ = std::fs::write(PATH, SCORE.to_string());
+    let _ = robosled_sys::proc::raise_oom_score_adj(500);
 }
 
 /// macOS has no OOM score.

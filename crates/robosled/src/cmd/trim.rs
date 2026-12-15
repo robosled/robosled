@@ -1,7 +1,7 @@
 //! `robosled trim`.
 
 use robosled_core::engine::Engine;
-use robosled_core::engine::report::{HoldView, format_pair};
+use robosled_core::engine::report::HoldView;
 use robosled_core::engine::trim::TrimRequested;
 use robosled_core::memsample::Sampler;
 use robosled_core::spec::HoldName;
@@ -11,7 +11,7 @@ use crate::cli::TrimOpts;
 use crate::cmd::cancel::opened;
 use crate::exit::{ExitStatus, Io};
 use crate::support::{ANSWER_WAIT, Awaited, CANCEL_WAIT, RealClock, await_hold, refusal, said};
-use crate::text::label_text;
+use crate::text::{format_pair, label_text};
 
 /// Asks the run of the live hold `hold` to lower what the hold reserves to what its command uses
 /// and to follow it, or with `to` to keep at least that (PROTOCOL.md section 7.13); the engine

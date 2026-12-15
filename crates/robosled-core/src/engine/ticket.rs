@@ -495,20 +495,9 @@ impl<'e> Ticket<'e> {
             let detail = "the process id is out of range".into();
             Refusal::Strict(StateError::Machine { detail })
         })?;
-        let (label, pool_from) = (req.label.clone(), req.pool_from.clone());
-        let start = WallNs(now.0.max(0));
-        let fresh = Hold::fresh(
-            label,
-            pid,
-            start,
-            self.arrival,
-            req.need,
-            req.typical_s,
-            pool_from,
-        );
         let body = Hold {
             forced: how == How::Forced,
-            ..fresh
+            ..Hold::fresh(req, pid, WallNs(now.0.max(0)), self.arrival, req.need)
         };
         let (name, hold) = sec.publish_hold(&body).map_err(Refusal::Strict)?;
         // A mark lost to a state error fails open, and what stays of the ticket is dead.

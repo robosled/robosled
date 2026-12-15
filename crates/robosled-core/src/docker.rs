@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 use serde::de::{DeserializeOwned, Deserializer, Visitor};
 
-use crate::config::paths::STATE_DIR_ENV;
+use crate::config::paths::{STATE_DIR_ENV, env_value};
 use crate::hooks;
 use crate::spec::{MAX_LABEL_BYTES, Mib, Untrusted};
 
@@ -114,10 +114,7 @@ fn off_for(macos: bool, overridden: bool, hook: bool) -> Option<Off> {
 
 /// Whether `ROBOSLED_STATE_DIR` is set, its last value read as the state directory's is.
 fn overridden() -> bool {
-    let vars = std::env::vars_os();
-    vars.filter(|(k, _)| k == STATE_DIR_ENV)
-        .last()
-        .is_some_and(|(_, v)| !v.is_empty())
+    env_value(&std::env::vars_os().collect::<Vec<_>>(), STATE_DIR_ENV).is_some()
 }
 
 /// The places the engine's socket is looked for, in order: the home's two before the system's.

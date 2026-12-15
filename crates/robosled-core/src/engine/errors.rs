@@ -124,8 +124,6 @@ pub struct LiveJob {
 
 /// The requests that are usage errors (PROTOCOL.md section 19), not refusals.
 pub enum Misuse {
-    /// A trim to 0 MiB.
-    TrimToZero,
     /// A trim to more than the need the hold asked, given here.
     TrimAboveAsked(Mib),
     /// A move next to the ticket itself, named by its id or by a label that names it.
@@ -266,7 +264,6 @@ impl Refusal {
                 let both = [kind(holds, "hold"), kind(tickets, "ticket")];
                 both.into_iter().flatten().collect::<Vec<_>>().join("; ")
             }
-            Usage(Misuse::TrimToZero) => "trim --to: want more than 0".into(),
             Usage(Misuse::TrimAboveAsked(asked)) => {
                 format!("trim --to: at most the {} it asked for", format_mib(*asked))
             }

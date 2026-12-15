@@ -202,7 +202,7 @@ impl<'a> Tick<'a> {
     pub fn second(&mut self, child: &Child, io: &mut Io) {
         hooks::panic_at("sampler");
         self.listings = self.listings.saturating_add(1);
-        let tree = self.sampler.tree(again(&self.root));
+        let tree = self.sampler.tree(self.root);
         let read = match &tree {
             Reading::Measured(t) => Some(Kib(t.kib)),
             Reading::Failed | Reading::Exited => None,
@@ -437,14 +437,6 @@ impl<'a> Shared<'a> {
 /// reuse a window that may have missed the regrowth it was stopped for.
 fn follows(pinned: bool, uses: bool, need: Mib, bound: Mib, stops: u64) -> bool {
     !pinned && uses && need > Mib(0) && need <= bound && stops == 0
-}
-
-/// `r` again: a root is not `Copy`.
-fn again(r: &ProcRoot) -> ProcRoot {
-    ProcRoot {
-        pid: r.pid,
-        start: r.start,
-    }
 }
 
 /// Whether a do-not-stop mark of `store` names the hold `name`; one that cannot be read is none.

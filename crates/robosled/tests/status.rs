@@ -167,7 +167,7 @@ fn busy<T>(state: &Path, read: impl FnOnce() -> T) -> T {
     let start = cancel(now - 20_000_000_000);
     assert!(ok(st.publish_request(Entry::Cancel, &second, &cancel(now))));
     assert!(ok(st.publish_request(Entry::Start, &third, &start)));
-    ok(st.record_degraded(b"the budget broke\nbadly"));
+    ok(sec.write_degraded(b"the budget broke\nbadly"));
     let read = read();
     drop((sec, holds, tickets));
     read
@@ -315,8 +315,8 @@ fn a_state_error_exits_3() {
     assert!(err.starts_with("robosled: status: state error: "), "{err}");
 }
 
-/// An entry that cannot be read is the system's error on it, exit 3. Skipped as root, who reads a mode-000 entry.
-/// Mutation: say `state error: ` before it, and every row reddens.
+/// An entry that cannot be read is the system's error on it, exit 3. Skipped as root, who reads a
+/// mode-000 entry. Mutation: say `state error: ` before it, and every row reddens.
 #[test]
 fn an_unreadable_entry_is_the_systems_error() {
     use std::os::unix::fs::PermissionsExt;
@@ -327,8 +327,8 @@ fn an_unreadable_entry_is_the_systems_error() {
     let st = ok(Store::open(&s.state()));
     let sec = st.enter(Duration::from_secs(5)).ok().unwrap();
     ok(sec.bump_gen());
+    ok(sec.write_degraded(b"fail-open: test"));
     drop(sec);
-    ok(st.record_degraded(b"fail-open: test"));
     for d in ["queue", "holds"] {
         std::fs::create_dir(s.state().join(d)).unwrap();
     }

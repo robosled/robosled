@@ -673,7 +673,9 @@ fn with_unreadable(entry: &str, args: &[&str]) -> Option<String> {
     let store = s.store();
     let (_, _t) = ticket(&store, "t", 1);
     let (_, _h) = hold(&store, std::process::id(), host::wall_ns(), true, false);
-    store.record_degraded(b"fail-open: test").ok().unwrap();
+    let sec = store.enter(Duration::from_secs(5)).ok().unwrap();
+    sec.write_degraded(b"fail-open: test").ok().unwrap();
+    drop(sec);
     let _ = robosled(
         &s.state(),
         &["cancel", "00000000000000000001-0000000002-000009"],

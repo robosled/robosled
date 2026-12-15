@@ -33,7 +33,7 @@ impl Store {
     /// Records a fail-open run: `reason` becomes the most recent reason, the count increases by
     /// one, and `first_ns` is kept, or now when there was no readable record. Inside the section
     /// only.
-    pub fn record_degraded(&self, reason: &[u8]) -> Result<(), StateError> {
+    pub(crate) fn record_degraded(&self, reason: &[u8]) -> Result<(), StateError> {
         let mut rec = match self.degraded()? {
             Some(DegradedRecord::Read(old)) => old,
             _ => Degraded {
@@ -50,7 +50,7 @@ impl Store {
     }
 
     /// Removes the degraded record; no record is no error. Inside the section only.
-    pub fn clear_degraded_record(&self) -> Result<(), StateError> {
+    pub(crate) fn clear_degraded_record(&self) -> Result<(), StateError> {
         let name = OsStr::new(Entry::Degraded.row().name);
         match self.root.unlink(name) {
             Err(e) if e.kind() != NotFound => Err(Op::Remove.at(&self.path.join(name), e)),

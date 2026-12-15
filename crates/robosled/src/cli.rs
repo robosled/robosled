@@ -4,7 +4,6 @@ use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
 use std::time::Duration;
 
-use crate::text::escaped;
 use lexopt::Arg::{Long, Short, Value};
 use robosled_core::engine::cancel::TicketRef;
 use robosled_core::engine::order::Place;
@@ -13,6 +12,8 @@ use robosled_core::spec::{
     parse_size,
 };
 use robosled_core::wire::names::TicketName;
+
+use crate::text::escaped;
 
 /// One invocation, parsed.
 pub enum Command {
@@ -496,12 +497,7 @@ fn command(a: &mut Args) -> Result<Command, Stop> {
             Command::Version
         }
         "help" => Command::Help(None),
-        _ => {
-            return Err(a.fail(format!(
-                "unknown command \"{}\"",
-                escaped(name.as_encoded_bytes())
-            )));
-        }
+        _ => return Err(a.fail(format!("unknown command \"{}\"", shown(&name)))),
     })
 }
 
@@ -602,14 +598,7 @@ impl Args {
         parse: impl Fn(&OsStr) -> Option<T>,
         want: &str,
     ) -> Result<Option<T>, Stop> {
-        let check = |v| {
-            parse(v).ok_or_else(|| {
-                self.fail(format!(
-                    "--{name} {}: {want}",
-                    escaped(v.as_encoded_bytes())
-                ))
-            })
-        };
+        let check = |v| parse(v).ok_or_else(|| self.fail(format!("--{name} {}: {want}", shown(v))));
         g.value(name).map(check).transpose()
     }
 
@@ -639,10 +628,7 @@ impl Args {
     }
 
     fn not_id(&self, v: &OsStr, what: &str, column: &str) -> Stop {
-        self.fail(format!(
-            "\"{}\" is not {what} ({column})",
-            escaped(v.as_encoded_bytes())
-        ))
+        self.fail(format!("\"{}\" is not {what} ({column})", shown(v)))
     }
 
     /// A ticket named by its id or by `--label`.
@@ -670,6 +656,11 @@ fn library(e: &lexopt::Error, usage: &'static str) -> Stop {
 
 fn stop(msg: Option<String>, usage: &'static str) -> Stop {
     Stop::Usage(UsageError { msg, usage })
+}
+
+/// A value from the command line, escaped for a message.
+fn shown(v: &OsStr) -> String {
+    escaped(v.as_encoded_bytes())
 }
 
 /// A wall time in ns, digits alone, that fits an `i64`.

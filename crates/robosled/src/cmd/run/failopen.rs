@@ -65,7 +65,7 @@ pub fn run_outside(
                     format!("state error: {reason}; running unbudgeted with mem={mem} (fail-open)")
                 }
             };
-            (line, f.reason, f.publish_hold, f.record_degraded)
+            (line, f.reason, f.writes, f.writes)
         }
         Outside::TimedOut(d) => {
             let text = Refusal::Timeout(*d, None).text();
@@ -156,8 +156,7 @@ fn publish(
     let pid = Pid::new(std::process::id().into());
     let pid = pid.ok_or(("the process id is out of range".to_owned(), false))?;
     let now = WallNs(store.now_ns().0.max(0));
-    let (label, pool_from) = (req.label.clone(), req.pool_from.clone());
-    let body = Hold::fresh(label, pid, now, now, Mib(0), req.typical_s, pool_from);
+    let body = Hold::fresh(req, pid, now, now, Mib(0));
     let hold = sec.publish_hold(&body).map_err(|e| (e.text(), false))?;
     let _ = sec.bump_gen();
     let recorded = degraded.then(|| sec.write_degraded(reason).err()).flatten();

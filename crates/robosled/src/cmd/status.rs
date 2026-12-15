@@ -6,11 +6,9 @@ use std::time::Duration;
 
 use robosled_core::config::{self, Mode, Paths};
 use robosled_core::engine::decide::{Clock, admits};
-use robosled_core::engine::report::{
-    HoldView, SentRun, Snapshot, TicketView, WatchView, format_pair, format_size, mem_view,
-};
+use robosled_core::engine::report::{HoldView, SentRun, Snapshot, TicketView, WatchView, mem_view};
 use robosled_core::memsample::Sampler;
-use robosled_core::spec::{FORMAT, HoldName, Mib, PoolName, WallNs};
+use robosled_core::spec::{FORMAT, HoldName, Mib, PoolName, WallNs, format_mib};
 use robosled_core::store::degraded::DegradedRecord;
 use robosled_core::store::format::FormatState;
 use robosled_core::store::side::hold_id;
@@ -26,7 +24,7 @@ use crate::support::{
     FAILS_OPEN, RealClock, hold_need_text, ignored_text, mode_text, open_engine, quiet_labels,
     section_holder_text, since, waiting_tickets,
 };
-use crate::text::{duration_text, escaped, label_text, plural, utc};
+use crate::text::{duration_text, escaped, format_pair, label_text, plural, utc};
 
 /// The `status --json` document's schema number.
 const SCHEMA: u32 = 1;
@@ -147,13 +145,13 @@ fn text(v: &View) -> String {
             let free = Mib(u64::try_from(m.room.unwrap_or(0)).unwrap_or(0));
             format!(
                 "mem: reserved {}  free {}",
-                format_size(m.reserved),
-                format_size(free)
+                format_mib(m.reserved),
+                format_mib(free)
             )
         }
     });
     if let Some(m) = s.mem.as_ref().filter(|m| m.reserve_pct > 0) {
-        let (pct, kept) = (m.reserve_pct, format_size(m.reserve));
+        let (pct, kept) = (m.reserve_pct, format_mib(m.reserve));
         out.push(format!("memory: reserve {pct} % ({kept}) kept free"));
     }
     out.push(watch_line(&s.watch, s.holds.is_empty()));
@@ -316,7 +314,7 @@ fn hold_line(h: &HoldView, next: Option<&HoldName>, now: WallNs) -> String {
         h.pid.get(),
         since(now, h.start_ns),
     );
-    let footprint = format_size(h.footprint.unwrap_or(Mib(0)));
+    let footprint = format_mib(h.footprint.unwrap_or(Mib(0)));
     let from = from_text(h.pool_from.as_ref());
     let mut line = format!(
         "  {label}{from}  pid {pid}  {need}  held {}  footprint {footprint}",
@@ -353,7 +351,7 @@ fn ticket_line(t: &TicketView, now: WallNs) -> String {
         n => n.to_string(),
     };
     let (label, pid) = (label_text(t.label.as_bytes()), t.name.id.pid.get());
-    let (need, waited) = (format_size(t.need), duration_text(since(now, t.created_ns)));
+    let (need, waited) = (format_mib(t.need), duration_text(since(now, t.created_ns)));
     let from = from_text(t.pool_from.as_ref());
     let mut line = format!("  {pos}. {label}{from}  pid {pid}  need mem {need}  waiting {waited}");
     if t.position == 0 {

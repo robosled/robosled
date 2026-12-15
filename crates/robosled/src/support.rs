@@ -213,9 +213,9 @@ pub fn waiting_tickets(snap: &Snapshot) -> Vec<TicketId> {
     live.map(|t| t.name.id).collect()
 }
 
-/// Prints the refusal `r` of `command` on stderr, once, in that command's frame, and returns its exit status. A held section names its holder from a
-/// snapshot of `engine` read now, a run refused at once names the holders, and a move next to
-/// itself shows the usage.
+/// Prints the refusal `r` of `command` on stderr, once, in that command's frame, and returns its
+/// exit status. A held section names its holder from a snapshot of `engine` read now, a run refused
+/// at once names the holders, and a move next to itself shows the usage.
 pub fn refusal(io: &mut Io, command: &str, r: &Refusal, engine: Option<&Engine>) -> ExitStatus {
     use Refusal::*;
     let text = r.text();
@@ -651,18 +651,18 @@ observe mode switched by hand until switched back, the configuration says enforc
 1 doctor --reset: robosled: doctor --reset: state error: mkdir /s: gone
 1 doctor --reset: robosled: doctor --reset: open /s/queue: permission denied
 1 doctor --clear: robosled: doctor --clear: open /s/gen: permission denied
-64 trim: robosled: trim --to: want more than 0
 64 trim: robosled: trim --to: at most the 2 GiB it asked for
 64 move: robosled: move: a ticket cannot be moved next to itself
 MOVE_USAGE
 ";
 
-    /// Every refusal, one row each, prints once its line for that command, naming every subject it names (the verb, the label, the ids), its labels escaped,
-    /// with PROTOCOL.md section 19's status: 75, a usage error 64 and doctor's problem 1, through
-    /// the refusal's text and exit class. Mutations: give every command cancel's tail for a
-    /// held section, and the quiet row reddens; print a label without the escaper, and the label
-    /// rows redden; drop the label from an ambiguous label's text, and its rows redden; say
-    /// `state error: ` before an entry that cannot be opened, and its verb and doctor rows redden.
+    /// Every refusal, one row each, prints once its line for that command, naming every subject it
+    /// names (the verb, the label, the ids), its labels escaped, with PROTOCOL.md section 19's
+    /// status: 75, a usage error 64 and doctor's problem 1, through the refusal's text and exit
+    /// class. Mutations: give every command cancel's tail for a held section, and the quiet row
+    /// reddens; print a label without the escaper, and the label rows redden; drop the label from
+    /// an ambiguous label's text, and its rows redden; say `state error: ` before an entry that
+    /// cannot be opened, and its verb and doctor rows redden.
     #[test]
     fn each_refusal_prints_its_line_once() {
         use Refusal::*;
@@ -781,7 +781,6 @@ MOVE_USAGE
             ("doctor --reset", DoctorState(gone())),
             ("doctor --reset", DoctorState(denied("/s/queue"))),
             ("doctor --clear", DoctorState(denied("/s/gen"))),
-            ("trim", Usage(Misuse::TrimToZero)),
             ("trim", Usage(Misuse::TrimAboveAsked(Mib(2048)))),
             ("move", Usage(Misuse::NextToItself)),
         ];

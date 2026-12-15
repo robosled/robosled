@@ -348,9 +348,10 @@ mod tests {
     }
 
     /// Every key in every state: outside ok the figures are null and containers `[]`; in ok the
-    /// keys in their fixed order with each container's pool, empty without one, and its project, empty
-    /// without one. Mutations: leaving out a null key; writing a failed state's VM as identified;
-    /// free_est without the usage subtracted; the footprint written as V; the pool left out.
+    /// keys in their fixed order with each container's pool, empty without one, and its project,
+    /// empty without one. Mutations: leaving out a null key; writing a failed state's VM as
+    /// identified; free_est without the usage subtracted; the footprint written as V; the pool left
+    /// out.
     #[test]
     fn json_per_state() {
         let rows = [

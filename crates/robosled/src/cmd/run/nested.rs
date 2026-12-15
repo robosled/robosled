@@ -5,6 +5,8 @@ use std::ffi::OsString;
 use std::fs::File;
 use std::os::fd::OwnedFd;
 
+use robosled_core::config::paths::env_value;
+use robosled_core::engine::env::TELEMETRY;
 use robosled_core::engine::nested::Nested;
 use robosled_core::spec::{Mib, Request, format_mib};
 use robosled_core::store::Store;
@@ -40,11 +42,7 @@ pub fn pass_through(
             return status;
         }
     }
-    let marked = inherited
-        .iter()
-        .rev()
-        .find(|(k, _)| k == "ROBOSLED_TELEMETRY");
-    let on = marked.is_some_and(|(_, v)| v == "1");
+    let on = env_value(inherited, TELEMETRY).is_some_and(|v| v == "1");
     let mut rec = store.map(|s| Record::new(s, &req.label, on));
     if let Some(r) = &mut rec {
         r.outside("pass_through", code, req.need, parent);

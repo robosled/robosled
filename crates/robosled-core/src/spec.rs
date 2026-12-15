@@ -69,6 +69,7 @@ impl Pid {
 
 /// A process as a listing saw it: its pid and its start time, which tell it from a later process
 /// that reuses the pid.
+#[derive(Clone, Copy)]
 pub struct ProcRoot {
     pub pid: Pid,
     pub start: WallNs,
