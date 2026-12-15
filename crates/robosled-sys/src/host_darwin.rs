@@ -74,11 +74,15 @@ const _: () = assert!(size_of::<LoadAvg>() == 24);
 /// Every bit pattern of its size is a valid value: integers, byte arrays and `#[repr(C)]` structs
 /// of them.
 pub(crate) unsafe trait Plain {}
-// SAFETY: integer arrays, and #[repr(C)] structs of integers only.
+// SAFETY: an array of bytes; every bit pattern is a valid value.
 unsafe impl<const N: usize> Plain for [u8; N] {}
+// SAFETY: an array of u32; every bit pattern is a valid value.
 unsafe impl<const N: usize> Plain for [u32; N] {}
+// SAFETY: #[repr(C)], fields u32, u64 and arrays of them only.
 unsafe impl Plain for VmStatistics64Rev1 {}
+// SAFETY: #[repr(C)], fields u64 and u32 only.
 unsafe impl Plain for XswUsage {}
+// SAFETY: #[repr(C)], fields [u32; 3] and i64 only.
 unsafe impl Plain for LoadAvg {}
 
 unsafe extern "C" {

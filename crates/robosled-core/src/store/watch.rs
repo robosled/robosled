@@ -198,8 +198,11 @@ fn encode(w: &WatchState) -> Body {
     }
 }
 
-/// Whether `read` would read `w` back as it is: every value in the range `decode` and the
-/// detector's reader check, and every float finite, which JSON cannot spell otherwise.
+/// Whether `read` would decode `w` once written: every value in the range `decode` and the
+/// detector's reader check, and every float finite, which JSON cannot spell otherwise. It is not a
+/// round-trip check: a detector field `Some(HostNs(0))` under `host_ns_or_none` reads back as
+/// `None`, and a known key in `other` is written twice, so the state reads back empty. Nothing
+/// builds either.
 fn fits(w: &WatchState) -> bool {
     let finite = |f: &[f64]| f.iter().all(|f| f.is_finite());
     let hold = |h: &RunningHold| {

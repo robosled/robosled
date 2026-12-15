@@ -193,8 +193,8 @@ pub(crate) mod tests {
     }
 
     /// A rewrite keeps a listed hold's entry as it was read and every unknown key, a key in
-    /// another case among them, and drops a hold no longer listed. Mutations: match keys without regard to case (`Holds`
-    /// is lost); rebuild the others' entries as `{}`; skip the pruning.
+    /// another case among them, and drops a hold no longer listed. Mutations: match keys without
+    /// regard to case (`Holds` is lost); rebuild the others' entries as `{}`; skip the pruning.
     #[test]
     fn a_rewrite_keeps_listed_entries_and_unknown_keys() {
         let s = Scratch::new();

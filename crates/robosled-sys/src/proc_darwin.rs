@@ -397,8 +397,9 @@ struct CoalitionInfo {
     _reserved: [u64; 3],
 }
 const _: () = assert!(size_of::<CoalitionInfo>() == 40);
-// SAFETY: #[repr(C)] structs of integers only.
+// SAFETY: #[repr(C)], fields arrays of u64 only.
 unsafe impl Plain for CoalitionInfo {}
+// SAFETY: libc's #[repr(C)] struct of two fields, `proc_fd: i32` and `proc_fdtype: u32`.
 unsafe impl Plain for libc::proc_fdinfo {}
 
 /// pid's resource coalition. An answer shorter than the full 40 bytes is an error: it leaves the
