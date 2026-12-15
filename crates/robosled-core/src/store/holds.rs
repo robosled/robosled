@@ -17,7 +17,7 @@ use crate::hooks::point;
 use crate::spec::HoldName;
 use crate::store::Store;
 use crate::store::layout::{Entry, read_names};
-use crate::store::policy::{FILE_MODE, Opened, Stray, bytes_of};
+use crate::store::policy::{Opened, Stray, bytes_of};
 use crate::store::publish::HoldLock;
 use crate::store::section::Section;
 use crate::wire::bodies::Hold;
@@ -39,9 +39,7 @@ const OWN_PAUSE: Duration = Duration::from_micros(200);
 fn how(write: bool) -> OpenHow {
     OpenHow {
         write,
-        create_excl: false,
-        append: false,
-        mode: FILE_MODE,
+        ..OpenHow::READ
     }
 }
 
@@ -90,13 +88,10 @@ impl Store {
             let Some(name) = HoldName::parse(file.as_bytes()) else {
                 continue;
             };
-            let mut o = match self.open_in(&d, Entry::Holds, &file, how(false)) {
-                Ok(o) => o,
-                Err(Stray::State(e)) => return Err(e),
-                Err(_) => continue,
+            let read = self.read_in(&d, Entry::Holds, &file, MAX_BODY_BYTES);
+            let Some((o, body)) = Stray::or_none(read)? else {
+                continue;
             };
-            let body = o.read_body(MAX_BODY_BYTES);
-            let body = body.map_err(|e| Op::Read.at(&dir.join(&file), e))?;
             if probe_named(&o.file, || dir.join(&file))? {
                 dead.push(name);
                 continue;
@@ -125,7 +120,7 @@ impl Store {
     ) -> Result<bool, Stray> {
         let path = || self.path.join(e.row().name).join(name);
         for t in 1..=tries {
-            let o = self.open_in(d, e, name, how(false))?;
+            let o = self.open_in(d, e, name, OpenHow::READ)?;
             let dead = try_lock_exclusive(o.file.as_fd());
             if dead.map_err(|err| Stray::State(Op::Flock.at(&path(), err)))? {
                 point("remove.before-unlink");
@@ -176,7 +171,7 @@ impl HoldLock {
     /// The hold's name opened afresh, which must be the held file: still linked, and the same
     /// device and inode.
     fn named(&self, store: &Store, path: &Path, write: bool) -> Result<Opened, StateError> {
-        let (held, held_dev) = stat_fd(self.fd.as_fd()).map_err(|e| Op::Fstat.at(path, e))?;
+        let held = stat_fd(self.fd.as_fd()).map_err(|e| Op::Fstat.at(path, e))?;
         if held.nlink == 0 {
             return Err(StateError::NotLinked {
                 path: bytes_of(path),
@@ -187,7 +182,7 @@ impl HoldLock {
         };
         let o = match store.open_entry(Entry::Holds, &self.name, how(write)) {
             Ok(o) => o,
-            // The reference client said a hold it could not reopen as its own state error.
+            // A hold it could not reopen is a state error of its own, around the system's error.
             Err(Stray::State(e)) => return Err(StateError::Rewrite(Box::new(e))),
             Err(Stray::Absent) => {
                 let gone = Op::Open.at(path, "the held file's name is gone");
@@ -195,8 +190,7 @@ impl HoldLock {
             }
             Err(_) => return Err(other()),
         };
-        let (_, dev) = stat_fd(o.file.as_fd()).map_err(|e| Op::Fstat.at(path, e))?;
-        if (dev, o.stat.ino) != (held_dev, held.ino) {
+        if (o.stat.dev, o.stat.ino) != (held.dev, held.ino) {
             return Err(other());
         }
         Ok(o)
@@ -396,9 +390,9 @@ mod tests {
         state_error(lock.rewrite(&store, &hold(0, 1)));
     }
 
-    /// A hold that cannot be opened for its rewrite is the reference client's own state error
-    /// around the system's error. Skipped as root, who opens a mode-000 file. Mutation: return
-    /// the open's error alone, and the prefix goes.
+    /// A hold that cannot be opened for its rewrite is a state error of its own around the system's
+    /// error. Skipped as root, who opens a mode-000 file. Mutation: return the open's error alone,
+    /// and the prefix goes.
     #[test]
     fn a_hold_that_cannot_be_reopened_is_a_state_error() {
         if robosled_sys::fs::real_uid() == 0 {

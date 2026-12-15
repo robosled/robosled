@@ -6,9 +6,9 @@ use std::collections::VecDeque;
 use crate::spec::Mib;
 
 /// The least a following hold keeps reserved above its recent footprint.
-pub const MARGIN_MIN_MIB: Mib = Mib(256);
+const MARGIN_MIN_MIB: Mib = Mib(256);
 /// ... or this share of the need asked, whichever is larger.
-pub const MARGIN_DIVISOR: u64 = 10;
+const MARGIN_DIVISOR: u64 = 10;
 
 /// What a following hold keeps reserved above its recent footprint: max(256 MiB, asked / 10).
 pub fn margin(asked: Mib) -> Mib {
@@ -257,7 +257,7 @@ mod tests {
         }
     }
 
-    // The fuzz property of the Go tests: its seeds (the first two fill their window: asked 4000
+    // A fuzz property: its seeds (the first two fill their window: asked 4000
     // over 3, asked 1 over 1), then generated cases. Mutation: need returning 0 once the window
     // is full → red on the seeds.
     #[test]
@@ -348,7 +348,7 @@ mod tests {
         }
     }
 
-    // The fuzz property of the Go tests: gap equals the definition, and a window of that many
+    // A fuzz property: gap equals the definition, and a window of that many
     // readings never reserves less than a later reading at most the need asked. Its seeds, then
     // generated series of up to 64 readings. Mutation: taking the stack's bottom instead of the
     // topmost reading at least F − m gives 5 instead of 3 for the second seed.

@@ -2,7 +2,6 @@
 //! instant, the headroom read around one listing of the live holds' trees.
 
 use crate::engine::reserve::reserve;
-use crate::hooks;
 use crate::memsample::{self, ListingFailed, Sampler};
 use crate::spec::{Mib, ProcRoot, WallNs};
 use crate::state::room_of;
@@ -37,15 +36,15 @@ pub fn confirm_room(
     if holds.is_empty() {
         return Confirm::NotChecked;
     }
-    let got = confirmed(holds, reserve_cfg, now, total, headroom, |roots| {
-        sampler.footprints(roots)
-    });
+    let got = confirmed(
+        holds,
+        reserve_cfg,
+        now,
+        total,
+        memsample::headroom,
+        |roots| sampler.footprints(roots),
+    );
     verdict(need, got)
-}
-
-/// The headroom admission reads: the test hook's in a test build, else the kernel's.
-fn headroom() -> Option<Mib> {
-    hooks::headroom_override().or_else(memsample::headroom)
 }
 
 /// The headroom used and the room built from the readings `headroom`, `measure`, `headroom` in

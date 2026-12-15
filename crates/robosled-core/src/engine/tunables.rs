@@ -1,4 +1,4 @@
-//! The three values that were configuration and are constants now, with Go 0.14.0's defaults.
+//! The three values that were configuration and are constants now (PROTOCOL.md section 22).
 //! In a build with test hooks the readings `CalmS`, `PostKillS` and `TrimWindowS` replace them,
 //! as the suite's configuration file once did; these functions are the only readers of those
 //! readings, so every caller of a tunable gets the same value without passing it.
@@ -37,9 +37,9 @@ fn tuned(name: &str, default: u64, valid: RangeInclusive<u64>) -> u64 {
 mod tests {
     use super::*;
 
-    /// With no reading set, each tunable is Go 0.14.0's default. Mutation: a calm of 15 reddens.
+    /// With no reading set, each tunable is its constant. Mutation: a calm of 15 reddens.
     #[test]
-    fn the_defaults_are_go_0_14s() {
+    fn the_defaults_are_the_constants() {
         assert_eq!([calm_s(), post_kill_s(), trim_window_s()], [10, 15, 60]);
     }
 

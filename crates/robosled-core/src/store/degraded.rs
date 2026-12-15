@@ -74,11 +74,8 @@ fn encode_shortened(mut d: Degraded) -> Result<Vec<u8>, Malformed> {
             d.first_ns.0, d.count
         );
         let over = (escaped + rest.len()).saturating_sub(MAX_BODY_BYTES).max(1);
-        let mut cut = d.reason.len().saturating_sub(over);
-        while !d.reason.is_char_boundary(cut) {
-            cut -= 1;
-        }
-        d.reason.truncate(cut);
+        let cut = d.reason.len().saturating_sub(over);
+        d.reason.truncate(d.reason.floor_char_boundary(cut));
     }
 }
 

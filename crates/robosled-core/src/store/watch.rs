@@ -19,7 +19,7 @@ use crate::watch::{Detector, RunningHold, Thresholds};
 const MAX_WATCH_BYTES: usize = 1 << 20;
 
 /// The shared watch state.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct WatchState {
     /// The wall clock of the client that took the sample, when it did; 0 with no sample.
     pub sampled_ns: WallNs,
@@ -38,23 +38,8 @@ pub struct WatchState {
     pub other: Map<String, Value>,
 }
 
-impl Default for WatchState {
-    fn default() -> WatchState {
-        WatchState {
-            sampled_ns: WallNs(0),
-            sample: None,
-            holds: Vec::new(),
-            live: Vec::new(),
-            room: 0,
-            short: Mib(0),
-            detector: Detector::default(),
-            other: Map::new(),
-        }
-    }
-}
-
-/// `watch.json` as JSON spells it, under Go's keys, before its ranges are checked. A key it
-/// lacks is the zero value; a key it does not know in `sample` is dropped.
+/// `watch.json` as JSON spells it, under the keys of PROTOCOL.md section 7.11, before its ranges
+/// are checked. A key it lacks is the zero value; a key it does not know in `sample` is dropped.
 #[derive(Default, Deserialize, Serialize)]
 #[serde(default)]
 struct Body {
@@ -78,7 +63,7 @@ struct SampleBody {
     short_mib: u64,
 }
 
-/// A reading Go writes as 0 where it is not read is left out instead.
+/// A reading the host does not report is left out rather than written as 0 (section 7.11).
 #[derive(Default, Deserialize, Serialize)]
 #[serde(default)]
 struct HostBody {
@@ -213,8 +198,11 @@ fn encode(w: &WatchState) -> Body {
     }
 }
 
-/// Whether `read` would read `w` back as it is: every value in the range `decode` and the
-/// detector's reader check, and every float finite, which JSON cannot spell otherwise.
+/// Whether `read` would decode `w` once written: every value in the range `decode` and the
+/// detector's reader check, and every float finite, which JSON cannot spell otherwise. It is not a
+/// round-trip check: a detector field `Some(HostNs(0))` under `host_ns_or_none` reads back as
+/// `None`, and a known key in `other` is written twice, so the state reads back empty. Nothing
+/// builds either.
 fn fits(w: &WatchState) -> bool {
     let finite = |f: &[f64]| f.iter().all(|f| f.is_finite());
     let hold = |h: &RunningHold| {
@@ -298,12 +286,12 @@ mod tests {
         w
     }
 
-    /// The state round-trips through a plain rename, a second write replacing the first, with
-    /// the sample under Go's keys and the unknown keys kept; one with a value out of range or not
-    /// finite, or past 1 MiB, is not written. Whatever is wrong with the file reads as the empty
-    /// state, never an error. Mutations: publish without replacement (the second write is lost);
-    /// drop the top-level unknown keys; drop the writer's share check, its finiteness check of the
-    /// detector or its size check; read a negative `sampled_ns`.
+    /// The state round-trips through a plain rename, a second write replacing the first, with the
+    /// sample under its section 7.11 keys and the unknown keys kept; one with a value out of range
+    /// or not finite, or past 1 MiB, is not written. Whatever is wrong with the file reads as the
+    /// empty state, never an error. Mutations: publish without replacement (the second write is
+    /// lost); drop the top-level unknown keys; drop the writer's share check, its finiteness check
+    /// of the detector or its size check; read a negative `sampled_ns`.
     #[test]
     fn the_state_round_trips_and_an_unreadable_one_is_empty() {
         let s = Scratch::new();

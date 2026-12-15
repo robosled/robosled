@@ -10,8 +10,7 @@ The directory is optional and its absence is normal: no admission reads it, and 
 | file | what it holds |
 |---|---|
 | `samples.jsonl`, `samples.1.jsonl` | one line per machine sample |
-| `events.jsonl`, `events.1.jsonl` | one line per event of a run, and the machine-wide `memory` line |
-| `memory.stamp` | when the machine-wide line was last claimed; no content that matters |
+| `events.jsonl`, `events.1.jsonl` | one line per event of a run |
 
 Each log is JSON lines. The tick that writes samples rotates `samples.jsonl` and `events.jsonl`,
 each to one older generation at 256 MiB, so while anything ticks the directory stays within about
@@ -20,17 +19,16 @@ that fails costs its line. A reader skips a line it cannot parse. A line's `v` r
 removed, renamed or given another meaning; a new key does not raise it, so a reader ignores the keys
 it does not know.
 
-The record holds labels (an auto-label copies the command's shape, as README's "Labels are automatic" defines it, and
-the repository's directory name, as the run log does) and process names, which are executable file
-names. A `waiting` line's `holders` carry hold names, which embed up to 32 bytes
-of a label. It holds no command line, environment or whole path, and every reason in it is a closed
-code.
+The record holds labels (an auto-label copies the command's shape, as README's "Labels are
+automatic" defines it, and the repository's directory name, as the run log does). A `waiting`
+line's `holders` carry hold names, which embed up to 32 bytes of a label. It holds no command line,
+environment or whole path, and every reason in it is a closed code.
 
 ## Clocks
 
-Every line has `time_ns`, the wall clock, which can step. A run's lines and the machine-wide ones
-also have `up_ns`, since boot and counting sleep, and `awake_ns`, the same without sleep; a sample
-has `t_ns` and `awake_ns` from the host reading. Between two lines, the sleep is the delta of `up_ns`
+Every line has `time_ns`, the wall clock, which can step. A run's lines also have `up_ns`, since
+boot and counting sleep, and `awake_ns`, the same without sleep; a sample has `t_ns` and `awake_ns`
+from the host reading. Between two lines, the sleep is the delta of `up_ns`
 less the delta of `awake_ns`, and a clock step is the delta of `time_ns` less the delta of `up_ns`.
 The boot clocks compare only within one boot.
 
@@ -40,8 +38,7 @@ The boot clocks compare only within one boot.
 - `hold` on `admitted` and `ended` is a hold of the sample lines' `jobs` and `stop`.
 - `ended.record.time_ns` is the `time_ns` of the run's line in `log/runs.jsonl`; a pass-through's
   `ended` has a `record` and no line there.
-- `memory` names no run, and a sample names only holds: join them by time, on
-  `up_ns` and `t_ns`.
+- A sample names only holds: join it to a run's lines by time, on `up_ns` and `t_ns`.
 
 ## What a reader may conclude
 
@@ -51,7 +48,6 @@ The boot clocks compare only within one boot.
 - `lost` is carried by the next line of the same process, and dies with it.
 - A run reads FORMAT before each line and writes nothing more once it has found one it cannot read,
   or after a failed release, and a fail-open run with no published hold writes nothing.
-- A gap in `memory` lines with no robosled process alive is "nothing recorded", not "nothing happened".
 
 There is no daemon: only a live robosled process records, so with none alive nothing does.
 
@@ -101,8 +97,7 @@ A sample whose reading failed reports `level` `unknown`, zero readings and `head
 
 ## `events.jsonl`
 
-One line per event of a run, written by that run. Every line has the keys below, but for the
-machine-wide `memory`, which has no `run`, `attempt`, `n` or `label`:
+One line per event of a run, written by that run. Every line has the keys below:
 
 | key | meaning |
 |---|---|
@@ -217,17 +212,6 @@ pass-through killed with its parent's group by a stop round.
 
 `live` is written every 30 s by a run outside the budget (not by a pass-through, whose memory is
 its parent's), which no sample sees: `footprint_mib` is its tree's footprint at that listing.
-
-### `memory`
-
-A machine-wide line that names no run, written on macOS at most about every 30 s: a process that
-asks claims `memory.stamp` when it is 25 s old, so two processes may each write one close together.
-Nothing is written where processes cannot be swept.
-
-| key | meaning |
-|---|---|
-| `vm` | Docker Desktop's VM process: the one running `com.docker.sailor` (Docker VMM) in the same resource coalition as a process running `com.docker.backend` (compared by executable path, not by the truncated process name): `name` (that program's name in full), `footprint_mib` (what the guest holds now, file cache included), `resident_mib`, `cpu_s`, `start_ns`, whose change is a VM restart or Resource Saver having stopped an idle VM; absent when Docker's VM is not running, when more than one process matches, or when an engine other than Docker Desktop's runs |
-| `top` | the five largest processes of the person by footprint: `name` (the process's registered name, not its truncated command name) and `footprint_mib` |
 
 ### `not_started`
 

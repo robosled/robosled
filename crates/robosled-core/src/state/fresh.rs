@@ -1,8 +1,5 @@
-use crate::memsample::PERIOD_NS;
+use crate::memsample::STALE_NS;
 use crate::spec::WallNs;
-
-/// The age past which a stored sample is none: three sampling periods, 6 s.
-const STALE_NS: i64 = 3 * PERIOD_NS;
 
 /// Whether a sample taken at `sampled`, by the wall clock, is still one at `now`: taken, not
 /// from the future, and at most 6 s old, that age included (PROTOCOL.md section 12.4).

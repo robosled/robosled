@@ -19,8 +19,9 @@ use crate::spec::{HostNs, Mib, MonoNs, Pid, ProcRoot};
 /// The watchdog's sampling period: a run ticks every 2 s.
 pub const PERIOD_NS: i64 = 2_000_000_000;
 
-/// The age past which a sample is no reading, three periods: two samples further apart are a gap.
-const STALE_NS: i64 = 3 * PERIOD_NS;
+/// The age past which a sample is no reading, three periods (6 s): two samples further apart are
+/// a gap.
+pub const STALE_NS: i64 = 3 * PERIOD_NS;
 
 /// How far the host clock and the awake clock may advance apart before the machine counts as
 /// having slept between two samples.
@@ -267,17 +268,9 @@ fn footprints_in(
         if root.pid.get() < 2 || !alive_in(procs, root) {
             return None;
         }
-        let (mut kib, mut shared) = (0u64, 0u64);
-        for pid in descendants(root.pid.get(), &children) {
-            if pid == root.pid.get() {
-                continue;
-            }
-            if let Some(u) = read(pid) {
-                kib = kib.saturating_add(u.footprint_kib);
-                shared = shared.max(u.shared_kib);
-            }
-        }
-        Some(Mib(kib.saturating_add(shared) >> 10))
+        let mut pids = descendants(root.pid.get(), &children);
+        pids.retain(|&pid| pid != root.pid.get());
+        Some(tree_sum(&pids, &read).map_or(Mib(0), |t| t.footprint))
     };
     roots.iter().map(sum).collect()
 }
@@ -317,7 +310,7 @@ pub struct HostSample {
 /// a test build the readings hook replaces the readings it names, by the Go field names.
 pub fn read_host() -> Option<HostSample> {
     let c = host::host_counters().ok()?;
-    let awake = host::awake_clock_ns();
+    let awake = host::mono_ns();
     let wall = host::host_clock_ns();
     if awake == 0 || wall == 0 {
         return None;
@@ -370,13 +363,17 @@ pub fn gap(prev: &HostSample, cur: &HostSample) -> bool {
 
 /// The memory the kernel can hand out without paging anything anonymous out (macOS), or
 /// `MemAvailable` (Linux), and there the room under this process's cgroup limits when that is
-/// smaller.
+/// smaller. In a test build the test hook's headroom replaces the kernel's.
 pub fn headroom() -> Option<Mib> {
     headroom_sample().map(|(mib, _)| mib)
 }
 
-/// The Mach fallback carries a sample marker. Live counters need no confirmation of freshness.
+/// `headroom` with the Mach fallback's sample marker. Live counters, and the test hook's headroom,
+/// need no confirmation of freshness.
 pub(crate) fn headroom_sample() -> Option<(Mib, Option<u64>)> {
+    if let Some(mib) = hooks::headroom_override() {
+        return Some((mib, None));
+    }
     #[cfg(target_os = "macos")]
     {
         let (kib, marker) = host::headroom_sample().ok()?;
@@ -432,13 +429,13 @@ pub struct DockerVm {
     pub footprint: Mib,
 }
 
-/// The programs `docker_vm` matches, by the last element of their path: Docker's backend and
+/// The programs `docker_vm_state` matches, by the last element of their path: Docker's backend and
 /// Docker VMM's VM. The kernel keeps 16 bytes of a name, which cuts both, so the path is what is
 /// compared.
 const DOCKER_BACKEND: &[u8] = b"com.docker.backend";
 const DOCKER_VM: &[u8] = b"com.docker.sailor";
 
-/// A process of the table `docker_vm` matches over: one running either program, or one that may
+/// A process of the table `docker_vm_state` matches over: one running either program, or one that may
 /// be (its kernel name says so) whose path or coalition could not be read.
 struct VmProc {
     pid: i32,
@@ -458,14 +455,6 @@ pub enum DockerVmState {
     /// A VM may run but cannot be told: more than one candidate, a process that may be one could
     /// not be read, or the table could not be listed.
     NotIdentified,
-}
-
-/// Docker Desktop's VM when `docker_vm_state` identifies it, else `None`.
-pub fn docker_vm(s: &mut Sampler) -> Option<DockerVm> {
-    match docker_vm_state(s) {
-        DockerVmState::Identified(vm) => Some(vm),
-        _ => None,
-    }
 }
 
 /// Finds Docker Desktop's VM: the one process of this user running `com.docker.sailor` in the

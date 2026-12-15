@@ -7,15 +7,13 @@ use std::ffi::OsString;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
-use robosled_sys::fs::{Dir, OpenHow};
+use robosled_sys::fs::Dir;
 
 use crate::errors::{Op, StateError};
 use crate::spec::{HoldName, TicketId};
 use crate::store::Store;
 use crate::store::layout::{Entry, LAYOUT, MAX_ENTRIES, PerJob, read_names};
-use crate::store::policy::{
-    ENTRY_CLOSED, FILE_MODE, Stray, bytes_of, check, is_tmp_name, name_matches,
-};
+use crate::store::policy::{ENTRY_CLOSED, Stray, bytes_of, check, is_tmp_name, name_matches};
 use crate::store::section::Section;
 use crate::wire::files::Order;
 use crate::wire::strict::MAX_BODY_BYTES;
@@ -33,9 +31,9 @@ pub enum Step {
     Reconciliation,
 }
 
-/// The steps at which a side file is removed, as Go 0.14 removes it, and no others: a cancel
-/// request outlives an admission, and a hold's trim request outlives its release and every
-/// reconciliation. A reset removes them all.
+/// The steps at which a side file is removed, and no others: a cancel request outlives an
+/// admission, and a hold's trim request outlives its release and every reconciliation. A reset
+/// removes them all.
 pub const fn removed_at(e: Entry) -> &'static [Step] {
     use Entry::*;
     use Step::*;
@@ -71,12 +69,12 @@ pub fn hold_id(name: &HoldName) -> Option<TicketId> {
 }
 
 /// The side files of the ticket `id`: each entry named for a ticket, by its id.
-pub fn of_ticket(id: &TicketId) -> impl Iterator<Item = (Entry, OsString)> {
+fn of_ticket(id: &TicketId) -> impl Iterator<Item = (Entry, OsString)> {
     side_files(&[PerJob::OfTicket, PerJob::OfEither], Some(id.format()))
 }
 
 /// The side files of the hold `name`: each entry named for a hold, by its id.
-pub fn of_hold(name: &HoldName) -> impl Iterator<Item = (Entry, OsString)> {
+fn of_hold(name: &HoldName) -> impl Iterator<Item = (Entry, OsString)> {
     side_files(
         &[PerJob::OfHold, PerJob::OfEither],
         hold_id(name).map(|i| i.format()),
@@ -123,19 +121,13 @@ impl Store {
         let dir = self.path.join(Entry::Order.row().name);
         let mut names = read_names(&d, &dir)?;
         names.sort();
-        let read = || OpenHow {
-            write: false,
-            create_excl: false,
-            append: false,
-            mode: FILE_MODE,
-        };
         for name in names {
             let Some(id) = TicketId::parse(name.as_bytes()) else {
                 ignored += usize::from(!is_tmp_name(name.as_bytes()));
                 continue;
             };
-            let mut o = match self.open_in(&d, Entry::Order, &name, read()) {
-                Ok(o) => o,
+            let body = match self.read_in(&d, Entry::Order, &name, MAX_BODY_BYTES) {
+                Ok((_, body)) => body,
                 Err(Stray::State(e)) => return Err(e),
                 Err(Stray::Stray) => {
                     ignored += 1;
@@ -143,8 +135,6 @@ impl Store {
                 }
                 Err(_) => continue,
             };
-            let body = o.read_body(MAX_BODY_BYTES);
-            let body = body.map_err(|e| Op::Read.at(&dir.join(&name), e))?;
             match Order::decode(&body).ok().map(|o| u64::try_from(o.order_ns)) {
                 Some(Ok(key)) => orders.push((id, key)),
                 _ => ignored += 1,
@@ -281,12 +271,11 @@ pub(crate) mod tests {
         assert_eq!(of, want);
     }
 
-    /// Each step removes the side files Go removes at it, and no others: a withdrawal every file
-    /// of its ticket; an admission all but the cancel request; a release the hold's marks but
-    /// not its trim request. Another job's files stay. Mutation: skip the `start/` row in the
-    /// walk.
+    /// Each step removes its side files, and no others: a withdrawal every file of its ticket; an
+    /// admission all but the cancel request; a release the hold's marks but not its trim request.
+    /// Another job's files stay. Mutation: skip the `start/` row in the walk.
     #[test]
-    fn each_step_removes_what_go_removes() {
+    fn each_step_removes_its_side_files_and_no_others() {
         let (t, other, h) = (id(1), id(2), hold_name(0));
         let (tn, on, hn) = (t.format(), other.format(), hold_id(&h).unwrap().format());
         let of_ticket =

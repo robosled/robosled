@@ -23,9 +23,9 @@ use crate::hooks;
 use crate::spec::{MAX_LABEL_BYTES, Mib, Untrusted};
 
 /// The largest answer to `/info` and to a container's stats, head included.
-pub const RESPONSE_MAX: usize = 1 << 20;
+const RESPONSE_MAX: usize = 1 << 20;
 /// The largest container list, head included: a name and labels for each container.
-pub const LIST_MAX: usize = 4 << 20;
+const LIST_MAX: usize = 4 << 20;
 /// The one engine whose VM is read: any other is another engine.
 const DESKTOP_OS: &[u8] = b"Docker Desktop";
 const COMPOSE_KEY: &[u8] = b"com.docker.compose.project";

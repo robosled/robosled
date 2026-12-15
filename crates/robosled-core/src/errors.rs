@@ -6,7 +6,7 @@ use crate::spec::Untrusted;
 use crate::wire::escape::escape_human;
 
 /// A state error, grouped by the classes of PROTOCOL.md section 14. A path is the bytes the system
-/// gave; [`StateError::text`] shows it escaped, as the reference client's messages were.
+/// gave; [`StateError::text`] shows it escaped.
 pub enum StateError {
     /// A location that must be absolute is not; `what` names it, as "state directory ".
     NotAbsolute {
@@ -70,7 +70,7 @@ pub enum StateError {
     Rewrite(Box<StateError>),
 }
 
-/// An operation on an entry, named as the reference client's system error named it.
+/// An operation on an entry, named in its error as `open`, `rename` or `flock`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Op {
     Open,
@@ -88,8 +88,8 @@ pub enum Op {
 }
 
 impl Op {
-    /// This operation on `path`, failed for `why`, said as the reference client's system error:
-    /// `open <path>: permission denied`, the system's reason lower-cased, without its number.
+    /// This operation on `path`, failed for `why`, said as a system error: `open <path>: permission
+    /// denied`, the system's reason lower-cased, without its number.
     pub fn at(self, path: &Path, why: impl Display) -> StateError {
         let text = why.to_string();
         let reason = text
@@ -111,10 +111,10 @@ impl Op {
 }
 
 impl StateError {
-    /// The error as a command prints it whole, with the reference client's words before it: where
-    /// the state directory could not be opened `state error: `; once it is open none before a
-    /// failed operation (`open <path>: permission denied`), and `robosled state error: ` before
-    /// any other, the policy's and a hold's rewrite's.
+    /// The error as a command prints it whole, with its prefix: where the state directory could not
+    /// be opened `state error: `; once it is open none before a failed operation (`open <path>:
+    /// permission denied`), and `robosled state error: ` before any other, the policy's and a
+    /// hold's rewrite's.
     pub fn error(&self) -> String {
         match self {
             StateError::Unopened(e) => format!("state error: {}", e.text()),
@@ -123,7 +123,7 @@ impl StateError {
         }
     }
 
-    /// The reason, in the reference client's words, with nothing before it.
+    /// The reason, with nothing before it.
     pub fn text(&self) -> String {
         use StateError::*;
         match self {
@@ -156,7 +156,7 @@ impl StateError {
             WrongOwner { path, uid, want } => {
                 format!("{} is owned by uid {uid}, not by uid {want}", shown(path))
             }
-            // The reference client refused only the write bits; a read bit is refused here too.
+            // A read bit for group or others is refused as well as a write bit (section 4.2).
             Mode { path, mode } => {
                 let open = if mode & 0o022 != 0 {
                     "group- or world-writable"
@@ -181,7 +181,7 @@ impl StateError {
     }
 }
 
-/// The type of an entry from its `st_mode`, as the reference client's `fs.FileMode` printed it.
+/// The type of an entry from its `st_mode`, as Go's `fs.FileMode` prints it.
 fn file_type(mode: u32) -> &'static str {
     match mode & 0o170_000 {
         0o040_000 => "d---------",
@@ -194,7 +194,7 @@ fn file_type(mode: u32) -> &'static str {
     }
 }
 
-/// A path as the reference client's message escaper showed it.
+/// A path as an error shows it, escaped.
 fn shown(path: &[u8]) -> String {
     escape_human(&Untrusted::new(path.to_vec()))
 }
@@ -203,11 +203,11 @@ fn shown(path: &[u8]) -> String {
 mod tests {
     use super::*;
 
-    /// A path is escaped as the reference client's messages were: its `strconv.Quote` without
-    /// the quotes, except a quote and the C escapes `\a \b \f \v`, which its message escaper left
-    /// raw and wrote as `\xNN`. Mutation: escape with `escape_debug`, and `\u{1b}` reddens.
+    /// A path is escaped as Go's `strconv.Quote` without the quotes, except a quote, which stays
+    /// raw, and the C escapes `\a \b \f \v`, written as `\xNN`. Mutation: escape with
+    /// `escape_debug`, and `\u{1b}` reddens.
     #[test]
-    fn a_path_is_shown_as_the_reference_client_showed_it() {
+    fn a_path_is_shown_escaped() {
         let rows: [(&[u8], &str); 13] = [
             (b"x\ny\x1b[31m", r"x\ny\x1b[31m"),
             (b"a\tb\r", r"a\tb\r"),

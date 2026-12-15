@@ -7,17 +7,16 @@
     clippy::cast_sign_loss
 )]
 
-pub use crate::spec::MAX_STOPS;
 use crate::spec::{Kib, Label, Mib};
 use crate::state::tail::{TAIL_FACTOR_DEN, TAIL_FACTOR_NUM, TAIL_MAX_WINDOW_S, TAIL_MIN_WINDOWS};
 use crate::store::runlog::RunRecord;
 
 /// How many of a label's latest counted runs its need rests on.
-pub const WINDOW_RUNS: usize = 20;
+const WINDOW_RUNS: usize = 20;
 /// How far under its peak a run's figure may fall: 1 GiB.
-pub const SUSTAIN_CAP: Kib = Kib(1 << 20);
+const SUSTAIN_CAP: Kib = Kib(1 << 20);
 /// How many runs of a window must report their CPU time before the label has a typical one.
-pub const MIN_CPU_RUNS: usize = 10;
+const MIN_CPU_RUNS: usize = 10;
 
 /// One label's counted runs: labelled, not run outside the budget, not stopped.
 #[derive(Clone, Debug, PartialEq)]

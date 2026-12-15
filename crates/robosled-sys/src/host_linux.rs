@@ -105,6 +105,7 @@ pub fn wall_ns() -> i64 {
     clock_ns(ClockId::Realtime)
 }
 
+/// `CLOCK_MONOTONIC`, which stops while the machine sleeps.
 pub fn mono_ns() -> u64 {
     u64::try_from(clock_ns(ClockId::Monotonic)).unwrap_or(0)
 }
@@ -112,11 +113,6 @@ pub fn mono_ns() -> u64 {
 /// `CLOCK_BOOTTIME`, which counts the time the machine slept.
 pub fn host_clock_ns() -> u64 {
     u64::try_from(clock_ns(ClockId::Boottime)).unwrap_or(0)
-}
-
-/// `CLOCK_MONOTONIC`, which stops while the machine sleeps.
-pub fn awake_clock_ns() -> u64 {
-    u64::try_from(clock_ns(ClockId::Monotonic)).unwrap_or(0)
 }
 
 fn clock_ns(id: ClockId) -> i64 {
@@ -367,8 +363,8 @@ mod tests {
         assert_eq!(r.psi_cpu_some_us.is_some(), cpu_stall);
         assert!(ncpu() >= 1);
         assert!(wall_ns() > 1_700_000_000_000_000_000);
-        let awake = awake_clock_ns();
-        assert!(host_clock_ns() >= awake && mono_ns() > 0);
+        let awake = mono_ns();
+        assert!(host_clock_ns() >= awake && awake > 0);
     }
 
     #[test]

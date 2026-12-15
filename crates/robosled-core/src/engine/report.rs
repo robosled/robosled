@@ -10,13 +10,13 @@ use std::os::fd::AsFd;
 use std::os::unix::ffi::OsStrExt;
 use std::time::Duration;
 
-use robosled_sys::fs::{Dir, OpenHow, try_lock_exclusive};
+use robosled_sys::fs::{OpenHow, try_lock_exclusive};
 use serde::{Deserialize, Serialize};
 
 use crate::config::{self, Config, Machine, Mode};
 use crate::engine::Engine;
 use crate::engine::decide::Clock;
-use crate::engine::gate::{GateReason, calm_left};
+use crate::engine::gate::{GateReason, calm_left, host_now};
 use crate::engine::reserve::{expected_wait, left_s, reserve, room};
 use crate::errors::{Op, StateError};
 use crate::memsample::Sampler;
@@ -29,7 +29,7 @@ use crate::store::format::FormatState;
 use crate::store::r#gen::Gen;
 use crate::store::holds::{LiveHold, probe_named};
 use crate::store::layout::{Entry, read_names};
-use crate::store::policy::{FILE_MODE, Stray};
+use crate::store::policy::Stray;
 use crate::store::side::hold_id;
 use crate::store::{Count, Ignored, Store, count};
 use crate::watch::{Level, RunningHold, stop_preview};
@@ -93,6 +93,15 @@ pub struct MemView {
 }
 
 impl MemView {
+    /// The room of a request: `real_room` for a container request, else `room`.
+    pub fn room_for(&self, real_memory: bool) -> Option<i64> {
+        if real_memory {
+            self.real_room
+        } else {
+            self.room
+        }
+    }
+
     /// `outside` as a whole percent of the machine, rounded down.
     pub fn outside_pct(&self) -> Option<u64> {
         let pct = |o: Mib| u128::from(o.0) * 100 / u128::from(self.total.0.max(1));
@@ -269,7 +278,7 @@ pub fn measured(b: &Hold, now: WallNs) -> bool {
 /// Whether the need of `b` follows what its run uses rather than the need it asked: its body
 /// carries that need, which its run writes while it follows its footprint over a learned window
 /// or after a trim, with a target or without.
-pub fn follows(b: &Hold) -> bool {
+fn follows(b: &Hold) -> bool {
     b.asked > Mib(0)
 }
 
@@ -354,13 +363,6 @@ struct Queued {
     refreshed_ns: i64,
     dead: bool,
 }
-
-pub(crate) const READ: OpenHow = OpenHow {
-    write: false,
-    create_excl: false,
-    append: false,
-    mode: FILE_MODE,
-};
 
 impl Snapshot {
     /// A waiter's view at `now`: the queue alone, its tickets added by the caller, with the cancel
@@ -542,13 +544,7 @@ impl Engine {
             let name = h.name.format();
             h.body.as_ref().is_some_and(|b| b.victim) && name.is_some_and(|n| d.stop.contains(&n))
         };
-        // The sample's host clock carried to now by its age (PROTOCOL.md section 7.11).
-        let age = now.wall.0.saturating_sub(watch.sampled_ns.0);
-        let host_now = watch
-            .sample
-            .as_ref()
-            .map_or(0, |s| s.wall_ns.0)
-            .saturating_add_signed(age);
+        let host_now = u64::try_from(host_now(&watch, now.wall)).unwrap_or(u64::MAX);
         // A sample's job is a running hold only while its hold is live and its run still measures
         // it (PROTOCOL.md section 23.3): a run that ended after the sample counts no more.
         let running = |j: &RunningHold| {
@@ -601,15 +597,19 @@ fn queue(st: &Store, malformed: &mut usize) -> Result<Vec<Queued>, StateError> {
         let Some(name) = TicketName::parse(file.as_bytes()) else {
             continue;
         };
-        let Some((body, refreshed_ns, dead)) = read_in(st, &d, Entry::Queue, &file, true)? else {
+        let read = st.read_in(&d, Entry::Queue, &file, MAX_BODY_BYTES);
+        let Some((o, body)) = Stray::or_none(read)? else {
             continue;
         };
+        let dead = probe_named(&o.file, || {
+            st.path().join(Entry::Queue.row().name).join(&file)
+        })?;
         count(Count::Decode);
         match Ticket::decode(&body) {
             Ok(body) => out.push(Queued {
                 name,
                 body,
-                refreshed_ns,
+                refreshed_ns: o.stat.mtime_ns,
                 dead,
             }),
             Err(_) => *malformed += 1,
@@ -651,52 +651,19 @@ fn starts(st: &Store) -> Result<Vec<StartRequest>, StateError> {
         let Some(id) = TicketId::parse(file.as_bytes()) else {
             continue;
         };
-        let body = read_entry(st, Entry::Start, &file, false)?;
-        let requested = body.and_then(|b| Cancel::decode(&b.0).ok());
+        let body = Stray::or_none(st.read_entry(Entry::Start, &file, MAX_BODY_BYTES))?;
+        let requested = body.and_then(|(_, b)| Cancel::decode(&b).ok());
         let requested_ns = requested.map(|c| c.requested_ns).filter(|t| t.0 > 0);
         out.push(StartRequest { id, requested_ns });
     }
     Ok(out)
 }
 
-/// The entry `name` of `e`, read whole up to a body's bound, its mtime and, with `probe_it`,
-/// whether it is dead: its lock taken by this read, and released at once. `None` when it is gone
-/// or a stray.
-pub(crate) fn read_entry(
-    st: &Store,
-    e: Entry,
-    name: &OsStr,
-    probe_it: bool,
-) -> Result<Option<(Vec<u8>, i64, bool)>, StateError> {
-    let d = st.existing_dir(e)?;
-    d.map_or(Ok(None), |d| read_in(st, &d, e, name, probe_it))
-}
-
-/// `read_entry` through `d`, the directory `e` as `existing_dir` checked it.
-fn read_in(
-    st: &Store,
-    d: &Dir,
-    e: Entry,
-    name: &OsStr,
-    probe_it: bool,
-) -> Result<Option<(Vec<u8>, i64, bool)>, StateError> {
-    let path = || st.path().join(e.row().name).join(name);
-    let mut o = match st.open_in(d, e, name, READ) {
-        Ok(o) => o,
-        Err(Stray::State(err)) => return Err(err),
-        Err(_) => return Ok(None),
-    };
-    let body = o.read_body(MAX_BODY_BYTES);
-    let body = body.map_err(|err| Op::Read.at(&path(), err))?;
-    let dead = probe_it && probe_named(&o.file, path)?;
-    Ok(Some((body, o.stat.mtime_ns, dead)))
-}
-
 /// Whether a client is inside the section now, by one probe of `admit.lock` that never creates
 /// it, and what its body records, tolerating one that is missing or malformed.
 fn section_info(st: &Store) -> Result<SectionInfo, StateError> {
     let path = st.path().join(Entry::AdmitLock.row().name);
-    let held = match st.open_entry(Entry::AdmitLock, OsStr::new(""), READ) {
+    let held = match st.open_entry(Entry::AdmitLock, OsStr::new(""), OpenHow::READ) {
         Ok(o) => !try_lock_exclusive(o.file.as_fd()).map_err(|e| Op::Flock.at(&path, e))?,
         Err(Stray::State(e)) => return Err(e),
         Err(_) => false,

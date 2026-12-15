@@ -375,9 +375,9 @@ mod tests {
         events.wait(Some(Duration::from_secs(5))).unwrap()
     }
 
-    /// The k-th event comes no earlier than k periods after arming, and events keep coming for
-    /// the whole second. A wake late by more than a period folds the expirations it missed into
-    /// one event, as Go's ticker drops ticks for a slow reader, so a count has no lower bound.
+    /// The k-th event comes no earlier than k periods after arming, and events keep coming for the
+    /// whole second. A wake late by more than a period folds the expirations it missed into one
+    /// event, so a count has no lower bound.
     #[test]
     fn a_100_ms_timer_keeps_its_schedule_for_a_second() {
         let (period, slack) = (Duration::from_millis(100), Duration::from_millis(5));

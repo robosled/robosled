@@ -22,7 +22,7 @@ use crate::wire::escape::escape_json_line;
 /// The longest line, LF included.
 pub const MAX_RUN_LINE: usize = 4096;
 /// The size at which `runs.jsonl` is rotated to the older generation.
-pub const ROTATE_RUN_LOG_AT: u64 = 10 << 20;
+const ROTATE_RUN_LOG_AT: u64 = 10 << 20;
 /// The most of one generation a reader reads: its end, from the first whole line in it.
 const MAX_READ: u64 = 16 << 20;
 const RUN_LOG: &str = "runs.jsonl";
@@ -207,11 +207,8 @@ impl RunRecord {
                 return None;
             }
             // Drop at least the excess; escaping can make the next pass shorter than needed.
-            let mut cut = r.fail_open.len().saturating_sub(b.len() - MAX_RUN_LINE);
-            while !r.fail_open.is_char_boundary(cut) {
-                cut -= 1;
-            }
-            r.fail_open.truncate(cut);
+            let cut = r.fail_open.len().saturating_sub(b.len() - MAX_RUN_LINE);
+            r.fail_open.truncate(r.fail_open.floor_char_boundary(cut));
         }
     }
 }

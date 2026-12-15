@@ -13,7 +13,7 @@ use crate::errors::{Op, StateError};
 use crate::store::Store;
 use crate::store::holds::probe_named;
 use crate::store::layout::{Entry, LAYOUT, MAX_ENTRIES, read_names};
-use crate::store::policy::{FILE_MODE, Stray, name_matches};
+use crate::store::policy::{Stray, name_matches};
 use crate::store::section::Busy;
 
 /// How long a reset waits for the section.
@@ -69,13 +69,7 @@ impl Store {
         let mut live = Vec::new();
         for (e, d, path, names) in listed.iter().filter(|l| l.0.row().lock_carrying) {
             for name in names.iter().filter(|n| name_matches(*e, n.as_bytes())) {
-                let how = OpenHow {
-                    write: false,
-                    create_excl: false,
-                    append: false,
-                    mode: FILE_MODE,
-                };
-                let o = match self.open_in(d, *e, name, how) {
+                let o = match self.open_in(d, *e, name, OpenHow::READ) {
                     Ok(o) => o,
                     Err(Stray::State(err)) => return Err(State(err)),
                     Err(_) => continue, // gone, or a stray no client owns
@@ -175,8 +169,8 @@ mod tests {
         std::fs::write(p, b"{}").unwrap();
     }
 
-    /// A reset of a directory that says format 7 removes the entries of the directories of jobs
-    /// (dead ones, a stray, a temporary), the shared files and the leftovers of the older
+    /// A reset of a store of another format removes the entries of the directories of jobs
+    /// (dead ones, a stray, a temporary), the shared files and the leftovers of an older
     /// format, writes format 8, and keeps `admit.lock`'s inode, the configuration, the run log
     /// and telemetry, a temporary of the state directory and a name it does not know. It opens
     /// each of the seven directories of jobs once. Mutations: remove `log/`; probe each ticket and

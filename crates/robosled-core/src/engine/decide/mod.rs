@@ -16,7 +16,6 @@ use crate::engine::gate::Gate;
 use crate::engine::report::{Snapshot, TicketView, WaitReason};
 use crate::engine::reserve::expected_wait;
 use crate::spec::{HostNs, MonoNs, Request, TicketId, WallNs};
-use crate::watch::Level;
 
 use history::key;
 pub use history::{History, STALL_AFTER_NS};
@@ -24,7 +23,7 @@ pub use history::{History, STALL_AFTER_NS};
 /// How many tickets at the front of the queue every election watches besides those it examines,
 /// so that every waiter's timer on a stopped head runs while a live ticket nearer to it ends its
 /// examination.
-pub const FRONT_WINDOW: usize = 4;
+const FRONT_WINDOW: usize = 4;
 
 /// The clocks of one decision, read once by its caller.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,11 +91,11 @@ pub enum Decision {
 ///   other waiter enters the section and decides again there; what this call returns for it is
 ///   the attempt on this snapshot, and changes nothing of the history beyond the election;
 /// - inside the section, the attempt, which starts no pass: an absence since the election counts
-///   as time watched, as the reference client counts it;
+///   as time watched;
 /// - step 1c: a quiet hold holds every request back;
 /// - steps 2 to 4: with a hold live and the headroom known, a request over the room waits; a
 ///   container request's room leaves the holds out; with none, a headroom known and below the
-///   reserve holds the idle start back (step 7);
+///   reserve holds the idle start back (step 4);
 /// - step 5, unless a container request with a hold live: the re-election, from the front of the
 ///   queue, to the first ticket ahead that is neither dead nor STALLED, one never observed
 ///   counting as live; the waiter waits behind it unless it may pass it (section 10.3);
@@ -191,13 +190,13 @@ fn elect(
     head
 }
 
-/// Steps 1c to 4 and step 7's wait of an attempt, which read neither the tickets nor the watch
-/// state: why a quiet hold, a room known and too short with a hold live, or with none a known
-/// headroom below the reserve, holds `req` back.
+/// Steps 1c to 4 of an attempt, the idle rule's wait included, which read neither the tickets nor
+/// the watch state: why a quiet hold, a room known and too short with a hold live, or with none a
+/// known headroom below the reserve, holds `req` back.
 pub fn held_back(snap: &Snapshot, req: &Request) -> Option<WaitReason> {
     let mem = snap.mem.as_ref();
-    let room = mem.and_then(|m| if req.real_memory { m.real_room } else { m.room });
-    if snap.holds.iter().any(|v| v.quiet) {
+    let room = mem.and_then(|m| m.room_for(req.real_memory));
+    if quiet_live(snap) {
         return Some(WaitReason::Quiet);
     }
     let short = match snap.live.is_empty() {
@@ -214,19 +213,23 @@ pub fn held_back(snap: &Snapshot, req: &Request) -> Option<WaitReason> {
 /// starts the head whatever its need, so this may be less than an admission takes.
 pub fn admits(snap: &Snapshot) -> Option<i64> {
     let room = snap.mem.as_ref()?.room?;
-    let w = &snap.watch;
-    let level = w.fresh && matches!(w.level, Level::Yellow | Level::Red | Level::Floor);
+    let level = snap.watch.fresh && snap.watch.level.holds_starts();
     let held = (snap.tickets.iter().any(|t| t.position != 0))
-        || snap.holds.iter().any(|v| v.quiet)
+        || quiet_live(snap)
         || (level && !snap.live.is_empty());
     Some(if held { 0 } else { room.max(0) })
+}
+
+/// Whether a hold marked quiet is live (step 1c).
+fn quiet_live(snap: &Snapshot) -> bool {
+    snap.holds.iter().any(|v| v.quiet)
 }
 
 /// Steps 1c to 6a of an admission attempt on `snap`.
 fn attempt(snap: &Snapshot, me: &Observer, ahead: &[TicketView], h: &mut History) -> Decision {
     let (req, idle) = (&me.request, snap.live.is_empty());
     let mem = snap.mem.as_ref();
-    let room = mem.and_then(|m| if req.real_memory { m.real_room } else { m.room });
+    let room = mem.and_then(|m| m.room_for(req.real_memory));
     if let Some(why) = held_back(snap, req) {
         return Decision::Wait(why, None);
     }

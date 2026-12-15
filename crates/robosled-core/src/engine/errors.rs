@@ -83,7 +83,7 @@ pub struct Stopped {
 }
 
 impl Stopped {
-    /// That the command was stopped and not restarted, for `cause`, as the reference client said.
+    /// That the command was stopped and not restarted, for `cause`.
     fn text(&self, cause: &str) -> String {
         let ask = "; the whole machine ran out of memory (swap nearly full); free memory outside \
                    robosled (close something)";
