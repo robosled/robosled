@@ -30,6 +30,7 @@ use robosled_core::watch::{self, Detector, Level, NoRound, RunningHold};
 use robosled_core::wire::bodies::Hold;
 use robosled_core::wire::strict::MAX_BODY_BYTES;
 use robosled_sys::host::TelemetryReadings;
+use robosled_sys::signal::SIGKILL;
 use robosled_sys::spawn::Child;
 
 use super::peak::Peak;
@@ -44,7 +45,6 @@ const SECTION_BOUND: Duration = Duration::from_millis(500);
 /// A stored sample younger than this is this period's: a period less a quarter, so that runs
 /// ticking every 2 s never leave the next sample 4 s away.
 const SAMPLE_AGE_NS: i64 = PERIOD_NS - PERIOD_NS / 4;
-const SIGKILL: i32 = 9;
 const NO_TIME: TreeTimes = TreeTimes {
     user_ns: 0,
     sys_ns: 0,

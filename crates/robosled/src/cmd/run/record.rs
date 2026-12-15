@@ -22,6 +22,7 @@ use robosled_core::store::runlog::RunRecord;
 use robosled_core::telemetry::{Event, Fields, Recorder};
 use robosled_core::watch::{self, Level, Thresholds};
 use robosled_core::wire::names::TicketName;
+use robosled_sys::signal::SIGKILL;
 use robosled_sys::spawn::Usage;
 use serde_json::json;
 
@@ -37,7 +38,6 @@ const ROTATE_WAIT: Duration = Duration::from_secs(2);
 const MAX_WINDOW_S: f64 = 86_400.0;
 /// The most holders a `waiting` line lists, so that it fits a line.
 const MAX_HOLDERS: usize = 16;
-const SIGKILL: i32 = 9;
 
 /// What one attempt's command did: its status, its start by the monotonic clock and its usage
 /// from the reap (`None` for a command that never started), and what its ticks measured.

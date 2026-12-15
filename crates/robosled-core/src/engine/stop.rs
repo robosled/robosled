@@ -69,6 +69,7 @@ mod tests {
     use std::ffi::OsStr;
     use std::time::{Duration, Instant};
 
+    use robosled_sys::signal::SIGTERM;
     use robosled_sys::spawn::{Child, Exit, Group, Search, SpawnSpec};
 
     use super::*;
@@ -79,8 +80,6 @@ mod tests {
     use crate::store::policy::tests::{Scratch, ok};
     use crate::store::section::tests::{WAIT, entered};
     use crate::wire::files::Format;
-
-    const SIGTERM: i32 = 15;
 
     /// A `/bin/sleep 60` of this test's own, the only process it signals; dropped, it is killed
     /// and reaped within 10 s.

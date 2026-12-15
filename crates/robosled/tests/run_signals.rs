@@ -18,18 +18,11 @@ use std::process::Command;
 use std::time::Duration;
 
 use robosled_sys::fs::try_lock_exclusive;
+use robosled_sys::signal::{SIGCONT, SIGTSTP};
 use robosled_sys::spawn::{Child, Exit, Group, Search, SpawnSpec};
 use support::{BIN, Killed, Scratch, until, within};
 
 const SIGNALS: [(i32, &str); 4] = [(2, "INT"), (3, "QUIT"), (15, "TERM"), (1, "HUP")];
-#[cfg(target_os = "macos")]
-const SIGTSTP: i32 = 18;
-#[cfg(target_os = "linux")]
-const SIGTSTP: i32 = 20;
-#[cfg(target_os = "macos")]
-const SIGCONT: i32 = 19;
-#[cfg(target_os = "linux")]
-const SIGCONT: i32 = 18;
 
 impl Scratch {
     fn path(&self, name: &str) -> PathBuf {

@@ -3,6 +3,8 @@
 use std::io::{ErrorKind, Stdin, Write};
 use std::process::ExitCode;
 
+use robosled_sys::signal::SIGPIPE;
+
 /// How an invocation ends; `code` gives each one's number. `Degraded` is `status` and `doctor`
 /// saying that runs fail open, `Problem` is `doctor`, `stats`, `report` or `setup` finding a
 /// problem, `Child` the command's own exit code and `ChildSignal` the signal that killed it.
@@ -21,9 +23,6 @@ pub enum ExitStatus {
     Child(i32),
     ChildSignal(i32),
 }
-
-/// SIGPIPE's number, the same on macOS and Linux.
-const SIGPIPE: i32 = 13;
 
 impl ExitStatus {
     /// The process's exit code; a child's status outside what a process can exit with is 70.

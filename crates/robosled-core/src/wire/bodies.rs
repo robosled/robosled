@@ -102,6 +102,47 @@ impl Ticket {
 }
 
 impl Hold {
+    /// The body a hold is published with: what its request says, and nothing measured, stopped,
+    /// trimmed or forced yet.
+    pub fn fresh(
+        label: Label,
+        pid: Pid,
+        start_ns: WallNs,
+        arrival_ns: WallNs,
+        need: Mib,
+        typical_s: u64,
+        pool_from: Option<PoolName>,
+    ) -> Hold {
+        Hold {
+            label,
+            pid,
+            start_ns,
+            arrival_ns,
+            need,
+            typical_s,
+            stops: 0,
+            footprint: Mib(0),
+            d_user_ns: Ns(0),
+            d_sys_ns: Ns(0),
+            d_page_wait_ns: Ns(0),
+            normal_share: 0.0,
+            sampled_ns: WallNs(0),
+            victim: false,
+            learned: false,
+            child_exited: false,
+            cpu_ns: Ns(0),
+            typical_cpu_s: 0.0,
+            stall_ewma: 0.0,
+            container: false,
+            no_cpu_s: 0,
+            asked: Mib(0),
+            trimmed: false,
+            target: None,
+            forced: false,
+            pool_from,
+        }
+    }
+
     /// Reads the body of the hold named `name`. A body whose `pid` or `start_ns` is not the
     /// name's is malformed (PROTOCOL.md section 7.4), and so is one whose pid no name can carry.
     pub fn decode(b: &[u8], name: &HoldName) -> Result<Self, Malformed> {

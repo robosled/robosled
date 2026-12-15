@@ -16,6 +16,7 @@ use robosled_core::needs::Where;
 use robosled_core::spec::{PoolName, WallNs};
 use robosled_core::wire::names::TicketName;
 use robosled_sys::event::EventLoop;
+use robosled_sys::signal::SIGKILL;
 use robosled_sys::spawn::{Child, Exit, Group, Search, SpawnSpec, set_nonblocking};
 use serde_json::json;
 
@@ -37,7 +38,6 @@ pub(super) const BEAT_EVERY: Duration = Duration::from_secs(5);
 /// A failed peer is skipped this long by the run, doubled after each further failure.
 const BACKOFF: Duration = Duration::from_secs(60);
 const BACKOFF_MAX: Duration = Duration::from_secs(600);
-const SIGKILL: i32 = 9;
 /// What a line about `[pool]` starts with.
 const IN_CONFIG: &str = "robosled: [pool] in config.toml";
 /// With its wait here unknown, a run goes to a peer only after waiting this long.

@@ -6,6 +6,11 @@ use std::io;
 use std::mem::MaybeUninit;
 use std::sync::OnceLock;
 
+/// The signals robosled sends, catches or emulates, as this system numbers them.
+pub use libc::{
+    SIGCONT, SIGHUP, SIGINT, SIGKILL, SIGPIPE, SIGQUIT, SIGTERM, SIGTSTP, SIGTTIN, SIGTTOU,
+};
+
 /// A signal mask.
 pub struct SigSet(libc::sigset_t);
 

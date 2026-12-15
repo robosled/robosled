@@ -10,6 +10,7 @@ use std::os::unix::net::UnixStream;
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use robosled_sys::signal::SIGKILL;
 use robosled_sys::spawn::{Child, Exit, Group, Search, SpawnError, SpawnSpec};
 
 use crate::errors::StateError;
@@ -43,8 +44,6 @@ const READ_WAIT: Duration = Duration::from_millis(50);
 
 /// How long a killed getent is waited for before it is left to the system.
 const KILL_WAIT: Duration = Duration::from_secs(1);
-
-const SIGKILL: i32 = 9;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Paths {

@@ -9,7 +9,7 @@ use robosled_core::engine::Engine;
 use robosled_core::engine::env::child_env;
 use robosled_core::engine::errors::{Open, Refusal};
 use robosled_core::engine::failopen::fail_open_for;
-use robosled_core::spec::{HoldName, Mib, Ns, Pid, Request, WallNs, format_mib};
+use robosled_core::spec::{HoldName, Mib, Pid, Request, WallNs, format_mib};
 use robosled_core::store::Store;
 use robosled_core::store::publish::HoldLock;
 use robosled_core::store::section::Busy;
@@ -156,34 +156,8 @@ fn publish(
     let pid = Pid::new(std::process::id().into());
     let pid = pid.ok_or(("the process id is out of range".to_owned(), false))?;
     let now = WallNs(store.now_ns().0.max(0));
-    let body = Hold {
-        label: req.label.clone(),
-        pid,
-        start_ns: now,
-        arrival_ns: now,
-        need: Mib(0),
-        typical_s: req.typical_s,
-        stops: 0,
-        footprint: Mib(0),
-        d_user_ns: Ns(0),
-        d_sys_ns: Ns(0),
-        d_page_wait_ns: Ns(0),
-        normal_share: 0.0,
-        sampled_ns: WallNs(0),
-        victim: false,
-        learned: false,
-        child_exited: false,
-        cpu_ns: Ns(0),
-        typical_cpu_s: 0.0,
-        stall_ewma: 0.0,
-        container: false,
-        no_cpu_s: 0,
-        asked: Mib(0),
-        trimmed: false,
-        target: None,
-        forced: false,
-        pool_from: req.pool_from.clone(),
-    };
+    let (label, pool_from) = (req.label.clone(), req.pool_from.clone());
+    let body = Hold::fresh(label, pid, now, now, Mib(0), req.typical_s, pool_from);
     let hold = sec.publish_hold(&body).map_err(|e| (e.text(), false))?;
     let _ = sec.bump_gen();
     let recorded = degraded.then(|| sec.write_degraded(reason).err()).flatten();

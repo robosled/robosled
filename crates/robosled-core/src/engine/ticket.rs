@@ -23,7 +23,7 @@ use crate::engine::report::{Snapshot, TicketView, WaitReason, hold_view, mem_vie
 use crate::errors::{Op, StateError};
 use crate::hooks::{self, point};
 use crate::memsample::Sampler;
-use crate::spec::{Mib, MonoNs, Ns, Pid, Request, TicketId, Untrusted, WallNs};
+use crate::spec::{Mib, MonoNs, Pid, Request, TicketId, Untrusted, WallNs};
 use crate::store::format::FormatState;
 use crate::store::holds::{LiveHold, probe};
 use crate::store::layout::{Entry, read_names};
@@ -495,33 +495,20 @@ impl<'e> Ticket<'e> {
             let detail = "the process id is out of range".into();
             Refusal::Strict(StateError::Machine { detail })
         })?;
-        let body = Hold {
-            label: req.label.clone(),
+        let (label, pool_from) = (req.label.clone(), req.pool_from.clone());
+        let start = WallNs(now.0.max(0));
+        let fresh = Hold::fresh(
+            label,
             pid,
-            start_ns: WallNs(now.0.max(0)),
-            arrival_ns: self.arrival,
-            need: req.need,
-            typical_s: req.typical_s,
-            stops: 0,
-            footprint: Mib(0),
-            d_user_ns: Ns(0),
-            d_sys_ns: Ns(0),
-            d_page_wait_ns: Ns(0),
-            normal_share: 0.0,
-            sampled_ns: WallNs(0),
-            victim: false,
-            learned: false,
-            child_exited: false,
-            cpu_ns: Ns(0),
-            typical_cpu_s: 0.0,
-            stall_ewma: 0.0,
-            container: false,
-            no_cpu_s: 0,
-            asked: Mib(0),
-            trimmed: false,
-            target: None,
+            start,
+            self.arrival,
+            req.need,
+            req.typical_s,
+            pool_from,
+        );
+        let body = Hold {
             forced: how == How::Forced,
-            pool_from: req.pool_from.clone(),
+            ..fresh
         };
         let (name, hold) = sec.publish_hold(&body).map_err(Refusal::Strict)?;
         // A mark lost to a state error fails open, and what stays of the ticket is dead.
