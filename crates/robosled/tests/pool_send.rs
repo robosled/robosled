@@ -217,7 +217,7 @@ fn caller_stopped_loses_run() {
     until("started", || stdout(&run).starts_with("started"));
     let pid = run.child.borrow().id().to_string();
     assert!(kill("-STOP", &pid));
-    std::fs::write(peer.0.join("hooks/realtime-offset"), "31s").unwrap();
+    peer.hook("realtime-offset", "31s");
     until("the lease's end there", || peer.hold_of("t").is_none());
     assert!(kill("-CONT", &pid));
     assert_eq!(run.exited(BOUND), Some(69), "{}", run.stderr());
@@ -302,7 +302,7 @@ fn slow_pack_keeps_lease() {
     while !h.s.0.join("pack-done").exists() {
         std::thread::sleep(Duration::from_secs(1));
         offset += 1;
-        std::fs::write(peer.0.join("hooks/realtime-offset"), format!("{offset}s")).unwrap();
+        peer.hook("realtime-offset", &format!("{offset}s"));
     }
     assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
     assert_eq!(gos(&h), 1);
