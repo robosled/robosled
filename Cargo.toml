@@ -6,7 +6,7 @@ resolver = "3"
 members = ["crates/robosled-sys", "crates/robosled-core", "crates/robosled"]
 
 [workspace.package]
-version = "1.0.0"
+version = "1.0.1"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"

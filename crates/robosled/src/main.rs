@@ -79,7 +79,7 @@ mod tests {
     const LINES: &str = "
         help => 0 | robosled: a memory-aware queue for the heavy commands coding agents run in parallel |
         run --help => 0 | usage: robosled run --restart=yes|no [--mem SIZE] [--label L] [--timeout D] |
-        version => 0 | robosled 1.0.0 (protocol formats: 8) |
+        version => 0 | robosled 1.0.1 (protocol formats: 8) |
         => 64 |  | robosled: a memory-aware queue for the heavy commands coding agents run in parallel
         run --refusal-code 70 -- true => 64 |  | robosled: invalid option '--refusal-code'
         run --noESC[31m -- true => 64 |  | robosled: invalid option '--no\\x1b[31m'
