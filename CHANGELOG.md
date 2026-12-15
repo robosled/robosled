@@ -6,7 +6,7 @@ All notable changes to this project are recorded here. The format follows
 CLI surface are frozen, and a change that breaks either waits for `v2.0.0`; before it, a minor
 release could change anything, and this file says what it changed.
 
-## Unreleased
+## v1.0.1 (2026-12-15)
 
 ### Fixed
 
@@ -20,6 +20,9 @@ release could change anything, and this file says what it changed.
   and the next run of the same label.
 - On Linux, a run sent to another machine of the pool could carry a file's staged contents instead
   of an edit of the same size made in the second of its `git add`; it now carries the edit.
+- Two `pool send` runs by the same user at once could ship a snapshot without the user's index, or
+  an empty tree, when the index file was more than an hour old: the cleanup of old snapshot files
+  removed the new copy. It now judges a file by when it was written.
 - On macOS, a nested run whose inherited `ROBOSLED_HOLD` names another user's process, with this
   run not below it, now queues as an ordinary request instead of passing through.
 
