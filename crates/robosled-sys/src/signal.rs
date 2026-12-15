@@ -1,5 +1,6 @@
 //! What robosled inherited from the process that started it: the signal mask, and which
-//! signals were ignored. The spawn primitive gives a child back exactly this.
+//! signals were ignored. The spawn primitive gives a child back exactly this, but for SIGCHLD,
+//! which a child gets at its default even when robosled inherited it ignored.
 
 use std::io;
 use std::mem::MaybeUninit;
@@ -83,19 +84,16 @@ extern "C" fn record() {
 /// It stops a parent that starts robosled with SIGCHLD ignored from having the kernel reap
 /// robosled's children: their exit status and usage would be lost, and their pids freed while
 /// robosled can still signal them. A command robosled starts then gets SIGCHLD at its default.
+/// `SA_NOCLDWAIT` cannot be inherited: Linux clears the flags of every action on exec, and macOS
+/// clears its no-zombies flag.
 fn reset_sigchld() {
+    if !is_ignored(libc::SIGCHLD) {
+        return;
+    }
     // SAFETY: a zeroed sigaction is a valid value: integers, a handler address and a mask.
     let mut act: libc::sigaction = unsafe { std::mem::zeroed() };
-    // SAFETY: a null new action only reads the current one into `act`, which is valid for writes.
-    if unsafe { libc::sigaction(libc::SIGCHLD, std::ptr::null(), &mut act) } != 0 {
-        return;
-    }
-    if act.sa_sigaction != libc::SIG_IGN && act.sa_flags & libc::SA_NOCLDWAIT == 0 {
-        return;
-    }
     act.sa_sigaction = libc::SIG_DFL;
-    act.sa_flags &= !libc::SA_NOCLDWAIT;
-    // SAFETY: `act` is the current action with the default handler; a null old action is allowed.
+    // SAFETY: `act` is valid for reads; a null old action is allowed.
     unsafe { libc::sigaction(libc::SIGCHLD, &act, std::ptr::null_mut()) };
 }
 
