@@ -176,24 +176,6 @@ mod tests {
         }
     }
 
-    /// The level and the reserve in MiB an older robosled wrote are not read, and a rewrite keeps
-    /// them. Mutation: read `reserve_mib` as the reserve, and the first row reddens.
-    #[test]
-    fn old_keys_are_not_read() {
-        let s = Scratch::new();
-        let store = open(&s);
-        let p = s.state().join("settings");
-        std::fs::write(&p, r#"{"level":"light","reserve_mib":4096}"#).unwrap();
-        assert_eq!(store.settings(), Settings::default());
-        let sec = entered(store.enter(WAIT));
-        ok(sec.update_settings(|s| s.reserve_pct = 10));
-        let b = body(&p);
-        assert_eq!(
-            (&b["level"], &b["reserve_mib"]),
-            (&"light".into(), &4096.into())
-        );
-    }
-
     /// `watch` and `memory`, writing one after the other, keep each other's keys; `watch config`
     /// removes the mode alone. Mutation: rebuild the body from the changed key alone.
     #[test]

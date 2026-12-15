@@ -169,8 +169,8 @@ mod tests {
         std::fs::write(p, b"{}").unwrap();
     }
 
-    /// A reset of a directory that says format 7 removes the entries of the directories of jobs
-    /// (dead ones, a stray, a temporary), the shared files and the leftovers of the older
+    /// A reset of a store of another format removes the entries of the directories of jobs
+    /// (dead ones, a stray, a temporary), the shared files and the leftovers of an older
     /// format, writes format 8, and keeps `admit.lock`'s inode, the configuration, the run log
     /// and telemetry, a temporary of the state directory and a name it does not know. It opens
     /// each of the seven directories of jobs once. Mutations: remove `log/`; probe each ticket and
