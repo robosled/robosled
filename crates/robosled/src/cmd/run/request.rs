@@ -79,7 +79,7 @@ pub fn request(opts: &RunOpts, paths: Option<&Paths>, store: Option<&Store>, io:
         .argv
         .first()
         .is_some_and(|p| container_program(p.as_encoded_bytes()));
-    let total = robosled_core::config::machine().map_or(Mib(0), |m| m.total);
+    let total = memsample::mem_total().unwrap_or(Mib(0));
     let (need, source) = need(opts.mem, entry.mem, learned, container, total);
     let no_restart = entry.no_restart || container;
     let request = Request {
