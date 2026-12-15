@@ -108,8 +108,7 @@ fn has(out: &str, wants: &[&str]) {
 const FIX: &str = "`robosled doctor --clear` removes the record";
 
 /// Each exit status with the lines that go with it: 0 healthy; 3 for a degraded record alone, the
-/// section's holder named; 70 for a clear while another client is inside the section, as the Go
-/// client's; 1 for an invalid configuration, another or a malformed `FORMAT` and a directory open
+/// section's holder named; 70 for a clear while another client is inside the section; 1 for an invalid configuration, another or a malformed `FORMAT` and a directory open
 /// to group or others, which is named with the `chmod` that fixes it; 75 for a clear under another
 /// or a malformed format, in doctor's own words, which changes nothing; 1 for a clear or a reset
 /// of a directory that cannot be used, and a reset that went ahead exits 0 though the report after
@@ -261,8 +260,8 @@ fn each_exit_status_says_why() {
     }
 }
 
-/// Go's rows for an entry that cannot be read: `doctor --reset` and `--clear` exit 1 with the I/O
-/// error's own text (`TestUnreadableStateEntryExitStatuses`).
+/// An entry that cannot be read: `doctor --reset` and `--clear` exit 1 with the I/O error's own
+/// text.
 #[test]
 #[ignore = "the I/O error's own text (`open …`) arrives with a later engine change"]
 fn an_unreadable_entry_is_a_problem() {

@@ -899,8 +899,8 @@ pub mod tests {
         version --help => help Some("usage: robosled version")
     "#;
 
-    /// What is refused, and the message. Every option the rewrite removed is refused like any
-    /// unknown one, as are one-dash long options and Go's spellings of booleans and integers.
+    /// What is refused, and the message. An unknown option is refused, as are one-dash long
+    /// options and other spellings of booleans and integers.
     /// Mutation: accept `--refusal-code N` in run, and its row reddens; let a pool name start with
     /// `.`, and its row parses.
     #[test]

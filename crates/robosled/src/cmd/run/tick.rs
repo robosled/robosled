@@ -154,7 +154,7 @@ impl<'a> Tick<'a> {
         let uses = runstats::follows_use(a.stats);
         let follows = follows(a.pinned, uses, a.need, bound, a.stops);
         let trim_window_s = trim_window_s();
-        // A test build may shorten the window's floor and default, as the reference client's does.
+        // A test build may shorten the window's floor and default.
         let tail_s = |name, default| {
             let reading = hooks::reading(name).and_then(|n| u64::try_from(n).ok());
             reading.filter(|&n| n > 0).unwrap_or(default)
@@ -481,7 +481,7 @@ fn running(h: &LiveHold, now: WallNs) -> Option<RunningHold> {
 /// The time the processes of the listing `tree` spent since `prev`, which becomes its processes,
 /// and whether it holds a process new to the tree. A new process, or one whose pid was reused,
 /// counts its whole time. A listing that was not read has no time, counts as new and empties
-/// `prev`, as the reference client does: the next good one counts each process's whole time.
+/// `prev`: the next good one counts each process's whole time.
 fn deltas(prev: &mut Vec<(Pid, TreeTimes)>, tree: &Reading<Tree>) -> (TreeTimes, bool) {
     let Reading::Measured(Tree { times: cur, .. }) = tree else {
         prev.clear();
@@ -583,7 +583,7 @@ mod tests {
         }
     }
 
-    /// Go's meter table: the mark appears after six quiet windows and counts whole windows; time
+    /// The meter table: the mark appears after six quiet windows and counts whole windows; time
     /// of any kind, a tick active anywhere in a window or a client at its end takes it back at
     /// once; 1.5 s in a window is still quiet. Mutations: mark at five windows (1500); count user
     /// time alone (the system and page-wait rows stay marked); judge a busy window only at its end
@@ -617,7 +617,7 @@ mod tests {
         assert_eq!((m.add(q, false, || true), m.windows), (0, 0), "a client");
     }
 
-    /// Go's no-follow table: an attempt follows only when its need was not pinned, its label
+    /// The no-follow table: an attempt follows only when its need was not pinned, its label
     /// follows its use, its need is above 0 and within the bound, and no stop came before it.
     /// Mutation: follow on a restart (the last row follows).
     #[test]
@@ -641,7 +641,7 @@ mod tests {
 
     /// A tick's deltas count a new process and a reused pid whole and say so, and a known one
     /// since the last listing; a listing not read has none and empties the previous one, so the
-    /// next counts its processes whole, as the reference client does. Mutations: count every
+    /// next counts its processes whole. Mutations: count every
     /// process whole (the third row's user time is 10 s); keep the previous listing through a
     /// failed one (the last row's user time is 1 s).
     #[test]

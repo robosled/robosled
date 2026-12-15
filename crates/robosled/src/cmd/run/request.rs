@@ -178,7 +178,7 @@ fn need(
 mod tests {
     use super::*;
 
-    /// The Go client's order: `--mem` beats the needs file's pin, which beats the learned need,
+    /// The order: `--mem` beats the needs file's pin, which beats the learned need,
     /// which beats a container client's 1 MiB, and only then the cold start, the smaller of 4 GiB
     /// and a quarter of the machine. Mutations: take `--mem` after the needs file, and the first
     /// row gives 2048; let the learned need beat the pin, and the second gives 1536; put the
@@ -220,7 +220,7 @@ mod tests {
         }
     }
 
-    /// Go's notice of a need above the machine less its reserve, none at that bound, and a
+    /// The notice of a need above the machine less its reserve, none at that bound, and a
     /// bound of 0 when the reserve is above the machine's size. Mutation: compare with `>=`, and the row at the bound gives the notice.
     #[test]
     fn a_need_above_the_machine() {

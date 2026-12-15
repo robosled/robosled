@@ -81,9 +81,9 @@ pub fn problem(io: &mut Io, cmd: &str, text: &str) -> ExitStatus {
     said.map_or_else(|s| s, |()| ExitStatus::Problem)
 }
 
-/// Why a waiter asking `req` waits, for a person, from `snap`, in the Go client's order: the room
-/// it lacks while a hold is live, then the memory level that holds admissions, then a restart's
-/// wait for calm; empty when none applies. A quiet window (`r`) says until whose end instead.
+/// Why a waiter asking `req` waits, for a person, from `snap`, in this order: the room it lacks
+/// while a hold is live, then the memory level that holds admissions, then a restart's wait for
+/// calm; empty when none applies. A quiet window (`r`) says until whose end instead.
 pub fn reason_text(r: &WaitReason, snap: &Snapshot, req: &Request) -> String {
     if *r == WaitReason::MemoryRefresh {
         return "waiting for a fresh memory reading".into();
@@ -191,7 +191,7 @@ pub fn mode_name(m: Mode) -> &'static str {
 
 /// The mode `m` while this machine's override sets it, with `configured` the configuration's
 /// own mode (`WatchView::configured`): switched by hand, which lasts until switched back. The
-/// configuration's mode and the default (`None`) say nothing, as in the reference client.
+/// configuration's mode and the default (`None`) say nothing.
 pub fn mode_text(m: Mode, configured: Option<Mode>) -> String {
     let m = mode_name(m);
     let text = configured.map(|c| {
@@ -221,8 +221,7 @@ pub fn waiting_tickets(snap: &Snapshot) -> Vec<TicketId> {
     live.map(|t| t.name.id).collect()
 }
 
-/// Prints the refusal `r` of `command` on stderr, once, in the frame the Go client printed it in
-/// for that command, and returns its exit status. A held section names its holder from a
+/// Prints the refusal `r` of `command` on stderr, once, in that command's frame, and returns its exit status. A held section names its holder from a
 /// snapshot of `engine` read now, a run refused at once names the holders, and a move next to
 /// itself shows the usage.
 pub fn refusal(io: &mut Io, command: &str, r: &Refusal, engine: Option<&Engine>) -> ExitStatus {
@@ -522,7 +521,7 @@ mod tests {
         }
     }
 
-    /// What each text said for the rows of `each_text_says_what_go_said`, one per line.
+    /// What each text said for the rows of `each_shared_text`, one per line.
     const TEXTS: &str = "\
 needs 2.4 GiB, 1.1 GiB free
 memory is yellow
@@ -552,13 +551,13 @@ observe mode switched by hand until switched back, the configuration says enforc
 `printf \\x1b[2J`
 ";
 
-    /// Each text says what the Go client said: the wait's reason in Go's order (the room first,
-    /// then the level, then a restart's calm), the quiet window's holders, the holders of a
+    /// Each shared text: the wait's reason in its order (the room first, then the level, then a
+    /// restart's calm), the quiet window's holders, the holders of a
     /// waiting line with each hold's need, the section's holder, the ignored entries, the mode's
     /// source and a command cut at 200 characters, every label escaped. Mutation: print a label
     /// without the escaper, and the label rows redden.
     #[test]
-    fn each_text_says_what_go_said() {
+    fn each_shared_text() {
         let why = |rooms, level, fresh, need, restart, real| {
             let snap = snap(vec![hold("a", 4711, 192, 1024, false)], rooms, level, fresh);
             reason_text(&WaitReason::RoomShort, &snap, &request(need, restart, real))
@@ -677,8 +676,7 @@ observe mode switched by hand until switched back, the configuration says enforc
 MOVE_USAGE
 ";
 
-    /// Every refusal, one row each, prints once the line the reference client printed for that
-    /// command, naming every subject it names (the verb, the label, the ids), its labels escaped,
+    /// Every refusal, one row each, prints once its line for that command, naming every subject it names (the verb, the label, the ids), its labels escaped,
     /// with PROTOCOL.md section 19's status: 75, a usage error 64 and doctor's problem 1, through
     /// the refusal's text and exit class. Mutations: give every command cancel's tail for a
     /// held section, and the quiet row reddens; print a label without the escaper, and the label

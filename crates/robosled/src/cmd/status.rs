@@ -760,7 +760,7 @@ mod tests {
         }
     }
 
-    /// What each line said for the rows of `each_line_says_what_go_said`, one per line.
+    /// What each line said for the rows of `each_status_line`, one per line.
     const LINES: &str = "\
 watch: red, E 41.0 points; protecting
 watch: red, E 41.0 points; not protecting: a round can stop no running command: each is the oldest, still learning, never stopped or marked do-not-stop
@@ -782,14 +782,14 @@ DEGRADED: the record is unreadable; `robosled doctor --clear` removes it
 DEGRADED: the budget broke\\nbadly (2 fail-open runs since 2001-09-09T01:46:40Z); `robosled doctor --clear` removes the record
 ";
 
-    /// Each line says what the Go client said: the watchdog's protection and why not, in Go's
-    /// order, with a switch by hand; the learning count; a hold's need, footprint, age, marks and
+    /// Each status line: the watchdog's protection and why not, in its order, with a switch by
+    /// hand; the learning count; a hold's need, footprint, age, marks and
     /// state, both figures in MiB where they would print alike; a dead ticket; the degraded
     /// record. Every label is escaped. Mutations: print a label without the escaper, and the
     /// hold's and the ticket's rows carry a raw ESC; give the reason at red only, and the floor
     /// row reads protecting.
     #[test]
-    fn each_line_says_what_go_said() {
+    fn each_status_line() {
         let (green, red) = (Level::Green, Level::Red);
         let mut watches = vec![(watch(red, true), false)];
         watches[0].0.next_victim = Some(hold(b"h", 4712, 5, 512).name);

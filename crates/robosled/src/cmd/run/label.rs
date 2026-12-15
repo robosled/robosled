@@ -145,7 +145,7 @@ mod tests {
         String::from_utf8(shape(&argv)).unwrap()
     }
 
-    /// The Go client's shapes. A launcher's shape is its command's, past the launcher's numbers
+    /// The shapes. A launcher's shape is its command's, past the launcher's numbers
     /// and assignments; an option or an empty argument before the command keeps the launcher's
     /// name. Mutations: drop a name from the launchers, and its row gives that name; skip no
     /// digit, and the `timeout 10m` row gives `10m npx jest`; stop after one launcher, and the

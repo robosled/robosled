@@ -214,7 +214,7 @@ mod tests {
     /// The wall clock of the table's rows, in s, when the table runs in a zone of its own.
     const NOON: &str = "ROBOSLED_WATCHDOG_TEST_NOON";
 
-    /// Go's tables, as rows acted on in turn by one run's watchdog: the flags (`n` a fresh
+    /// The tables, as rows acted on in turn by one run's watchdog: the flags (`n` a fresh
     /// watchdog; the round `f` a floor one, `o` observed, `l` listing the hold, `k` keeping it;
     /// the run `c` container work, `m` marked), the round's time in s, then why it stopped and
     /// what it said. A run acts once on a round that lists it, as the round was written; a marked
@@ -222,8 +222,7 @@ mod tests {
     /// once per round, in the round's mode, and its later stop says so. Mutations: key the reason
     /// to the level (the floor row); skip the mark read before the kill; drop the round check (the
     /// repeat stops again); forget the round said (the keep is said twice); drop the earlier keep
-    /// from the reason. The kept line gives local time with no zone, as the reference client's
-    /// does: the table runs in a process of its own under `TZ` set to UTC and to 5:30 east of it,
+    /// from the reason. The kept line gives local time with no zone: the table runs in a process of its own under `TZ` set to UTC and to 5:30 east of it,
     /// at 12:00 local in both. Mutation: print the time in UTC (the second zone reads 06:30:10).
     #[test]
     fn a_run_acts_on_the_round_as_written() {

@@ -83,7 +83,7 @@ pub fn start(
     Child::spawn(&spec).map_err(|e| not_started(program, e))
 }
 
-/// The status and notice of `program` that could not start for `e`, with Go's texts: 127 for a
+/// The status and notice of `program` that could not start for `e`: 127 for a
 /// program not found, 126 for one not executable, and 70 for one found only through a relative
 /// `PATH` entry or any other failure.
 fn not_started(program: &OsStr, e: SpawnError) -> NotStarted {

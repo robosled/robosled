@@ -202,7 +202,7 @@ mod tests {
         exit.unwrap()
     }
 
-    /// Go's table of a signal sent to the run's pid while its command, a shell, runs a grandchild
+    /// The table of a signal sent to the run's pid while its command, a shell, runs a grandchild
     /// in the foreground. With the command in a group of its own, each of the four reaches the
     /// whole group: the shell and the grandchild die. In terminal mode the command shares the
     /// run's group: SIGINT and SIGQUIT are dropped, and SIGTERM and SIGHUP reach the command's

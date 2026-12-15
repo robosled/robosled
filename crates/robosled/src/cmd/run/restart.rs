@@ -347,7 +347,7 @@ mod tests {
     use super::*;
 
     /// A stopped command comes back with its peak rounded up to a whole MiB, or the need when it
-    /// is larger, as the reference client does: a 2047.5 MiB peak asks for 2048. Mutation: cut
+    /// is larger: a 2047.5 MiB peak asks for 2048. Mutation: cut
     /// the peak to whole MiB (it asks for 2047).
     #[test]
     fn a_restart_asks_for_its_peak_rounded_up() {

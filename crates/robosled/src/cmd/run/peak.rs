@@ -78,7 +78,7 @@ mod tests {
         assert_eq!(ticks(&failed), None);
     }
 
-    /// The peak and the mean keep the KiB the listings read, as the reference client does: a
+    /// The peak and the mean keep the KiB the listings read: a
     /// 2047.5 MiB listing is a peak of 2096640 KiB. Mutation: cut each listing to whole MiB (the
     /// peak reads 2096128, the mean 1023).
     #[test]
