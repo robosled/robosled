@@ -10,7 +10,7 @@ const ID_LEN: usize = ORDER_KEY_DIGITS + 1 + PID_DIGITS + 1 + SEQ_DIGITS;
 const MAX_DISPLAY: usize = 32;
 
 /// Where a per-process seq counter wraps: 999999 is followed by 0.
-pub const SEQ_MODULUS: u32 = 1_000_000;
+const SEQ_MODULUS: u32 = 1_000_000;
 
 /// A ticket's file name: its id, then the display it was published with, which is informational
 /// and never parsed for meaning (empty when the name has none).
@@ -31,7 +31,7 @@ fn sanitize(bytes: &[u8]) -> String {
 }
 
 /// The informational suffix of a name derived from a label; an empty label has none.
-pub fn display_of(label: &Label) -> String {
+fn display_of(label: &Label) -> String {
     sanitize(label.as_bytes())
 }
 

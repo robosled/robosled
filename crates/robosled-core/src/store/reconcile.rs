@@ -17,8 +17,8 @@ use crate::wire::names::TicketName;
 
 /// How long a reconciliation stands for every client, and how old a temporary must be before
 /// reconciliation removes it, in nanoseconds.
-pub const RECONCILE_EVERY_NS: i64 = 30_000_000_000;
-pub const TMP_MAX_AGE_NS: i64 = 30_000_000_000;
+const RECONCILE_EVERY_NS: i64 = 30_000_000_000;
+const TMP_MAX_AGE_NS: i64 = 30_000_000_000;
 
 /// What a call of [`Section::reconcile`] did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

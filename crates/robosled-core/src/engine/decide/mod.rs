@@ -23,7 +23,7 @@ pub use history::{History, STALL_AFTER_NS};
 /// How many tickets at the front of the queue every election watches besides those it examines,
 /// so that every waiter's timer on a stopped head runs while a live ticket nearer to it ends its
 /// examination.
-pub const FRONT_WINDOW: usize = 4;
+const FRONT_WINDOW: usize = 4;
 
 /// The clocks of one decision, read once by its caller.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

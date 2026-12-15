@@ -43,7 +43,7 @@ const FLOOR_GROWTH: Mib = Mib(256);
 /// The window of real readings the floor and the freshness of the evidence look at.
 const WINDOW_NS: u64 = 20_000_000_000;
 /// The time constant, in seconds, of a run's smoothed stall share (`stall_ewma`).
-pub const STALL_TAU_S: f64 = 10.0;
+const STALL_TAU_S: f64 = 10.0;
 /// The most of the smoothed stall share the keep estimate counts, so that a hold that stalls
 /// almost wholly is not predicted to need forever.
 const MAX_STALL: f64 = 0.8;
@@ -366,7 +366,7 @@ pub fn share(user: Ns, sys: Ns, page_wait: Ns) -> Option<f64> {
 /// The stall excess E in points: the mean of max(0, S − normal) over the learned holds that worked
 /// for at least a tenth of the period of `period_ns`, weighted by their time, or the same mean over
 /// those of them whose footprint reaches 128 MiB when that is smaller; a mean over no hold is 0.
-pub fn excess(holds: &[RunningHold], period_ns: u64) -> f64 {
+fn excess(holds: &[RunningHold], period_ns: u64) -> f64 {
     let mean = |(s, w): (f64, f64)| if w > 0.0 { 100.0 * s / w } else { 0.0 };
     let (mut all, mut big) = ((0.0, 0.0), (0.0, 0.0));
     for h in holds {

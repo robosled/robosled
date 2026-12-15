@@ -6,9 +6,9 @@ use std::collections::VecDeque;
 use crate::spec::Mib;
 
 /// The least a following hold keeps reserved above its recent footprint.
-pub const MARGIN_MIN_MIB: Mib = Mib(256);
+const MARGIN_MIN_MIB: Mib = Mib(256);
 /// ... or this share of the need asked, whichever is larger.
-pub const MARGIN_DIVISOR: u64 = 10;
+const MARGIN_DIVISOR: u64 = 10;
 
 /// What a following hold keeps reserved above its recent footprint: max(256 MiB, asked / 10).
 pub fn margin(asked: Mib) -> Mib {

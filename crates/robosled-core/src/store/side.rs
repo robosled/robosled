@@ -69,12 +69,12 @@ pub fn hold_id(name: &HoldName) -> Option<TicketId> {
 }
 
 /// The side files of the ticket `id`: each entry named for a ticket, by its id.
-pub fn of_ticket(id: &TicketId) -> impl Iterator<Item = (Entry, OsString)> {
+fn of_ticket(id: &TicketId) -> impl Iterator<Item = (Entry, OsString)> {
     side_files(&[PerJob::OfTicket, PerJob::OfEither], Some(id.format()))
 }
 
 /// The side files of the hold `name`: each entry named for a hold, by its id.
-pub fn of_hold(name: &HoldName) -> impl Iterator<Item = (Entry, OsString)> {
+fn of_hold(name: &HoldName) -> impl Iterator<Item = (Entry, OsString)> {
     side_files(
         &[PerJob::OfHold, PerJob::OfEither],
         hold_id(name).map(|i| i.format()),

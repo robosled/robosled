@@ -278,7 +278,7 @@ pub fn measured(b: &Hold, now: WallNs) -> bool {
 /// Whether the need of `b` follows what its run uses rather than the need it asked: its body
 /// carries that need, which its run writes while it follows its footprint over a learned window
 /// or after a trim, with a target or without.
-pub fn follows(b: &Hold) -> bool {
+fn follows(b: &Hold) -> bool {
     b.asked > Mib(0)
 }
 
