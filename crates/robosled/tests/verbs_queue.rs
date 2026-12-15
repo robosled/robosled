@@ -580,7 +580,6 @@ fn a_stop_signals_only_the_run_of_a_live_hold() {
     ];
     let hooks = s.0.join("hooks");
     if cfg!(feature = "testhooks") {
-        std::fs::create_dir(&hooks).unwrap();
         std::fs::write(hooks.join("readings"), "FailListing 100\n").unwrap();
         let why = "not known to be the run's process: the process table cannot be read";
         rows.push((
