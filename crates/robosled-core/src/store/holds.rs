@@ -88,13 +88,10 @@ impl Store {
             let Some(name) = HoldName::parse(file.as_bytes()) else {
                 continue;
             };
-            let mut o = match self.open_in(&d, Entry::Holds, &file, OpenHow::READ) {
-                Ok(o) => o,
-                Err(Stray::State(e)) => return Err(e),
-                Err(_) => continue,
+            let read = self.read_in(&d, Entry::Holds, &file, MAX_BODY_BYTES);
+            let Some((o, body)) = Stray::or_none(read)? else {
+                continue;
             };
-            let body = o.read_body(MAX_BODY_BYTES);
-            let body = body.map_err(|e| Op::Read.at(&dir.join(&file), e))?;
             if probe_named(&o.file, || dir.join(&file))? {
                 dead.push(name);
                 continue;

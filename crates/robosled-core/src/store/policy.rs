@@ -52,6 +52,17 @@ pub enum Stray {
     State(StateError),
 }
 
+impl Stray {
+    /// `r`, with a refusal that is not a state error read as no entry.
+    pub(crate) fn or_none<T>(r: Result<T, Stray>) -> Result<Option<T>, StateError> {
+        match r {
+            Ok(t) => Ok(Some(t)),
+            Err(Stray::State(e)) => Err(e),
+            Err(_) => Ok(None),
+        }
+    }
+}
+
 /// The policy's checks on `st`, which describes `path`: the expected type and not a symlink,
 /// the real user's, and no permission bit of `closed`.
 ///

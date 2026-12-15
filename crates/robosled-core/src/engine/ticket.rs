@@ -403,13 +403,10 @@ impl<'e> Ticket<'e> {
             let body = match self.queue.iter().find(|l| l.name == name) {
                 Some(l) => l.body.clone(),
                 None => {
-                    let mut o = match st.open_in(&d, Entry::Queue, &file, OpenHow::READ) {
-                        Ok(o) => o,
-                        Err(Stray::State(e)) => return Err(e),
-                        Err(_) => continue,
+                    let read = st.read_in(&d, Entry::Queue, &file, MAX_BODY_BYTES);
+                    let Some((_, bytes)) = Stray::or_none(read)? else {
+                        continue;
                     };
-                    let bytes = o.read_body(MAX_BODY_BYTES);
-                    let bytes = bytes.map_err(|e| Op::Read.at(&path.join(&file), e))?;
                     count(Count::Decode);
                     let Ok(body) = Body::decode(&bytes) else {
                         continue;
@@ -650,14 +647,8 @@ fn leave(sec: &Section<'_>, name: &TicketName, job: Job<'_>) -> Result<(), State
 /// missing, stray or malformed one does not.
 fn requested(st: &Store, e: Entry, id: &TicketId) -> Result<bool, StateError> {
     let name = OsString::from(id.format());
-    let mut o = match st.open_entry(e, &name, OpenHow::READ) {
-        Ok(o) => o,
-        Err(Stray::State(err)) => return Err(err),
-        Err(_) => return Ok(false),
-    };
-    let body = o.read_body(MAX_BODY_BYTES);
-    let body = body.map_err(|err| Op::Read.at(&st.path().join(e.row().name).join(&name), err))?;
-    Ok(Cancel::decode(&body).is_ok())
+    let read = Stray::or_none(st.read_entry(e, &name, MAX_BODY_BYTES))?;
+    Ok(read.is_some_and(|(_, body)| Cancel::decode(&body).is_ok()))
 }
 
 /// The ticket `file` of `queue/`, `d`, its mtime and, with `live`, whether it is dead, its lock

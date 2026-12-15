@@ -7,7 +7,7 @@ use std::ffi::OsString;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
-use robosled_sys::fs::{Dir, OpenHow};
+use robosled_sys::fs::Dir;
 
 use crate::errors::{Op, StateError};
 use crate::spec::{HoldName, TicketId};
@@ -126,8 +126,8 @@ impl Store {
                 ignored += usize::from(!is_tmp_name(name.as_bytes()));
                 continue;
             };
-            let mut o = match self.open_in(&d, Entry::Order, &name, OpenHow::READ) {
-                Ok(o) => o,
+            let body = match self.read_in(&d, Entry::Order, &name, MAX_BODY_BYTES) {
+                Ok((_, body)) => body,
                 Err(Stray::State(e)) => return Err(e),
                 Err(Stray::Stray) => {
                     ignored += 1;
@@ -135,8 +135,6 @@ impl Store {
                 }
                 Err(_) => continue,
             };
-            let body = o.read_body(MAX_BODY_BYTES);
-            let body = body.map_err(|e| Op::Read.at(&dir.join(&name), e))?;
             match Order::decode(&body).ok().map(|o| u64::try_from(o.order_ns)) {
                 Some(Ok(key)) => orders.push((id, key)),
                 _ => ignored += 1,

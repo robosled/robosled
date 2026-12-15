@@ -267,15 +267,12 @@ impl Store {
     /// The file `e` of the state directory through the filesystem policy, at most `limit + 1`
     /// bytes of it; `None` when it does not exist.
     pub(crate) fn read_small(&self, e: Entry, limit: usize) -> Result<Option<Vec<u8>>, StateError> {
-        let path = || self.path.join(e.row().name);
-        let mut o = match self.open_entry(e, OsStr::new(""), create(false)) {
-            Ok(o) => o,
-            Err(Stray::Absent) => return Ok(None),
-            Err(Stray::State(err)) => return Err(err),
-            Err(_) => return Err(Op::Open.at(&path(), "not a file of the layout")),
-        };
-        let body = o.read_body(limit);
-        Ok(Some(body.map_err(|err| Op::Read.at(&path(), err))?))
+        match self.read_in(&self.root, e, OsStr::new(""), limit) {
+            Ok((_, body)) => Ok(Some(body)),
+            Err(Stray::Absent) => Ok(None),
+            Err(Stray::State(err)) => Err(err),
+            Err(_) => Err(Op::Open.at(&self.path.join(e.row().name), "not a file of the layout")),
+        }
     }
 }
 

@@ -147,6 +147,36 @@ impl Store {
         self.open_in(&d, e, name, how)
     }
 
+    /// The entry `name` of the directory `e`, opened read-only as `open_entry` opens it and read
+    /// whole up to `limit` bytes.
+    pub(crate) fn read_entry(
+        &self,
+        e: Entry,
+        name: &OsStr,
+        limit: usize,
+    ) -> Result<(Opened, Vec<u8>), Stray> {
+        let d = self.existing_dir(e).map_err(Stray::State)?;
+        self.read_in(&d.ok_or(Stray::Absent)?, e, name, limit)
+    }
+
+    /// `read_entry` through `d`, as `open_in` opens it; a read that fails is a state error.
+    pub(crate) fn read_in(
+        &self,
+        d: &Dir,
+        e: Entry,
+        name: &OsStr,
+        limit: usize,
+    ) -> Result<(Opened, Vec<u8>), Stray> {
+        let mut o = self.open_in(d, e, name, OpenHow::READ)?;
+        let path = || match name.is_empty() {
+            true => self.path.join(e.row().name),
+            false => self.path.join(e.row().name).join(name),
+        };
+        let body = o.read_body(limit);
+        let body = body.map_err(|err| Stray::State(Op::Read.at(&path(), err)))?;
+        Ok((o, body))
+    }
+
     /// `open_entry` through `d`, the directory `e` as `existing_dir` or `dir` checked it (the
     /// state directory for a file), so that a loop over a directory's entries opens it once.
     pub(crate) fn open_in(

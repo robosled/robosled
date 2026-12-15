@@ -10,7 +10,7 @@ use std::os::fd::AsFd;
 use std::os::unix::ffi::OsStrExt;
 use std::time::Duration;
 
-use robosled_sys::fs::{Dir, OpenHow, try_lock_exclusive};
+use robosled_sys::fs::{OpenHow, try_lock_exclusive};
 use serde::{Deserialize, Serialize};
 
 use crate::config::{self, Config, Machine, Mode};
@@ -597,15 +597,19 @@ fn queue(st: &Store, malformed: &mut usize) -> Result<Vec<Queued>, StateError> {
         let Some(name) = TicketName::parse(file.as_bytes()) else {
             continue;
         };
-        let Some((body, refreshed_ns, dead)) = read_in(st, &d, Entry::Queue, &file, true)? else {
+        let read = st.read_in(&d, Entry::Queue, &file, MAX_BODY_BYTES);
+        let Some((o, body)) = Stray::or_none(read)? else {
             continue;
         };
+        let dead = probe_named(&o.file, || {
+            st.path().join(Entry::Queue.row().name).join(&file)
+        })?;
         count(Count::Decode);
         match Ticket::decode(&body) {
             Ok(body) => out.push(Queued {
                 name,
                 body,
-                refreshed_ns,
+                refreshed_ns: o.stat.mtime_ns,
                 dead,
             }),
             Err(_) => *malformed += 1,
@@ -647,45 +651,12 @@ fn starts(st: &Store) -> Result<Vec<StartRequest>, StateError> {
         let Some(id) = TicketId::parse(file.as_bytes()) else {
             continue;
         };
-        let body = read_entry(st, Entry::Start, &file, false)?;
-        let requested = body.and_then(|b| Cancel::decode(&b.0).ok());
+        let body = Stray::or_none(st.read_entry(Entry::Start, &file, MAX_BODY_BYTES))?;
+        let requested = body.and_then(|(_, b)| Cancel::decode(&b).ok());
         let requested_ns = requested.map(|c| c.requested_ns).filter(|t| t.0 > 0);
         out.push(StartRequest { id, requested_ns });
     }
     Ok(out)
-}
-
-/// The entry `name` of `e`, read whole up to a body's bound, its mtime and, with `probe_it`,
-/// whether it is dead: its lock taken by this read, and released at once. `None` when it is gone
-/// or a stray.
-pub(crate) fn read_entry(
-    st: &Store,
-    e: Entry,
-    name: &OsStr,
-    probe_it: bool,
-) -> Result<Option<(Vec<u8>, i64, bool)>, StateError> {
-    let d = st.existing_dir(e)?;
-    d.map_or(Ok(None), |d| read_in(st, &d, e, name, probe_it))
-}
-
-/// `read_entry` through `d`, the directory `e` as `existing_dir` checked it.
-fn read_in(
-    st: &Store,
-    d: &Dir,
-    e: Entry,
-    name: &OsStr,
-    probe_it: bool,
-) -> Result<Option<(Vec<u8>, i64, bool)>, StateError> {
-    let path = || st.path().join(e.row().name).join(name);
-    let mut o = match st.open_in(d, e, name, OpenHow::READ) {
-        Ok(o) => o,
-        Err(Stray::State(err)) => return Err(err),
-        Err(_) => return Ok(None),
-    };
-    let body = o.read_body(MAX_BODY_BYTES);
-    let body = body.map_err(|err| Op::Read.at(&path(), err))?;
-    let dead = probe_it && probe_named(&o.file, path)?;
-    Ok(Some((body, o.stat.mtime_ns, dead)))
 }
 
 /// Whether a client is inside the section now, by one probe of `admit.lock` that never creates
