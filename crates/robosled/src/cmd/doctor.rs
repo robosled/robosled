@@ -24,13 +24,13 @@ use robosled_sys::spawn::Exit;
 
 use crate::cli::DoctorOpts;
 use crate::cmd::pool::caller::ssh_command;
-use crate::cmd::setup::{self, PluginState, last_line};
+use crate::cmd::setup::{self, PLUGIN, PluginState, last_line};
 use crate::cmd::status::{degraded_since, unread};
 use crate::exit::{ExitStatus, Io};
 use crate::support::{RealClock, ignored_text, refusal, section_holder_text, since};
 use crate::text::{duration_text, escaped, label_text, plural};
 
-/// How long `--clear` waits to enter the admission section, as the Go client's side writes did.
+/// How long `--clear` waits to enter the admission section.
 const CLEAR_WAIT: Duration = Duration::from_secs(2);
 
 /// Acts on `--clear` or `--reset`, then reports. Exits 1 when the report found a problem, else 3
@@ -178,7 +178,7 @@ fn report(io: &mut Io) -> ExitStatus {
     io.out(&f.lines.join("\n")).map_or_else(|s| s, |()| status)
 }
 
-/// Checks the state directory, line by line, as the reference client does.
+/// Checks the state directory, line by line.
 fn findings(f: &mut Findings) -> ExitStatus {
     let paths = match config::paths() {
         Ok(p) => p,
@@ -376,7 +376,7 @@ fn agents(f: &mut Findings) {
             PluginState::Absent => "not installed (robosled setup)".into(),
             PluginState::CouldNotTell(why) => format!("could not tell ({why})"),
         };
-        f.line(format!("{}: plugin robosled@robosled {state}", a.0));
+        f.line(format!("{}: plugin {PLUGIN} {state}", a.0));
     }
     f.line(setup::python_line(&path));
 }
