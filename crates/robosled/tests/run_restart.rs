@@ -458,7 +458,8 @@ fn a_waiting_run_reads_the_holds_only_for_its_line() {
         let mut n = [0, 0];
         until("B's third refresh", || {
             for (i, p) in ["probe.locked", "ticket.refreshed"].into_iter().enumerate() {
-                if point(pid, p, "reached").exists() && !point(pid, p, "go").exists() {
+                // `go` first: a released pause removes `.reached`, then `.go`: never counted twice.
+                if !point(pid, p, "go").exists() && point(pid, p, "reached").exists() {
                     n[i] += 1;
                     File::create(point(pid, p, "go")).unwrap();
                 }
@@ -499,7 +500,7 @@ fn the_enqueue_line_reads_no_queue() {
     let deadline = Instant::now() + Duration::from_secs(60);
     while s.events("B").iter().all(|e| e["e"] != "admitted") {
         assert!(Instant::now() < deadline, "B was not admitted");
-        if point("reached").exists() && !point("go").exists() {
+        if !point("go").exists() && point("reached").exists() {
             (before, probes) = (before + u32::from(enqueue().is_none()), probes + 1);
             File::create(point("go")).unwrap();
         }

@@ -159,7 +159,7 @@ fn a_floor_round_spares_no_running_hold_for_a_starved_oldest() {
     let a = s.start("A", &["--restart=no"], WAIT, &pause);
     let pid = a.child.borrow().id();
     let point = |end: &str| s.0.join(format!("hooks/{pid}.{POINT}.{end}"));
-    let held = || point("reached").exists() && !point("go").exists();
+    let held = || !point("go").exists() && point("reached").exists();
     until("A's first tick", held);
     std::fs::write(point("go"), "").unwrap();
     let a_hold = s.ticked("A");
@@ -207,7 +207,7 @@ fn a_victim_sampled_while_a_tick_waits_is_listed() {
         let pid = r.child.borrow().id();
         s.0.join(format!("hooks/{pid}.{POINT}.{end}"))
     };
-    let held = |r: &Run| point(r, "reached").exists() && !point(r, "go").exists();
+    let held = |r: &Run| !point(r, "go").exists() && point(r, "reached").exists();
     let go = |r: &Run| std::fs::write(point(r, "go"), "").unwrap();
     let sampled = |label: &str| s.hold_of(label).map(|(_, h)| h.sampled_ns);
     until("both live in a sample", || {
