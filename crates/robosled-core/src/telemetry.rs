@@ -1,20 +1,18 @@
 //! The opt-in recorder of what a run waited for (docs/telemetry.md): one JSON line per event of a
-//! run in `telemetry/events.jsonl`, and there too the machine-wide `memory` line; one line per
-//! machine sample in `telemetry/samples.jsonl`. It only observes: it never enters the admission
+//! run in `telemetry/events.jsonl`, and one line per machine sample in `telemetry/samples.jsonl`. It only observes: it never enters the admission
 //! section itself (a tick writes its sample line inside the one it holds), and an error costs its
 //! line and is returned for the caller to drop, never to act on.
 
 use std::ffi::OsStr;
 use std::io;
 use std::os::fd::AsFd;
-use std::os::unix::fs::FileExt;
 
 use robosled_sys::fs::{Dir, OpenHow, write_once};
 use robosled_sys::host::{self, LinuxParts, TelemetryReadings};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use crate::memsample::{HostSample, Sampler, gap};
+use crate::memsample::{HostSample, gap};
 use crate::spec::{HoldName, Label, Mib, WallNs};
 use crate::store::Store;
 use crate::store::format::FormatState;
@@ -34,12 +32,6 @@ const SAMPLES: &str = "samples.jsonl";
 const EVENTS_OLD: &str = "events.1.jsonl";
 const SAMPLES_OLD: &str = "samples.1.jsonl";
 const ROTATE_AT: u64 = 256 << 20;
-const MEMORY_STAMP: &str = "memory.stamp";
-/// How long a claimed stamp holds: under a run's 30 s cadence, so that a lone run whose ask comes
-/// a moment early does not miss a window and write every other time.
-const LINE_EVERY_NS: i64 = 25_000_000_000;
-/// How many of the largest processes a `memory` line names.
-const TOP_N: usize = 5;
 /// The keys a run's line has before its event's own; an event key of these names is not written.
 const COMMON: [&str; 10] = [
     "v", "e", "time_ns", "up_ns", "awake_ns", "lost", "run", "attempt", "n", "label",
@@ -132,7 +124,7 @@ impl<'s> Recorder<'s> {
             return Ok(());
         }
         self.n += 1;
-        self.write(event, fields, true)
+        self.write(event, fields)
     }
 
     /// Appends the line of the machine sample `i` to `samples.jsonl` in one write, inside the
@@ -153,34 +145,11 @@ impl<'s> Recorder<'s> {
         let mut line = serde_json::to_vec(&sample_line(i))?;
         line.push(b'\n');
         escape_json_line(&mut line);
-        let f = self.open(&d, SAMPLES, true)?.file;
+        let f = self.open(&d, SAMPLES)?.file;
         let whole = write_once(f.as_fd(), &line)?;
         whole
             .then_some(())
             .ok_or_else(|| io::Error::other("a short write"))
-    }
-
-    /// Writes the machine-wide `memory` line, which names no run, at most once per window across
-    /// processes (`claim`), and on macOS only: no other system has its sweep. Go sweeps in a
-    /// goroutine so that the caller never waits; here there is one event loop and no thread, so
-    /// the sweep is synchronous and the caller waits for one listing and two reads of each of this
-    /// user's processes.
-    pub fn memory_line(&mut self, sampler: &mut Sampler) -> io::Result<()> {
-        if !cfg!(target_os = "macos") {
-            return Ok(());
-        }
-        self.memory_line_of(|| sweep(sampler).map(|(all, vm)| memory_fields(all, vm)))
-    }
-
-    /// Writes the `memory` line `read` returns when the stamp is claimed; `None` writes nothing.
-    fn memory_line_of(&mut self, read: impl FnOnce() -> Option<Fields>) -> io::Result<()> {
-        if !self.live() || !self.claim(MEMORY_STAMP)? {
-            return Ok(());
-        }
-        match read() {
-            Some(fields) => self.write("memory", &fields, false),
-            None => Ok(()),
-        }
     }
 
     /// Whether a line may be written. `FORMAT` is read before each line, so that no line goes into
@@ -191,12 +160,11 @@ impl<'s> Recorder<'s> {
         !self.stopped
     }
 
-    /// Writes one line of `event`, with the run's keys when `run`, in one write. A line that
-    /// cannot be encoded, does not fit 4096 bytes or cannot be written is counted in the `lost` of
-    /// the next.
-    fn write(&mut self, event: impl Serialize, fields: &Fields, run: bool) -> io::Result<()> {
-        let written = self.line(event, fields, run).and_then(|line| {
-            let f = self.open(&self.dir()?, EVENTS, true)?.file;
+    /// Writes one line of `event` in one write. A line that cannot be encoded, does not fit 4096
+    /// bytes or cannot be written is counted in the `lost` of the next.
+    fn write(&mut self, event: Event, fields: &Fields) -> io::Result<()> {
+        let written = self.line(event, fields).and_then(|line| {
+            let f = self.open(&self.dir()?, EVENTS)?.file;
             let whole = write_once(f.as_fd(), &line)?;
             whole
                 .then_some(())
@@ -209,21 +177,18 @@ impl<'s> Recorder<'s> {
         written
     }
 
-    fn line(&self, event: impl Serialize, fields: &Fields, run: bool) -> io::Result<Vec<u8>> {
-        let mut common = Fields::default()
+    fn line(&self, event: Event, fields: &Fields) -> io::Result<Vec<u8>> {
+        let common = Fields::default()
             .with("v", SCHEMA)
             .with("e", event)
             .with("time_ns", host::wall_ns())
             .with("up_ns", host::host_clock_ns())
             .with("awake_ns", host::awake_clock_ns())
-            .with("lost", self.lost);
-        if run {
-            common = common
-                .with("run", &self.run)
-                .with("attempt", self.attempt)
-                .with("n", self.n)
-                .with("label", &self.label);
-        }
+            .with("lost", self.lost)
+            .with("run", &self.run)
+            .with("attempt", self.attempt)
+            .with("n", self.n)
+            .with("label", &self.label);
         if fields.unencodable {
             return Err(io::Error::other("a value that cannot be encoded"));
         }
@@ -252,14 +217,14 @@ impl<'s> Recorder<'s> {
     }
 
     /// The telemetry file `name` of `d`, as [`Recorder::dir`] opened it, through the store's
-    /// checks, created when absent; opened for appending when `append`.
-    fn open(&self, d: &Dir, name: &str, append: bool) -> io::Result<Opened> {
+    /// checks, created when absent, opened for appending.
+    fn open(&self, d: &Dir, name: &str) -> io::Result<Opened> {
         let name = OsStr::new(name);
         for create_excl in [false, true, false] {
             let how = OpenHow {
                 write: true,
                 create_excl,
-                append,
+                append: true,
                 mode: FILE_MODE,
             };
             match self.store.open_in(d, Entry::Telemetry, name, how) {
@@ -269,20 +234,6 @@ impl<'s> Recorder<'s> {
             }
         }
         Err(io::Error::other("removed as it was created"))
-    }
-
-    /// Claims the stamp `name` when it is due: never claimed (empty), at least 25 s old, or dated
-    /// in the future (the clock went back). The claim writes one byte through the descriptor,
-    /// which dates the stamp now. There is no lock: two processes that claim in one window both
-    /// write a line.
-    fn claim(&self, name: &str) -> io::Result<bool> {
-        let Opened { file, stat } = self.open(&self.dir()?, name, false)?;
-        let age = host::wall_ns().saturating_sub(stat.mtime_ns);
-        if stat.size > 0 && (0..LINE_EVERY_NS).contains(&age) {
-            return Ok(false);
-        }
-        file.write_all_at(b"\n", 0)?;
-        Ok(true)
     }
 }
 
@@ -407,80 +358,12 @@ fn sample_line(i: &SampleInputs<'_>) -> Map<String, Value> {
     l
 }
 
-/// What one process holds, as a `memory` line names it.
-#[derive(Serialize)]
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-struct ProcMem {
-    name: String,
-    footprint_mib: u64,
-    resident_mib: u64,
-    cpu_s: f64,
-    start_ns: i64,
-}
-
-/// The `memory` line's keys: Docker's VM when it was identified, and the five largest of `all` by
-/// footprint, the largest first, each with its name and footprint.
-fn memory_fields(mut all: Vec<ProcMem>, vm: Option<ProcMem>) -> Fields {
-    #[derive(Serialize)]
-    struct Top<'a> {
-        name: &'a str,
-        footprint_mib: u64,
-    }
-    all.sort_by_key(|p| std::cmp::Reverse(p.footprint_mib));
-    let top = all.iter().take(TOP_N).map(|p| Top {
-        name: &p.name,
-        footprint_mib: p.footprint_mib,
-    });
-    let fields = match vm {
-        Some(vm) => Fields::default().with("vm", vm),
-        None => Fields::default(),
-    };
-    fields.with("top", top.collect::<Vec<_>>())
-}
-
-/// Every process of this user with its registered name, footprint, resident size, CPU time and
-/// start, and Docker's VM process the same way, its registered name being the program's, which
-/// the kernel's command name cuts. A process that is gone or cannot be read is skipped; `None`
-/// when the table cannot be listed or no process could be read.
-#[cfg(target_os = "macos")]
-fn sweep(sampler: &mut Sampler) -> Option<(Vec<ProcMem>, Option<ProcMem>)> {
-    let uid = robosled_sys::fs::real_uid();
-    let mut table = robosled_sys::proc::ProcTable::new();
-    let procs = table.refresh().ok()?.iter().filter(|p| p.uid == uid);
-    let all: Vec<_> = procs.filter_map(|p| read_proc(p.pid, p.start_ns)).collect();
-    if all.is_empty() {
-        return None;
-    }
-    let vm = crate::memsample::docker_vm(sampler);
-    Some((all, vm.and_then(|vm| read_proc(vm.pid.get(), vm.start_ns))))
-}
-
-#[cfg(not(target_os = "macos"))]
-fn sweep(_: &mut Sampler) -> Option<(Vec<ProcMem>, Option<ProcMem>)> {
-    None
-}
-
-#[cfg(target_os = "macos")]
-fn read_proc(pid: i32, start_ns: i64) -> Option<ProcMem> {
-    use robosled_sys::proc::{proc_bsd_info, proc_usage_and_resident};
-    let (usage, resident_kib) = proc_usage_and_resident(pid).ok()?;
-    let info = proc_bsd_info(pid).ok()?;
-    Some(ProcMem {
-        name: String::from_utf8_lossy(info.name()).into_owned(),
-        footprint_mib: usage.footprint_kib >> 10,
-        resident_mib: resident_kib >> 10,
-        cpu_s: usage.user_ns.saturating_add(usage.sys_ns) as f64 / 1e9,
-        start_ns,
-    })
-}
-
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 mod tests {
-    use std::fs::{DirBuilder, File, Permissions};
+    use std::fs::{DirBuilder, Permissions};
     use std::os::unix::fs::{DirBuilderExt, PermissionsExt, symlink};
     use std::path::PathBuf;
-    use std::time::{Duration, SystemTime};
 
     use serde_json::{Value, json};
 
@@ -538,17 +421,6 @@ mod tests {
         keys.iter().all(|k| line.get(k).is_some())
     }
 
-    /// Asks `r` for a `memory` line whose sweep returns `fields`; whether it swept.
-    fn ask(r: &mut Recorder<'_>, fields: Option<Fields>) -> bool {
-        let mut swept = false;
-        let read = || {
-            swept = true;
-            fields
-        };
-        r.memory_line_of(read).unwrap();
-        swept
-    }
-
     /// The lines of two runs recorded side by side parse, carry the common keys first, and join
     /// by `run`, `n` counting each run's lines; an event's own key of a common name is not
     /// written. Mutations: leave `run` out of a line; count `n` from 0; write an event's `run`.
@@ -579,10 +451,10 @@ mod tests {
 
     /// Nothing is written into a directory whose `FORMAT` this client does not implement:
     /// another format, a malformed one or none; a good one coming back does not bring the
-    /// recorder back, and no stamp is made. A recorder not enabled, or stopped, reads and writes
-    /// nothing either, and none creates anything before its first line. Mutations: write a line
-    /// under another format (`live` not reading `FORMAT`); a read that does not latch; `stop`
-    /// that sets nothing; a recorder not enabled that writes.
+    /// recorder back. A recorder not enabled, or stopped, reads and writes nothing either, and
+    /// none creates anything before its first line. Mutations: write a line under another format
+    /// (`live` not reading `FORMAT`); a read that does not latch; `stop` that sets nothing; a
+    /// recorder not enabled that writes.
     #[test]
     fn a_recorder_that_meets_another_format_writes_nothing_more() {
         for body in ["robosled-protocol 99\n", "robosled-protocol x\n", ""] {
@@ -594,21 +466,19 @@ mod tests {
                 "" => std::fs::remove_file(&format).unwrap(),
                 b => std::fs::write(&format, b).unwrap(),
             }
-            assert!(!ask(&mut r, Some(none())), "{body:?}");
+            r.emit(Event::Waiting, &none()).unwrap();
             ok(store.write_format());
             r.emit(Event::Admitted, &none()).unwrap();
             assert_eq!(lines(&s).len(), 1, "{body:?}");
-            assert!(!tdir(&s).join(MEMORY_STAMP).exists(), "{body:?}");
         }
         let (s, store) = state();
         let mut off = Recorder::new(&store, "run-1", &label(), false);
         off.emit(Event::Enqueue, &none()).unwrap();
-        assert!(!ask(&mut off, None) && !tdir(&s).exists());
+        assert!(!tdir(&s).exists());
         let mut r = rec(&store);
         r.emit(Event::Enqueue, &none()).unwrap();
         r.stop();
         r.emit(Event::Admitted, &none()).unwrap();
-        assert!(!ask(&mut r, Some(none())), "a stopped recorder swept");
         assert_eq!(lines(&s).len(), 1);
 
         let (s, store) = state();
@@ -914,84 +784,6 @@ mod tests {
         symlink(&target, tdir(&s).join(EVENTS)).unwrap();
         assert!(rec(&store).emit(Event::Enqueue, &none()).is_err());
         assert_eq!(std::fs::read(&target).unwrap(), b"");
-    }
-
-    /// The memory line names no run and takes no number from it, and carries the VM and the five
-    /// largest processes, the largest first; a second ask inside the window sweeps and writes
-    /// nothing, and a line without the VM has no `vm`. Mutations: not writing the stamp writes two
-    /// lines; writing the line as a run's gives it `run` and `n`; sort the top ascending; take
-    /// every process.
-    #[test]
-    fn the_memory_line_names_no_run_and_comes_once_per_window() {
-        let p = |name: &str, footprint_mib| ProcMem {
-            name: name.into(),
-            footprint_mib,
-            resident_mib: footprint_mib / 2,
-            cpu_s: 12.5,
-            start_ns: 77,
-        };
-        let sizes = [5, 50, 500, 20, 7, 9, 1];
-        let all = || sizes.map(|n| p(&n.to_string(), n)).into();
-        let (s, store) = state();
-        let mut r = rec(&store);
-        let vm = || Some(p("com.docker.sailor", 6000));
-        assert!(ask(&mut r, Some(memory_fields(all(), vm()))));
-        assert!(!ask(&mut r, Some(memory_fields(all(), vm()))));
-        r.emit(Event::Enqueue, &none()).unwrap();
-        let got = lines(&s);
-        let want = [json!(["memory", null]), json!(["enqueue", 1])];
-        assert_eq!(pick(&got, &["e", "n"]), want);
-        let m = &got[0];
-        assert!(has(m, &COMMON[..6]) && !has(m, &["run"]) && !has(m, &["label"]));
-        let vm = json!({"name": "com.docker.sailor", "footprint_mib": 6000, "resident_mib": 3000,
-            "cpu_s": 12.5, "start_ns": 77});
-        assert_eq!(m["vm"], vm);
-        let top = pick(m["top"].as_array().unwrap(), &["name", "footprint_mib"]);
-        let want = [500, 50, 20, 9, 7].map(|n| json!([n.to_string(), n]));
-        assert_eq!(top, want);
-        let bare = memory_fields(all(), None).keys;
-        assert!(bare.iter().all(|(k, _)| *k != "vm"));
-    }
-
-    /// A stamp dated in the future (the clock went back) is due, and so is one past the 25 s
-    /// window, which ends before a run's 30 s cadence; one inside it is not. Mutations: drop the
-    /// future test and the first row stays silent; a 30 s window silences the 27 s row; a 20 s one
-    /// sweeps in the 23 s row.
-    #[test]
-    fn a_stamp_is_due_when_dated_in_the_future_or_past_the_window() {
-        for age_s in [-3600i64, 31, 27, 23, 10] {
-            let (s, store) = state();
-            let mut r = rec(&store);
-            assert!(ask(&mut r, None), "a new stamp is due");
-            let (now, by) = (SystemTime::now(), Duration::from_secs(age_s.unsigned_abs()));
-            let at = if age_s < 0 { now + by } else { now - by };
-            let stamp = tdir(&s).join(MEMORY_STAMP);
-            let stamp = File::options().write(true).open(stamp);
-            stamp.unwrap().set_modified(at).unwrap();
-            let due = !(0..25).contains(&age_s);
-            assert_eq!(ask(&mut r, None), due, "a stamp {age_s} s old");
-        }
-    }
-
-    /// The sweep finds this process by its registered name, which the listing cuts at 16 bytes,
-    /// with its start time, a footprint, a resident size and CPU time. Mutation: name a process
-    /// by its name cut at 16 bytes, as the listing does.
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn the_sweep_finds_this_process_by_its_whole_name() {
-        use std::os::unix::ffi::OsStrExt;
-        let me = i32::try_from(std::process::id()).unwrap();
-        let mut table = robosled_sys::proc::ProcTable::new();
-        let listed = table.refresh().unwrap().iter().find(|e| e.pid == me);
-        let start = listed.unwrap().start_ns;
-        let exe = std::env::current_exe().unwrap();
-        let name = exe.file_name().unwrap().as_bytes();
-        let name = &name[..name.len().min(32)];
-        assert!(name.len() > 16, "a test binary name past 16 bytes");
-        let (all, _) = sweep(&mut Sampler::new()).expect("a sweep");
-        let me = |p: &&ProcMem| p.start_ns == start && p.name.as_bytes() == name;
-        let found = all.iter().find(me).expect("this process, by its name");
-        assert!(found.footprint_mib > 0 && found.resident_mib > 0 && found.cpu_s > 0.0);
     }
 
     /// The recorder never enters the admission section. Mutation: a call to `enter` or

@@ -357,24 +357,6 @@ const _: () =
 // SAFETY: a #[repr(C)] struct of integers and byte arrays only.
 unsafe impl Plain for ProcBsdinfo {}
 
-/// What `proc_bsd_info` reads of a process.
-pub struct BsdInfo {
-    name: [u8; 32],
-}
-
-impl BsdInfo {
-    /// The process's registered name (`pbi_name`, up to 32 bytes), or its command name
-    /// (`pbi_comm`, which the kernel cuts at 16) when it registered none.
-    pub fn name(&self) -> &[u8] {
-        cut(&self.name)
-    }
-}
-
-/// pid's names, from its BSD info.
-pub fn proc_bsd_info(pid: i32) -> io::Result<BsdInfo> {
-    bsdinfo(pid).map(|raw| bsd_info(&raw))
-}
-
 /// pid's `struct proc_bsdinfo`, read whole through `proc_pidinfo(PROC_PIDTBSDINFO)`; a shorter
 /// answer is an error.
 fn bsdinfo(pid: i32) -> io::Result<ProcBsdinfo> {
@@ -384,17 +366,6 @@ fn bsdinfo(pid: i32) -> io::Result<ProcBsdinfo> {
     }
     let [info] = info;
     Ok(info)
-}
-
-fn bsd_info(raw: &ProcBsdinfo) -> BsdInfo {
-    let mut name = raw.pbi_name;
-    if cut(&name).is_empty() {
-        name = [0; 32];
-        name.iter_mut()
-            .zip(raw.pbi_comm)
-            .for_each(|(to, b)| *to = b);
-    }
-    BsdInfo { name }
 }
 
 /// `b` up to its first NUL.
@@ -613,7 +584,8 @@ mod tests {
     const CHILD_ENV: &str = "ROBOSLED_SYS_TEST_TOUCH_64_MIB";
     const TOUCHED: &str = "robosled-sys-touched-64-mib";
 
-    /// The child of `a_child_that_touches_64_mib_has_that_footprint`; a no-op in the suite.
+    /// The child of `a_child_that_touches_64_mib_has_that_footprint_and_resident_size`; a no-op in
+    /// the suite.
     #[test]
     fn touch_64_mib_child() {
         if std::env::var_os(CHILD_ENV).is_none() {
@@ -625,9 +597,10 @@ mod tests {
         std::hint::black_box(&held);
     }
 
-    /// Runs `exe`, a copy of this test binary, as `touch_64_mib_child`, and returns what `read`
-    /// reads of its pid once it has touched its memory. The child ends when its stdin closes.
-    fn with_touching_child<T>(exe: &std::path::Path, read: impl FnOnce(i32) -> T) -> T {
+    /// Runs this test binary as `touch_64_mib_child`, and returns what `read` reads of its pid
+    /// once it has touched its memory. The child ends when its stdin closes.
+    fn with_touching_child<T>(read: impl FnOnce(i32) -> T) -> T {
+        let exe = std::env::current_exe().expect("test binary");
         let mut child = Command::new(exe)
             .args([
                 "--exact",
@@ -654,12 +627,15 @@ mod tests {
         got
     }
 
-    // Mutation: read the footprint from the next word (ri_proc_start_abstime): far above 1 GiB.
+    // Mutations: read the footprint from the next word (ri_proc_start_abstime): far above 1 GiB.
+    // Read the resident size from the word before (ri_wired_size): it reads far below the 64 MiB
+    // the child touched.
     #[test]
-    fn a_child_that_touches_64_mib_has_that_footprint() {
-        let exe = std::env::current_exe().expect("test binary");
-        let usage = with_touching_child(&exe, proc_usage);
-        let usage = usage.expect("usage of a live child");
+    fn a_child_that_touches_64_mib_has_that_footprint_and_resident_size() {
+        let usage = with_touching_child(proc_usage_and_resident);
+        let (usage, resident_kib) = usage.expect("usage of a live child");
+        assert!(resident_kib >= 64 << 10, "resident {resident_kib} KiB");
+        assert!(resident_kib < 1 << 20, "resident {resident_kib} KiB");
         assert!(
             usage.footprint_kib >= 64 << 10,
             "footprint {} KiB",
@@ -675,40 +651,6 @@ mod tests {
             "64 MiB child: page wait {:?} ns, sys {} ns",
             usage.page_wait_ns, usage.sys_ns
         );
-    }
-
-    // Mutations: read the name from pbi_comm whatever pbi_name holds: it is cut at 15 bytes.
-    // Read the resident size from the word before (ri_wired_size): it reads
-    // far below the 64 MiB the child touched.
-    #[test]
-    fn a_child_named_past_16_bytes_has_its_whole_name_and_its_resident_size() {
-        const LONG: &str = "robosled-sys-a-long-name";
-        let dir = std::env::temp_dir().join(format!("robosled-sys-name-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir(&dir).expect("temp dir");
-        let copy = dir.join(LONG);
-        let exe = std::env::current_exe().expect("test binary");
-        // Copied by a child: this process holds no write descriptor to what it then runs.
-        let cp = Command::new("/bin/cp").arg(&exe).arg(&copy).status();
-        assert!(cp.expect("cp").success(), "copy the test binary");
-        let read = |pid| (proc_bsd_info(pid), proc_usage_and_resident(pid));
-        let (info, usage) = with_touching_child(&copy, read);
-        let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(info.expect("BSD info").name(), LONG.as_bytes());
-        let (usage, resident_kib) = usage.expect("usage of a live child");
-        assert!(resident_kib >= 64 << 10, "resident {resident_kib} KiB");
-        assert!(resident_kib < 1 << 20, "resident {resident_kib} KiB");
-        assert!(usage.footprint_kib >= 64 << 10);
-    }
-
-    // Mutation: drop the fallback to pbi_comm: a process that registered no name reads as empty.
-    #[test]
-    fn a_process_that_registered_no_name_is_named_by_its_command() {
-        let mut raw = ProcBsdinfo::default();
-        raw.pbi_comm[..5].copy_from_slice(b"sleep");
-        assert_eq!(bsd_info(&raw).name(), b"sleep");
-        raw.pbi_name[..7].copy_from_slice(b"sleeper");
-        assert_eq!(bsd_info(&raw).name(), b"sleeper");
     }
 
     // Mutation: answer zeros for a pid that is gone.

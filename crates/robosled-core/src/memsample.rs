@@ -432,13 +432,13 @@ pub struct DockerVm {
     pub footprint: Mib,
 }
 
-/// The programs `docker_vm` matches, by the last element of their path: Docker's backend and
+/// The programs `docker_vm_state` matches, by the last element of their path: Docker's backend and
 /// Docker VMM's VM. The kernel keeps 16 bytes of a name, which cuts both, so the path is what is
 /// compared.
 const DOCKER_BACKEND: &[u8] = b"com.docker.backend";
 const DOCKER_VM: &[u8] = b"com.docker.sailor";
 
-/// A process of the table `docker_vm` matches over: one running either program, or one that may
+/// A process of the table `docker_vm_state` matches over: one running either program, or one that may
 /// be (its kernel name says so) whose path or coalition could not be read.
 struct VmProc {
     pid: i32,
@@ -458,14 +458,6 @@ pub enum DockerVmState {
     /// A VM may run but cannot be told: more than one candidate, a process that may be one could
     /// not be read, or the table could not be listed.
     NotIdentified,
-}
-
-/// Docker Desktop's VM when `docker_vm_state` identifies it, else `None`.
-pub fn docker_vm(s: &mut Sampler) -> Option<DockerVm> {
-    match docker_vm_state(s) {
-        DockerVmState::Identified(vm) => Some(vm),
-        _ => None,
-    }
 }
 
 /// Finds Docker Desktop's VM: the one process of this user running `com.docker.sailor` in the
