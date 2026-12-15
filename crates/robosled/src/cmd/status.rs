@@ -7,15 +7,12 @@ use std::time::Duration;
 use robosled_core::config::{self, Mode, Paths};
 use robosled_core::engine::decide::{Clock, admits};
 use robosled_core::engine::report::{
-    HoldView, SectionInfo, SentRun, Snapshot, TicketView, WatchView, format_pair, format_size,
-    mem_view,
+    HoldView, SentRun, Snapshot, TicketView, WatchView, format_pair, format_size, mem_view,
 };
 use robosled_core::memsample::Sampler;
 use robosled_core::spec::{FORMAT, HoldName, Mib, PoolName, WallNs};
-use robosled_core::store::Ignored;
 use robosled_core::store::degraded::DegradedRecord;
 use robosled_core::store::format::FormatState;
-use robosled_core::store::r#gen::Gen;
 use robosled_core::store::side::hold_id;
 use robosled_core::watch::Level;
 use robosled_core::wire::escape::escape_json_line;
@@ -26,8 +23,8 @@ use crate::cli::StatusOpts;
 use crate::cmd::status_docker::{DockerView, docker_text, docker_view};
 use crate::exit::{ExitStatus, Io};
 use crate::support::{
-    FAILS_OPEN, RealClock, hold_need_text, ignored_text, mode_name, mode_text, open_engine,
-    quiet_labels, section_holder_text, since, waiting_tickets,
+    FAILS_OPEN, RealClock, hold_need_text, ignored_text, mode_text, open_engine, quiet_labels,
+    section_holder_text, since, waiting_tickets,
 };
 use crate::text::{duration_text, escaped, label_text, plural, utc};
 
@@ -103,36 +100,14 @@ pub(crate) fn unread(paths: &Paths, now: Clock) -> Snapshot {
     let machine = machine.and_then(Result::ok);
     let mem = (cfg.as_ref().ok().zip(machine)).map(|(c, m)| mem_view(c, &m, &[], now.wall));
     let watch = WatchView {
-        level: Level::default(),
-        excess: 0.0,
-        sampled_ns: WallNs(0),
-        fresh: false,
         mode: cfg.map_or(Mode::default(), |c| c.mode),
-        configured: None,
-        enforce_round_live: false,
-        next_victim: None,
-        learning: 0,
+        ..WatchView::default()
     };
-    let (held, recorded) = (false, None);
     Snapshot {
-        format: FormatState::Absent,
-        r#gen: Gen {
-            n: 0,
-            reconciled_ns: WallNs(0),
-        },
-        section: SectionInfo { held, recorded },
         mem,
         watch,
-        holds: Vec::new(),
-        live: Vec::new(),
-        tickets: Vec::new(),
-        sent: Vec::new(),
-        cancel_requests: Vec::new(),
-        start_requests: Vec::new(),
-        degraded: None,
-        ignored: Ignored::default(),
         config_error,
-        now,
+        ..Snapshot::empty(FormatState::Absent, now)
     }
 }
 
@@ -621,7 +596,7 @@ fn document(v: &View) -> Doc<'_> {
         reason: why.unwrap_or(""),
         next_victim: victim.unwrap_or_default(),
         learning: w.learning,
-        mode: mode_name(w.mode),
+        mode: w.mode.name(),
         mode_source: w.configured.map_or("config", |_| "override"),
         mode_until_ns: 0,
     };

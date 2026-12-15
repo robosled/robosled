@@ -11,13 +11,11 @@ mod smoke;
 mod start;
 
 use super::*;
-use crate::config::Mode;
-use crate::engine::report::{MemView, SectionInfo, WatchView, hold_view};
+use crate::engine::report::{MemView, WatchView, hold_view};
 use crate::engine::reserve::room;
 use crate::engine::reserve::tests::TOTAL;
 use crate::spec::{Label, Mib, Pid};
 use crate::state::room_of;
-use crate::store::Ignored;
 use crate::store::format::FormatState;
 use crate::store::r#gen::Gen;
 use crate::store::holds::LiveHold;
@@ -84,44 +82,29 @@ pub(crate) fn snap(
         real_room: headroom.map(|hr| room_of(hr, RESERVE, std::iter::empty())),
         outside: None,
     };
+    let now = Clock {
+        wall: NOW,
+        mono: MonoNs(mono_s * 1_000_000_000),
+        host: HostNs(0),
+    };
     Snapshot {
-        format: FormatState::Ours,
         r#gen: Gen {
             n: 1,
             reconciled_ns: WallNs(0),
         },
-        section: SectionInfo {
-            held: false,
-            recorded: None,
-        },
         mem: Some(mem),
         watch: WatchView {
             level: Level::Green,
-            excess: 0.0,
             sampled_ns: NOW,
             fresh: true,
-            mode: Mode::default(),
-            configured: None,
-            enforce_round_live: false,
-            next_victim: None,
-            learning: 0,
+            ..WatchView::default()
         },
         holds: (live.iter())
             .map(|h| hold_view(h, NOW, TOTAL, Some(false), (false, false)))
             .collect(),
         live,
         tickets,
-        sent: Vec::new(),
-        cancel_requests: Vec::new(),
-        start_requests: Vec::new(),
-        degraded: None,
-        ignored: Ignored::default(),
-        config_error: None,
-        now: Clock {
-            wall: NOW,
-            mono: MonoNs(mono_s * 1_000_000_000),
-            host: HostNs(0),
-        },
+        ..Snapshot::empty(FormatState::Ours, now)
     }
 }
 

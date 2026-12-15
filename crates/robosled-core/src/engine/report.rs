@@ -68,6 +68,7 @@ pub struct Snapshot {
 
 /// The admission section: whether a client is inside it now, and what `admit.lock`'s body records
 /// of the last one that entered, `None` when it is missing or malformed. For display only.
+#[derive(Default)]
 pub struct SectionInfo {
     pub held: bool,
     pub recorded: Option<AdmitLock>,
@@ -111,6 +112,7 @@ impl MemView {
 }
 
 /// The watchdog, from the newest shared sample.
+#[derive(Default)]
 pub struct WatchView {
     pub level: Level,
     pub excess: f64,
@@ -365,38 +367,20 @@ struct Queued {
 }
 
 impl Snapshot {
-    /// A waiter's view at `now`: the queue alone, its tickets added by the caller, with the cancel
-    /// requests it found. It read nothing else, so the rest is an empty directory's, and a
-    /// ticket's position says only whether it is dead.
-    pub(crate) fn queue_only(cancel_requests: Vec<TicketId>, now: Clock) -> Snapshot {
-        let watch = WatchView {
-            level: Level::default(),
-            excess: 0.0,
-            sampled_ns: WallNs(0),
-            fresh: false,
-            mode: Mode::default(),
-            configured: None,
-            enforce_round_live: false,
-            next_victim: None,
-            learning: 0,
-        };
+    /// A snapshot of `format` at `now` with nothing in it: no generation, no section held, no
+    /// memory view, the watchdog's defaults and no entry of any kind.
+    pub fn empty(format: FormatState, now: Clock) -> Snapshot {
         Snapshot {
-            format: FormatState::Ours,
-            r#gen: Gen {
-                n: 0,
-                reconciled_ns: WallNs(0),
-            },
-            section: SectionInfo {
-                held: false,
-                recorded: None,
-            },
+            format,
+            r#gen: Gen::default(),
+            section: SectionInfo::default(),
             mem: None,
-            watch,
+            watch: WatchView::default(),
             holds: Vec::new(),
             live: Vec::new(),
             tickets: Vec::new(),
             sent: Vec::new(),
-            cancel_requests,
+            cancel_requests: Vec::new(),
             start_requests: Vec::new(),
             degraded: None,
             ignored: Ignored::default(),

@@ -11,7 +11,7 @@ use crate::wire::files;
 use crate::wire::strict::MAX_BODY_BYTES;
 
 /// The body of `gen`: the generation, 0 to `GEN_MAX`, and when the directory was last reconciled.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Gen {
     pub n: u64,
     pub reconciled_ns: WallNs,

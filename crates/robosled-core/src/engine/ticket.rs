@@ -24,6 +24,7 @@ use crate::errors::{Op, StateError};
 use crate::hooks::{self, point};
 use crate::memsample::Sampler;
 use crate::spec::{Mib, MonoNs, Ns, Pid, Request, TicketId, Untrusted, WallNs};
+use crate::store::format::FormatState;
 use crate::store::holds::{LiveHold, probe};
 use crate::store::layout::{Entry, read_names};
 use crate::store::policy::Stray;
@@ -293,7 +294,7 @@ impl<'e> Ticket<'e> {
         if requested(self.engine.store(), Entry::Cancel, &id).map_err(Refusal::Strict)? {
             return Err(self.cancelled(Some(sec)));
         }
-        let mut snap = Snapshot::queue_only(Vec::new(), clock);
+        let mut snap = Snapshot::empty(FormatState::Ours, clock);
         if !forced {
             // An invalid configuration or an unknown memory is the attempt's state error.
             let cfg = self.engine.config().map_err(Refusal::Strict)?;
@@ -365,7 +366,12 @@ impl<'e> Ticket<'e> {
         (cancelled, forced): (bool, bool),
     ) -> Result<Snapshot, StateError> {
         let mine = cancelled.then_some(self.name.id);
-        let mut snap = Snapshot::queue_only(mine.into_iter().collect(), clock);
+        // A waiter's view: the queue alone, its tickets added below, and the cancel request it
+        // found; it read nothing else, so the rest is an empty directory's.
+        let mut snap = Snapshot {
+            cancel_requests: mine.into_iter().collect(),
+            ..Snapshot::empty(FormatState::Ours, clock)
+        };
         if cancelled || forced {
             return Ok(snap);
         }
@@ -680,7 +686,7 @@ fn since(now: MonoNs, then: MonoNs) -> Duration {
 /// What `decide` reads besides the snapshot for the waiter `me` asking `req`, at the snapshot's
 /// clock. Without `watch` (outside the section) only the election is acted on, so the gate, the
 /// calm and the pressure are read with it alone.
-pub fn observer(
+fn observer(
     snap: &Snapshot,
     me: TicketId,
     req: &Request,
@@ -724,7 +730,7 @@ pub fn observer(
 /// The decision for `obs` on `snap` after `history`, with the room confirmed only where section
 /// 12.1's step 6a measures it: once it would admit by turn, by duration or out of turn, with the
 /// memory read. The confirmation is left in `obs`.
-pub fn decide_confirmed(
+fn decide_confirmed(
     snap: &Snapshot,
     obs: &mut Observer,
     history: &History,

@@ -181,24 +181,16 @@ pub fn quiet_labels(snap: &Snapshot) -> String {
     }
 }
 
-/// The mode as the configuration spells it.
-pub fn mode_name(m: Mode) -> &'static str {
-    match m {
-        Mode::Enforce => "enforce",
-        Mode::Observe => "observe",
-    }
-}
-
 /// The mode `m` while this machine's override sets it, with `configured` the configuration's
 /// own mode (`WatchView::configured`): switched by hand, which lasts until switched back. The
 /// configuration's mode and the default (`None`) say nothing.
 pub fn mode_text(m: Mode, configured: Option<Mode>) -> String {
-    let m = mode_name(m);
+    let m = m.name();
     let text = configured.map(|c| {
         format!(
             "{m} mode switched by hand until switched back, the configuration says {} \
              (`robosled watch config` returns to it)",
-            mode_name(c)
+            c.name()
         )
     });
     text.unwrap_or_default()
@@ -479,32 +471,21 @@ mod tests {
         });
         let watch = WatchView {
             level,
-            excess: 0.0,
             sampled_ns: wall,
             fresh,
             mode: Mode::Enforce,
-            configured: None,
-            enforce_round_live: false,
-            next_victim: None,
-            learning: 0,
+            ..WatchView::default()
         };
-        let (n, reconciled_ns, held, recorded) = (1, wall, false, None);
+        let r#gen = Gen {
+            n: 1,
+            reconciled_ns: wall,
+        };
         Snapshot {
-            format: FormatState::Ours,
-            r#gen: Gen { n, reconciled_ns },
-            section: SectionInfo { held, recorded },
+            r#gen,
             mem,
             watch,
             holds,
-            live: vec![],
-            tickets: vec![],
-            sent: vec![],
-            cancel_requests: vec![],
-            start_requests: vec![],
-            degraded: None,
-            ignored: Ignored::default(),
-            config_error: None,
-            now: RealClock.now(),
+            ..Snapshot::empty(FormatState::Ours, RealClock.now())
         }
     }
 
