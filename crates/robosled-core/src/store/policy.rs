@@ -2,10 +2,9 @@
 //! before it is trusted, and the stray, an entry of a directory named for jobs that fails it.
 
 use std::ffi::OsStr;
-use std::fs::{File, Metadata};
+use std::fs::File;
 use std::io::{self, Read};
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
 use robosled_sys::fs::{Dir, Kind, Stat, real_uid};
@@ -93,28 +92,6 @@ pub(crate) fn bytes_of(path: &Path) -> Vec<u8> {
     path.as_os_str().as_bytes().to_vec()
 }
 
-/// `fstat` of an open file, or `lstat` of a path, as the policy reads it.
-pub(crate) fn stat_of(m: &Metadata) -> io::Result<Stat> {
-    let t = m.file_type();
-    let kind = match (t.is_file(), t.is_dir(), t.is_symlink()) {
-        (true, ..) => Kind::File,
-        (_, true, _) => Kind::Dir,
-        (.., true) => Kind::Symlink,
-        _ => Kind::Other,
-    };
-    let mtime_ns = m.mtime().checked_mul(1_000_000_000);
-    let mtime_ns = mtime_ns.and_then(|s| s.checked_add(m.mtime_nsec()));
-    Ok(Stat {
-        uid: m.uid(),
-        mode: m.mode(),
-        ino: m.ino(),
-        nlink: m.nlink(),
-        kind,
-        mtime_ns: mtime_ns.ok_or(io::ErrorKind::InvalidData)?,
-        size: m.size(),
-    })
-}
-
 /// One component of a path: not empty, no `/`, not `.` or `..`.
 pub(crate) fn is_entry_name(name: &OsStr) -> bool {
     let b = name.as_bytes();
@@ -160,7 +137,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::store::{Ignored, Store};
     use robosled_sys::fs::OpenHow;
-    use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU32, Ordering};
 

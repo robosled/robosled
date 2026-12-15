@@ -28,13 +28,13 @@ use std::io::ErrorKind::{AlreadyExists, NotFound};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 
-use robosled_sys::fs::{Dir, FsKind, OpenHow};
+use robosled_sys::fs::{self as sysfs, Dir, FsKind, OpenHow};
 
 use crate::errors::{Op, StateError};
 use crate::store::layout::{Entry, LAYOUT, read_names};
 use crate::store::policy::{
     DIR_MODE, ENTRY_CLOSED, FILE_MODE, Opened, STATE_DIR_CLOSED, Stray, bytes_of, check, fault,
-    is_entry_name, is_ignored, stat_of,
+    is_entry_name, is_ignored,
 };
 
 /// An opened state directory: the descriptor it was checked on, which every entry below is
@@ -277,7 +277,7 @@ pub(crate) fn open_with(
         return Err(StateError::NotAbsolute { what, path });
     }
     let refused = |err| {
-        let st = std::fs::symlink_metadata(state_dir).and_then(|m| stat_of(&m));
+        let st = sysfs::lstat(state_dir);
         fault(state_dir, st, true, STATE_DIR_CLOSED).unwrap_or_else(|| Op::Open.at(state_dir, err))
     };
     let root = match Dir::open(state_dir) {

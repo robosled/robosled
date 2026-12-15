@@ -17,6 +17,8 @@ use rustix::io::Errno;
 pub struct Dir(OwnedFd);
 
 pub struct Stat {
+    /// The device, as `MetadataExt::dev` gives it.
+    pub dev: u64,
     pub uid: u32,
     pub mode: u32,
     pub ino: u64,
@@ -213,7 +215,11 @@ fn refused_magic(magic: i64) -> Option<&'static str> {
 
 // The field types of `struct stat` and `mode_t` differ by system and architecture, so a
 // conversion that is the identity on one is needed on another.
-#[allow(clippy::useless_conversion, clippy::unnecessary_fallible_conversions)]
+#[allow(
+    clippy::useless_conversion,
+    clippy::unnecessary_fallible_conversions,
+    clippy::unnecessary_cast
+)]
 fn stat_of(st: &rfs::Stat) -> io::Result<Stat> {
     let kind = match FileType::from_raw_mode(st.st_mode) {
         FileType::RegularFile => Kind::File,
@@ -224,6 +230,7 @@ fn stat_of(st: &rfs::Stat) -> io::Result<Stat> {
     let nsec = i64::try_from(st.st_mtime_nsec).ok();
     let mtime_ns = i64::from(st.st_mtime).checked_mul(1_000_000_000);
     Ok(Stat {
+        dev: st.st_dev as u64,
         uid: st.st_uid,
         mode: u32::from(st.st_mode),
         ino: u64::from(st.st_ino),
@@ -242,11 +249,14 @@ fn raw_mode(mode: u32) -> io::Result<Mode> {
     Ok(Mode::from_raw_mode(raw))
 }
 
-/// The `fstat` of `fd`, and its device as `MetadataExt::dev` gives it, with no duplicate of `fd`.
-#[allow(clippy::unnecessary_cast)]
-pub fn stat_fd(fd: BorrowedFd<'_>) -> io::Result<(Stat, u64)> {
-    let st = rfs::fstat(fd)?;
-    Ok((stat_of(&st)?, st.st_dev as u64))
+/// The `fstat` of `fd`, with no duplicate of `fd`.
+pub fn stat_fd(fd: BorrowedFd<'_>) -> io::Result<Stat> {
+    stat_of(&rfs::fstat(fd)?)
+}
+
+/// The `lstat` of `path`: a symlink is reported as one, never followed.
+pub fn lstat(path: &Path) -> io::Result<Stat> {
+    stat_of(&rfs::lstat(path)?)
 }
 
 /// `flock(LOCK_EX|LOCK_NB)` on the descriptor's open file description: `true` when it now holds

@@ -176,7 +176,7 @@ impl HoldLock {
     /// The hold's name opened afresh, which must be the held file: still linked, and the same
     /// device and inode.
     fn named(&self, store: &Store, path: &Path, write: bool) -> Result<Opened, StateError> {
-        let (held, held_dev) = stat_fd(self.fd.as_fd()).map_err(|e| Op::Fstat.at(path, e))?;
+        let held = stat_fd(self.fd.as_fd()).map_err(|e| Op::Fstat.at(path, e))?;
         if held.nlink == 0 {
             return Err(StateError::NotLinked {
                 path: bytes_of(path),
@@ -195,8 +195,7 @@ impl HoldLock {
             }
             Err(_) => return Err(other()),
         };
-        let (_, dev) = stat_fd(o.file.as_fd()).map_err(|e| Op::Fstat.at(path, e))?;
-        if (dev, o.stat.ino) != (held_dev, held.ino) {
+        if (o.stat.dev, o.stat.ino) != (held.dev, held.ino) {
             return Err(other());
         }
         Ok(o)
