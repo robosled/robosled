@@ -133,8 +133,8 @@ fn clear(io: &mut Io, engine: &Engine) -> Result<(), ExitStatus> {
             return Err(refusal(io, what, &Refusal::OtherFormat(n), Some(engine)));
         }
         Err(Busy::Held) => {
-            let held = "cannot enter the admission section: another client held it for 2s";
-            let said = io.err(&format!("robosled: {what}: {held}"));
+            let held = "cannot enter the admission section: another client held it for";
+            let said = io.err(&format!("robosled: {what}: {held} {}", duration_text(CLEAR_WAIT)));
             return Err(said.err().unwrap_or(ExitStatus::Internal));
         }
     };

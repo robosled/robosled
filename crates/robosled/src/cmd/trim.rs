@@ -1,6 +1,5 @@
 //! `robosled trim`.
 
-use std::time::Duration;
 
 use robosled_core::engine::Engine;
 use robosled_core::engine::report::{HoldView, format_pair};
@@ -12,11 +11,8 @@ use robosled_core::store::side::hold_id;
 use crate::cli::TrimOpts;
 use crate::cmd::cancel::{opened, said};
 use crate::exit::{ExitStatus, Io};
-use crate::support::{Awaited, CANCEL_WAIT, RealClock, await_hold, refusal};
+use crate::support::{ANSWER_WAIT, Awaited, CANCEL_WAIT, RealClock, await_hold, refusal};
 use crate::text::label_text;
-
-/// How long `trim` waits for the hold's run to answer its request.
-const ANSWER_WAIT: Duration = Duration::from_secs(8);
 
 /// Asks the run of the live hold `hold` to lower what the hold reserves to what its command uses
 /// and to follow it, or with `to` to keep at least that (PROTOCOL.md section 7.13); the engine

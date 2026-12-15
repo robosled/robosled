@@ -360,7 +360,7 @@ fn a_stop_while_waiting_for_the_section_leaves_it_free() {
 #[test]
 fn a_pass_through_command_stays_in_the_group_it_inherited() {
     let dir = Scratch::new("nested");
-    let (name, lock) = dir.publish_hold(&dir.store(), b"parent");
+    let (name, lock) = dir.publish_hold(b"parent");
     let pid = dir.path("pid");
     let mut env = dir.env();
     env.push(("ROBOSLED_HOLD".into(), name.format().unwrap().into()));

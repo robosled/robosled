@@ -249,7 +249,7 @@ fn age_places_proxy_by_home_arrival() {
 #[test]
 fn await_reports_and_starts_on_start_line() {
     let s = scratch("await");
-    let blocker = s.publish_hold(&s.store(), b"B");
+    let blocker = s.publish_hold(b"B");
     let [dir, tmp] = s.dirs(["work", "tmp"]);
     let shell = ["/bin/sh", "-c", "pwd; echo \"$TMPDIR\""].map(OsStr::new);
     let mut p = s.proxy("P", "1500M", &["--from", "alpha", "--await"], &shell);

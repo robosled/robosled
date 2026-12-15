@@ -35,6 +35,9 @@ use crate::text::{duration_text, label_text};
 /// cannot keep the verb waiting; then it refuses.
 pub const CANCEL_WAIT: Duration = Duration::from_secs(1);
 
+/// How long `start` and `trim` wait for the run to answer their request.
+pub const ANSWER_WAIT: Duration = Duration::from_secs(8);
+
 /// More than any output of `git` read here.
 const GIT_MAX: usize = 1 << 20;
 
@@ -220,8 +223,11 @@ pub fn refusal(io: &mut Io, command: &str, r: &Refusal, engine: Option<&Engine>)
     let read = |sampler: Option<&mut Sampler>| engine?.snapshot(sampler, || RealClock.now()).ok();
     let line = match r {
         Usage(Misuse::NextToItself) => format!("robosled: {text}\n{MOVE_USAGE}"),
-        Usage(_) | Timeout(..) | Cancelled | GaveUp(_) => format!("robosled: {text}"),
-        NotAdmittedAtOnce {
+        Usage(_)
+        | Timeout(..)
+        | Cancelled
+        | GaveUp(_)
+        | NotAdmittedAtOnce {
             restart: Some(_), ..
         } => format!("robosled: {text}"),
         NotAdmittedAtOnce { container, .. } => {
@@ -335,7 +341,7 @@ fn poll<T>(bound: Duration, mut look: impl FnMut(Clock) -> Option<T>) -> Option<
         match (look(now), bound.saturating_sub(waited)) {
             (Some(seen), _) => return Some(seen),
             (None, Duration::ZERO) => return None,
-            (None, left) => clock.sleep(ANSWER_POLL.min(left)),
+            (None, left) => std::thread::sleep(ANSWER_POLL.min(left)),
         }
     }
 }
@@ -353,10 +359,6 @@ impl RealClock {
             mono: MonoNs(host::mono_ns()),
             host: HostNs(host::host_clock_ns()),
         }
-    }
-
-    pub fn sleep(&self, d: Duration) {
-        std::thread::sleep(d);
     }
 }
 

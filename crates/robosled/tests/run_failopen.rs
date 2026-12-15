@@ -110,8 +110,8 @@ impl Scratch {
     }
 
     /// A hold of this test process, as a parent run's: its name and its lock.
-    fn hold(&self, store: &Store) -> (String, HoldLock) {
-        let (name, lock) = self.publish_hold(store, b"parent");
+    fn hold(&self) -> (String, HoldLock) {
+        let (name, lock) = self.publish_hold(b"parent");
         (name.format().unwrap(), lock)
     }
 }
@@ -289,8 +289,7 @@ fn a_state_error_publishes_an_unbudgeted_hold_and_records_it() {
 #[test]
 fn a_run_inside_a_live_parent_hold_passes_through() {
     let s = Scratch::new("nested");
-    let store = Store::open(&s.state()).ok().unwrap();
-    let (name, lock) = s.hold(&store);
+    let (name, lock) = s.hold();
     let before = std::fs::read(s.state().join("gen")).unwrap_or_default();
     let vars = [
         ("ROBOSLED_HOLD", name.as_str()),

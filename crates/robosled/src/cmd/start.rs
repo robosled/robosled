@@ -1,6 +1,5 @@
 //! `robosled start`.
 
-use std::time::Duration;
 
 use robosled_core::engine::cancel::TicketRef;
 use robosled_core::memsample::Sampler;
@@ -8,11 +7,8 @@ use robosled_core::spec::format_mib;
 
 use crate::cmd::cancel::{request, said};
 use crate::exit::{ExitStatus, Io};
-use crate::support::{RealClock, await_ticket_gone};
+use crate::support::{ANSWER_WAIT, RealClock, await_ticket_gone};
 use crate::text::label_text;
-
-/// How long `start` waits for the ticket's run to start.
-const ANSWER_WAIT: Duration = Duration::from_secs(8);
 
 /// Publishes a start request for the waiting ticket `target` (PROTOCOL.md section 7.16), then
 /// waits outside the section, up to 8 s, for the ticket's own run to admit itself with a forced
