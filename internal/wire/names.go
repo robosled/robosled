@@ -37,11 +37,6 @@ func (id ID) String() string {
 	return fmt.Sprintf("%020d-%010d-%06d", id.OrderKey, id.PID, id.Seq)
 }
 
-// TicketName is the file name of a ticket: its ID, then a display derived from the label.
-func TicketName(id ID, label string) string {
-	return withDisplay(id, label)
-}
-
 // HoldName is the file name of a hold: its start time in nanoseconds in place of the order key.
 func HoldName(startNS int64, pid, seq int, label string) string {
 	return withDisplay(ID{OrderKey: uint64(startNS), PID: pid, Seq: seq}, label)

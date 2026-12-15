@@ -51,9 +51,10 @@ func writeFormat(e Env, n string) {
 	}
 }
 
-// memReserved is what the live holds reserve, in MiB, each hold probed and read by the test
-// itself rather than through the engine, so that a defect in the clients' counting cannot hide
-// from it.
+// memReserved is the need_mib of the live holds, in MiB, each hold probed and read here directly
+// rather than through readState, so that a defect in the clients' counting cannot hide from it.
+// It counts need_mib alone, without the asked_mib rule readState applies (PROTOCOL.md section
+// 12.1).
 func memReserved(e Env) int64 {
 	e.t.Helper()
 	dir := filepath.Join(e.Dir, HoldsDir)

@@ -8,11 +8,6 @@ type AdmitLock struct {
 	EnteredNS int64
 }
 
-type admitLockJSON struct {
-	PID       int   `json:"pid"`
-	EnteredNS int64 `json:"entered_ns"`
-}
-
 // validate is the one rule for the body, applied by the writer and by every reader: a positive
 // pid and a non-negative entry time.
 func (a AdmitLock) validate() error {
@@ -25,17 +20,8 @@ func (a AdmitLock) validate() error {
 	return nil
 }
 
-// EncodeAdmitLock returns admit.lock's body, `{"pid":<pid>,"entered_ns":<ns>}`. A value no reader
-// would accept is refused with ErrMalformed.
-func EncodeAdmitLock(a AdmitLock) ([]byte, error) {
-	if err := a.validate(); err != nil {
-		return nil, err
-	}
-	return encodeCompact(admitLockJSON(a))
-}
-
 // DecodeAdmitLock parses admit.lock's body under the rules of section 7.2 and the rule of
-// EncodeAdmitLock. Any error means the body is not to be shown.
+// validate. Any error means the body is not to be shown.
 func DecodeAdmitLock(body []byte) (AdmitLock, error) {
 	o, err := parseObject(body)
 	if err != nil {
