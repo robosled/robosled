@@ -192,7 +192,7 @@ pub fn run(apply: bool, io: &mut Io) -> ExitStatus {
                 Err(e) => format!("did not start: {e}"),
             };
             let said = io.err(&format!("robosled: setup: {c} {failed}"));
-            return said.err().unwrap_or(ExitStatus::DoctorProblem);
+            return said.err().unwrap_or(ExitStatus::Problem);
         }
     }
     crate::cmd::doctor::run(&DoctorOpts::default(), io)

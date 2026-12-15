@@ -46,7 +46,7 @@ pub fn run(opts: &DoctorOpts, io: &mut Io) -> ExitStatus {
         }
     }
     match report(io) {
-        ExitStatus::DoctorProblem | ExitStatus::Degraded if reset => ExitStatus::Ok,
+        ExitStatus::Problem | ExitStatus::Degraded if reset => ExitStatus::Ok,
         s => s,
     }
 }
@@ -89,7 +89,7 @@ fn reset_dir(io: &mut Io, engine: &Engine) -> Result<bool, ExitStatus> {
             "robosled: {what}: removed {removed} entries; {left} could not be removed: {}",
             escaped(&e.text())
         ));
-        return Err(said.err().unwrap_or(ExitStatus::DoctorProblem));
+        return Err(said.err().unwrap_or(ExitStatus::Problem));
     }
     let log = std::fs::read_dir(engine.store().path().join("log"));
     let kept = match log.is_ok_and(|mut d| d.next().is_some()) {
@@ -182,7 +182,7 @@ fn findings(f: &mut Findings) -> ExitStatus {
         Ok(p) => p,
         Err(e) => {
             f.problem(format!("state directory: {}", escaped(&e.text())));
-            return ExitStatus::DoctorProblem;
+            return ExitStatus::Problem;
         }
     };
     let overridden = std::env::var_os(STATE_DIR_ENV).is_some_and(|v| !v.is_empty());
@@ -214,12 +214,12 @@ fn findings(f: &mut Findings) -> ExitStatus {
         Err(_) if refused_fs.is_some() => {
             f.line("permissions: not checked (the filesystem is refused)");
             f.line(format!("configuration: {cfg_path} (not checked)"));
-            return problems(f).unwrap_or(ExitStatus::DoctorProblem);
+            return problems(f).unwrap_or(ExitStatus::Problem);
         }
         Err(e) => {
             f.problem(permissions_problem(&e, &paths.state_dir));
             f.line(format!("configuration: {cfg_path} (not checked)"));
-            return problems(f).unwrap_or(ExitStatus::DoctorProblem);
+            return problems(f).unwrap_or(ExitStatus::Problem);
         }
     };
     f.line(match exists {
@@ -318,7 +318,7 @@ fn problems(f: &mut Findings) -> Option<ExitStatus> {
     let n = f.problems;
     (n > 0).then(|| {
         f.line(format!("{n} {} found", plural(n, "problem", "problems")));
-        ExitStatus::DoctorProblem
+        ExitStatus::Problem
     })
 }
 

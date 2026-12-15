@@ -4,9 +4,9 @@ use std::io::{ErrorKind, Stdin, Write};
 use std::process::ExitCode;
 
 /// How an invocation ends; `code` gives each one's number. `Degraded` is `status` and `doctor`
-/// saying that runs fail open, `DoctorProblem` is `doctor`, `stats` or `report` finding a problem,
-/// `Child` the command's own exit code and `ChildSignal` the signal that killed it. `Unavailable`
-/// is a run lost with the machine it was sent to, which robosled never runs again.
+/// saying that runs fail open, `Problem` is `doctor`, `stats`, `report` or `setup` finding a
+/// problem, `Child` the command's own exit code and `ChildSignal` the signal that killed it.
+/// `Unavailable` is a run lost with the machine it was sent to, which robosled never runs again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExitStatus {
     Ok,
@@ -14,7 +14,7 @@ pub enum ExitStatus {
     Refusal,
     Internal,
     Degraded,
-    DoctorProblem,
+    Problem,
     NotExecutable,
     NotFound,
     Unavailable,
@@ -30,7 +30,7 @@ impl ExitStatus {
     pub fn code(self) -> u8 {
         match self {
             ExitStatus::Ok => 0,
-            ExitStatus::DoctorProblem => 1,
+            ExitStatus::Problem => 1,
             ExitStatus::Degraded => 3,
             ExitStatus::Usage => 64,
             ExitStatus::Unavailable => 69,
@@ -163,7 +163,7 @@ pub mod tests {
         let statuses = [Ok, Usage, Refusal, Internal, Degraded];
         assert_eq!(statuses.map(ExitStatus::code), [0, 64, 75, 70, 3]);
         assert_eq!(
-            [DoctorProblem, NotExecutable].map(ExitStatus::code),
+            [Problem, NotExecutable].map(ExitStatus::code),
             [1, 126]
         );
         let statuses = [NotFound, Child(255), Child(256), Child(-1)];

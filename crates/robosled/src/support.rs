@@ -276,7 +276,7 @@ pub fn refusal(io: &mut Io, command: &str, r: &Refusal, engine: Option<&Engine>)
     let status = match r.exit() {
         ExitClass::Usage => ExitStatus::Usage,
         ExitClass::Refusal => ExitStatus::Refusal,
-        ExitClass::Problem => ExitStatus::DoctorProblem,
+        ExitClass::Problem => ExitStatus::Problem,
     };
     io.err(&line).map_or_else(|s| s, |()| status)
 }

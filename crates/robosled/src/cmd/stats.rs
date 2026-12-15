@@ -67,7 +67,7 @@ pub fn read_run_log(paths: &Paths) -> Result<(Vec<RunRecord>, usize), StateError
 /// Says on stderr what `cmd` could not read; the command exits 1.
 pub fn problem(io: &mut Io, cmd: &str, text: &str) -> ExitStatus {
     let said = io.err(&format!("robosled: {cmd}: {text}"));
-    said.map_or_else(|s| s, |()| ExitStatus::DoctorProblem)
+    said.map_or_else(|s| s, |()| ExitStatus::Problem)
 }
 
 /// Prints `text`, which has no last newline, and exits 0.
