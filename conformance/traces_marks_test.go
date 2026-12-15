@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/robosled/robosled/internal/store"
 	"github.com/robosled/robosled/internal/wire"
 )
 
@@ -73,9 +72,9 @@ func TestTraceNoStopJobIsPassedOver(t *testing.T) {
 	c, _ := e.Hold("C")
 	mark := e.Start("no-stop", c.ID)
 	mark.ExitCode(0)
-	marked := store.NowNS()
+	marked := time.Now().UnixNano()
 	e.Eventually(startWait, "C's run writes its hold after reading the mark", func() bool {
-		data, err := os.ReadFile(filepath.Join(e.Dir, store.HoldsDir, c.Name))
+		data, err := os.ReadFile(filepath.Join(e.Dir, HoldsDir, c.Name))
 		h, derr := wire.DecodeHold(data) // a body torn by the run's rewrite in place is read again
 		return err == nil && derr == nil && h.SampledNS > marked+int64(100*time.Millisecond)
 	})

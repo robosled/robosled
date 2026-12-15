@@ -3,7 +3,6 @@
 package conformance
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -17,10 +16,6 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/robosled/robosled/internal/engine"
-	"github.com/robosled/robosled/internal/spec"
-	"github.com/robosled/robosled/internal/state"
-	"github.com/robosled/robosled/internal/store"
 	"github.com/robosled/robosled/internal/wire"
 )
 
@@ -39,7 +34,7 @@ func writeConfigAtomic(e Env, body string) {
 	if err := os.WriteFile(tmp, []byte(body), 0o600); err != nil {
 		e.t.Fatal(err)
 	}
-	if err := os.Rename(tmp, filepath.Join(e.Dir, store.ConfigFile)); err != nil {
+	if err := os.Rename(tmp, filepath.Join(e.Dir, ConfigFile)); err != nil {
 		e.t.Fatal(err)
 	}
 }
@@ -51,7 +46,7 @@ func writeFormat(e Env, n string) {
 	if err := os.WriteFile(tmp, []byte("robosled-protocol "+n+"\n"), 0o600); err != nil {
 		e.t.Fatal(err)
 	}
-	if err := os.Rename(tmp, filepath.Join(e.Dir, store.FormatFile)); err != nil {
+	if err := os.Rename(tmp, filepath.Join(e.Dir, FormatFile)); err != nil {
 		e.t.Fatal(err)
 	}
 }
@@ -61,7 +56,7 @@ func writeFormat(e Env, n string) {
 // from it.
 func memReserved(e Env) int64 {
 	e.t.Helper()
-	dir := filepath.Join(e.Dir, store.HoldsDir)
+	dir := filepath.Join(e.Dir, HoldsDir)
 	entries, err := os.ReadDir(dir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		e.t.Fatal(err)
@@ -112,10 +107,10 @@ func stableReserved(e Env) int64 {
 	return 0
 }
 
-// reservedSampler samples the reservations every 100 ms through the engine's Snapshot, until
-// stop is called. A reservation counts only when it persists across two consecutive samples: a
+// reservedSampler samples the reservations every 100 ms through the suite's reader, until stop
+// is called. A reservation counts only when it persists across two consecutive samples: a
 // client's probe makes a dead hold look live for an instant. It records how many samples it
-// took and every Snapshot error.
+// took and every read error.
 type reservedSampler struct {
 	stop        func()
 	mu          sync.Mutex
@@ -127,7 +122,6 @@ type reservedSampler struct {
 func sampleReserved(e Env) *reservedSampler {
 	s := &reservedSampler{}
 	quit, finished := make(chan struct{}), make(chan struct{})
-	c := e.Engine()
 	go func() {
 		defer close(finished)
 		prev := int64(-1)
@@ -137,7 +131,7 @@ func sampleReserved(e Env) *reservedSampler {
 				return
 			case <-time.After(100 * time.Millisecond):
 			}
-			rep, err := c.Snapshot()
+			rep, err := readState(e.Dir)
 			s.mu.Lock()
 			if err != nil {
 				s.errs = append(s.errs, err)
@@ -160,12 +154,12 @@ func sampleReserved(e Env) *reservedSampler {
 }
 
 // check stops the sampler and fails the test when more than maxMiB stayed reserved across two
-// samples, on any Snapshot error, or when it took fewer than minSamples samples.
+// samples, on any read error, or when it took fewer than minSamples samples.
 func (s *reservedSampler) check(t *testing.T, minSamples int, maxMiB int64) {
 	t.Helper()
 	s.stop()
 	if len(s.errs) > 0 {
-		t.Errorf("the sampler's Snapshot failed %d times; first: %v", len(s.errs), s.errs[0])
+		t.Errorf("the sampler's read failed %d times; first: %v", len(s.errs), s.errs[0])
 	}
 	if s.samples < minSamples {
 		t.Errorf("the sampler took %d samples, want at least %d", s.samples, minSamples)
@@ -272,7 +266,7 @@ func TestClockStepThenHeadStops(t *testing.T) {
 			sectionFreeOf(t, e, a.PID())
 			hb := e.WaitHold("B", stalledHeadBound+startWait)
 			at := admittedAt(hb).Add(-2 * c.step) // B's start_ns is on its stepped clock
-			if earliest := lastRefresh.Add(state.StallAfter); at.Before(earliest) {
+			if earliest := lastRefresh.Add(stallAfter); at.Before(earliest) {
 				t.Fatalf("B was admitted at %v, %v after A's last refresh: before A could have been STALLED for 10 s",
 					at, at.Sub(lastRefresh))
 			}
@@ -453,7 +447,7 @@ func TestSuspendAllWaiters(t *testing.T) {
 	w6.Cont()
 	w5.Cont()
 	resumedAt := time.Now()
-	var first engine.HolderInfo
+	var first HolderInfo
 	e.Eventually(stalledHeadBound+startWait, "a waiter is admitted after the resumption", func() bool {
 		for _, name := range []string{"W5", "W6"} {
 			if h, ok := e.Hold(name); ok {
@@ -472,7 +466,7 @@ func TestSuspendAllWaiters(t *testing.T) {
 	// both are admitted within the bound of the resumption.
 	h5 := e.WaitHold("W5", stalledHeadBound+startWait)
 	h6 := e.WaitHold("W6", stalledHeadBound+startWait)
-	for _, h := range []engine.HolderInfo{h5, h6} {
+	for _, h := range []HolderInfo{h5, h6} {
 		if d := admittedAt(h).Sub(resumedAt); d > stalledHeadBound {
 			t.Errorf("%s was admitted %v after the resumption, bound %v (load: %s)", h.Label, d, stalledHeadBound, uptime())
 		}
@@ -511,19 +505,10 @@ func TestShrinkWithHoldsLive(t *testing.T) {
 	}
 
 	// A request during the reduced period takes from what is free.
-	w, err := e.Engine().EnqueueContext(context.Background(), spec.Request{Label: "held-a", NeedMiB: 384})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), startWait)
-	defer cancel()
-	ga, err := w.Wait(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ga.Close()
-	if ga.GrantMiB() != 384 {
-		t.Fatalf("request: grant %d MiB, want 384", ga.GrantMiB())
+	a := e.Run("A", "--mem", "384M")
+	e.WaitStarted("A")
+	if h := e.WaitHold("A", startWait); h.NeedMiB != 384 {
+		t.Fatalf("A holds %d MiB, want 384", h.NeedMiB)
 	}
 
 	// A queued request may take at most what is left: 640 MiB.
@@ -554,7 +539,7 @@ func TestShrinkWithHoldsLive(t *testing.T) {
 	if got := stableReserved(e); got != 1792 {
 		t.Errorf("%d MiB reserved, want 1792", got)
 	}
-	for _, p := range []*Proc{h1, r1, r2, r3} {
+	for _, p := range []*Proc{a, h1, r1, r2, r3} {
 		e.ReleaseChild(p.name)
 		p.ExitCode(0)
 	}
@@ -611,20 +596,15 @@ func TestUnknownFormatRunsUnbudgeted(t *testing.T) {
 	sampler := sampleReserved(e)
 	defer sampler.stop()
 
-	// FORMAT 1 is written while the test sits in the section, so no section is in flight.
-	marker := filepath.Join(e.MarkDir, "section")
-	s := e.StartChild("section", e.Dir, marker)
-	e.Eventually(startWait, "the helper enters the section", func() bool {
-		_, err := os.Stat(marker)
-		return err == nil
-	})
+	// FORMAT 1 is written while a cancel request sits in the section, paused before it reads
+	// FORMAT, so no section is in flight. Released, it finds FORMAT 1 and writes nothing.
+	s := e.Pausing("section.entered").Start("cancel", noTicket)
+	s.WaitReached("section.entered")
 	writeFormat(e, "1")
 	before := layout(t, e)
 	gen := e.Status().Gen
-	if err := os.WriteFile(marker+".release", nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	s.ExitCode(0)
+	s.Release("section.entered")
+	s.ExitCode(exitRefusal)
 
 	n := e.Run("N", "--mem", "128M")
 	for _, name := range []string{"W1", "W2", "N"} {
@@ -649,7 +629,7 @@ func TestUnknownFormatRunsUnbudgeted(t *testing.T) {
 		p.ExitCode(0)
 	}
 	sampler.check(t, 5, 256)
-	for _, p := range []*Proc{w1, w2, n} {
+	for _, p := range []*Proc{s, w1, w2, n} {
 		if !strings.Contains(p.Stderr(), "state format 1 is not supported; run robosled doctor --reset") {
 			t.Errorf("%s did not print the format notice: %q", p.name, p.Stderr())
 		}
@@ -664,13 +644,13 @@ func TestUnknownFormatRunsUnbudgeted(t *testing.T) {
 			}
 		}
 	}
-	if _, ok := before[filepath.Join(store.HoldsDir, hh.Name)]; !ok {
+	if _, ok := before[filepath.Join(HoldsDir, hh.Name)]; !ok {
 		t.Errorf("H's hold %s was not in the layout", hh.Name)
 	}
 	if got := e.Status().Gen; got != gen {
 		t.Errorf("gen went from %d to %d under FORMAT 1", gen, got)
 	}
-	if _, err := os.Stat(filepath.Join(e.Dir, store.LogDir, store.RunLog)); err == nil {
+	if _, err := os.Stat(filepath.Join(e.Dir, LogDir, RunLog)); err == nil {
 		t.Errorf("a run-log line was written under FORMAT 1: %v", runLog(t, e))
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		t.Error(err)
@@ -718,8 +698,8 @@ func TestCancelBeforeAndAfterAdmittingSection(t *testing.T) {
 		w.WaitReached("admit.before-enter")
 		e.ReleaseChild("X")
 		x.ExitCode(0)
-		if got := e.Status().Mem.FreeMiB; got != 128 {
-			t.Fatalf("%d MiB free, want 128: W's attempt would not admit it", got)
+		if rep := e.Status(); len(rep.Holds) != 0 {
+			t.Fatalf("holds %v: W's attempt would not admit it", rep.Holds)
 		}
 		e.Start("cancel", tk.ID).ExitCode(0)
 		w.Release("admit.before-enter")
@@ -745,7 +725,7 @@ func TestCancelBeforeAndAfterAdmittingSection(t *testing.T) {
 		e.WriteConfig(roomConfig(128))
 		v := e.Pausing("publish.after-create").Run("V", "--mem", "128M")
 		// A hold is published only inside the section that admits it, so V is paused in it.
-		v.CatchPublication("publish.after-create", store.HoldsDir)
+		v.CatchPublication("publish.after-create", HoldsDir)
 		tk, ok := e.Ticket("V")
 		if !ok {
 			t.Fatal("V has no ticket inside its admitting section")
@@ -778,7 +758,7 @@ func TestCancelBeforeAndAfterAdmittingSection(t *testing.T) {
 		e := State(t)
 		e.WriteConfig(roomConfig(128))
 		v := e.Pausing("publish.after-create").Run("V", "--mem", "128M")
-		v.CatchPublication("publish.after-create", store.HoldsDir)
+		v.CatchPublication("publish.after-create", HoldsDir)
 		tk, ok := e.Ticket("V")
 		if !ok {
 			t.Fatal("V has no ticket inside its admitting section")

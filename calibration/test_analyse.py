@@ -82,10 +82,11 @@ class AnalyseTest(unittest.TestCase):
 
     def test_chosen_matches_the_detector(self):
         """The replay's red_samples and clear_samples are the detector's own defaults."""
-        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "internal", "watch", "watch.go")) as f:
-            go = f.read()
-        self.assertEqual(int(re.search(r"DefaultRedSamples = (\d+)", go).group(1)), analyse.CHOSEN["red_samples"])
-        self.assertEqual(int(re.search(r"clearSamples\s+= (\d+)", go).group(1)), analyse.CHOSEN["clear_samples"])
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "crates", "robosled-core", "src", "watch.rs")
+        with open(path) as f:
+            rust = f.read()
+        self.assertEqual(float(re.search(r"const RED_SAMPLES: f64 = ([\d.]+);", rust).group(1)), analyse.CHOSEN["red_samples"])
+        self.assertEqual(int(re.search(r"const CLEAR_SAMPLES: u32 = (\d+);", rust).group(1)), analyse.CHOSEN["clear_samples"])
 
     def test_yellow_needs_two_of_three_and_clears_after_fifteen(self):
         hot = dict(sample(0), E=50.0, paging=5000)

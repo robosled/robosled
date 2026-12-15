@@ -11,8 +11,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/robosled/robosled/internal/store"
 )
 
 // stopB starts A, then B with flags, and stops B's command once from the floor at swapUsedMiB;
@@ -86,14 +84,7 @@ func TestStoppedAttemptLogged(t *testing.T) {
 	e.ReleaseChild("A")
 	e.ReleaseChild("B")
 	b.ExitCode(0)
-	st, err := store.OpenReadOnly(e.Dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	runs, _, err := st.ReadRuns()
-	if err != nil {
-		t.Fatal(err)
-	}
+	runs := e.Runs()
 	var lines []string
 	for _, r := range runs {
 		if r.Label == "B" {
@@ -111,14 +102,14 @@ func TestStoppedAttemptLogged(t *testing.T) {
 // window is the last n runs of label by time, oldest first, that say what the label needs:
 // labelled, not run without the budget, not stopped. It is the window robosled learns a label's
 // need from, 20 runs long.
-func window(runs []store.RunRecord, label string, n int) []store.RunRecord {
-	var rs []store.RunRecord
+func window(runs []RunRecord, label string, n int) []RunRecord {
+	var rs []RunRecord
 	for _, r := range runs {
 		if r.Label == label && r.Label != "" && r.FailOpen == "" && r.Stops == 0 {
 			rs = append(rs, r)
 		}
 	}
-	slices.SortStableFunc(rs, func(a, b store.RunRecord) int { return cmp.Compare(a.TimeNS, b.TimeNS) })
+	slices.SortStableFunc(rs, func(a, b RunRecord) int { return cmp.Compare(a.TimeNS, b.TimeNS) })
 	return rs[max(len(rs)-n, 0):]
 }
 

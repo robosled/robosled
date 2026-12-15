@@ -17,9 +17,6 @@ import (
 	"sync"
 	"syscall"
 	"testing"
-
-	"github.com/robosled/robosled/internal/store"
-	"github.com/robosled/robosled/internal/watch"
 )
 
 const telemetrySwitch = "[telemetry]\nenabled = true\n"
@@ -143,7 +140,7 @@ func runScript(e Env, label, script string, flags ...string) *Proc {
 
 // foreignFormat is a shell command that writes FORMAT naming the next format, which this client does
 // not implement.
-var foreignFormat = fmt.Sprintf(`printf 'robosled-protocol %d\n' > "$ROBOSLED_STATE_DIR/FORMAT"; `, store.Format+1)
+var foreignFormat = fmt.Sprintf(`printf 'robosled-protocol %d\n' > "$ROBOSLED_STATE_DIR/FORMAT"; `, ourFormat+1)
 
 // lifeRows is the lifecycle, row by row. Live lines come every 30 s, so most runs here have none.
 var lifeRows = []lifeRow{
@@ -165,7 +162,7 @@ var lifeRows = []lifeRow{
 			e.WaitStarted("A")
 			e.WaitTicked("A")
 			e.SetReadings(floor(1024))
-			e.Eventually(startWait, "the level leaves green", func() bool { return e.Watch().Level >= watch.Yellow })
+			e.Eventually(startWait, "the level leaves green", func() bool { return e.Watch().Level >= levelYellow })
 			b := e.Run("B", "--mem", "100M", "--timeout", "3s")
 			o.code(b)
 			finishA(e, o, a)
@@ -226,7 +223,7 @@ var lifeRows = []lifeRow{
 		check: func(t *testing.T, o *lifeOutcome) { o.wantField(t, "B", "refused", "reason", "no_wait") }},
 	{name: "foreign_format", config: roomConfig(1000), want: map[string]string{"R": `^$`},
 		trace: func(t *testing.T, e Env, o *lifeOutcome) {
-			writeFormat(e, fmt.Sprint(store.Format+1))
+			writeFormat(e, fmt.Sprint(ourFormat+1))
 			runBlind(e, o)
 		}},
 	{name: "malformed_format", config: roomConfig(1000), want: map[string]string{"R": `^$`},
@@ -270,7 +267,7 @@ var lifeRows = []lifeRow{
 	{name: "fail_open_with_a_hold", config: roomConfig(1000), notRoot: true, want: map[string]string{"R": `^outside( live)* ended$`},
 		trace: func(t *testing.T, e Env, o *lifeOutcome) {
 			runOne(e, o, "setup")
-			queue := filepath.Join(e.Dir, store.QueueDir)
+			queue := filepath.Join(e.Dir, QueueDir)
 			if err := os.Chmod(queue, 0o500); err != nil {
 				t.Fatal(err)
 			}
@@ -364,7 +361,7 @@ func (row lifeRow) outcome(t *testing.T, on bool) *lifeOutcome {
 	row.trace(t, e, o)
 	o.read(t, e)
 	if keep := os.Getenv("ROBOSLED_TELEMETRY_KEEP"); keep != "" && on {
-		for _, d := range []string{store.TelemetryDir, store.LogDir} {
+		for _, d := range []string{TelemetryDir, LogDir} {
 			if err := os.CopyFS(filepath.Join(keep, row.name, d), os.DirFS(filepath.Join(e.Dir, d))); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				t.Error(err)
 			}
@@ -381,7 +378,7 @@ var varyingRunKeys = []string{"tick_share", "mem_peak_kib", "mem_sustained_kib"}
 // read collects what the row left in the state directory.
 func (o *lifeOutcome) read(t *testing.T, e Env) {
 	t.Helper()
-	root := filepath.Join(e.Dir, store.TelemetryDir)
+	root := filepath.Join(e.Dir, TelemetryDir)
 	if err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -393,12 +390,12 @@ func (o *lifeOutcome) read(t *testing.T, e Env) {
 	}); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		t.Fatal(err)
 	}
-	for _, m := range jsonLines(t, filepath.Join(root, store.EventsFile)) {
+	for _, m := range jsonLines(t, filepath.Join(root, EventsFile)) {
 		if m["e"] != "memory" && m["e"] != "containers" { // on no run's order
 			o.events = append(o.events, m)
 		}
 	}
-	for _, m := range jsonLines(t, filepath.Join(e.Dir, store.LogDir, store.RunLog)) {
+	for _, m := range jsonLines(t, filepath.Join(e.Dir, LogDir, RunLog)) {
 		for _, k := range varyingRunKeys {
 			delete(m, k)
 		}
