@@ -207,11 +207,8 @@ impl RunRecord {
                 return None;
             }
             // Drop at least the excess; escaping can make the next pass shorter than needed.
-            let mut cut = r.fail_open.len().saturating_sub(b.len() - MAX_RUN_LINE);
-            while !r.fail_open.is_char_boundary(cut) {
-                cut -= 1;
-            }
-            r.fail_open.truncate(cut);
+            let cut = r.fail_open.len().saturating_sub(b.len() - MAX_RUN_LINE);
+            r.fail_open.truncate(r.fail_open.floor_char_boundary(cut));
         }
     }
 }

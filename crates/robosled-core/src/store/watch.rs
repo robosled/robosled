@@ -19,7 +19,7 @@ use crate::watch::{Detector, RunningHold, Thresholds};
 const MAX_WATCH_BYTES: usize = 1 << 20;
 
 /// The shared watch state.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct WatchState {
     /// The wall clock of the client that took the sample, when it did; 0 with no sample.
     pub sampled_ns: WallNs,
@@ -36,21 +36,6 @@ pub struct WatchState {
     pub detector: Detector,
     /// The top-level keys this client does not know, written back as they were read.
     pub other: Map<String, Value>,
-}
-
-impl Default for WatchState {
-    fn default() -> WatchState {
-        WatchState {
-            sampled_ns: WallNs(0),
-            sample: None,
-            holds: Vec::new(),
-            live: Vec::new(),
-            room: 0,
-            short: Mib(0),
-            detector: Detector::default(),
-            other: Map::new(),
-        }
-    }
 }
 
 /// `watch.json` as JSON spells it, under Go's keys, before its ranges are checked. A key it
