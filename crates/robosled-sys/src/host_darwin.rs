@@ -355,8 +355,7 @@ pub fn wall_ns() -> i64 {
     clock(libc::CLOCK_REALTIME)
 }
 
-/// The monotonic clock Go's `time.Since` reads on macOS (`mach_absolute_time`): it stops while
-/// the machine sleeps.
+/// The machine's awake time (`mach_absolute_time`), which does not count sleep.
 pub fn mono_ns() -> u64 {
     clock_u64(libc::CLOCK_UPTIME_RAW)
 }
@@ -364,11 +363,6 @@ pub fn mono_ns() -> u64 {
 /// The host clock, which counts the time the machine slept.
 pub fn host_clock_ns() -> u64 {
     clock_u64(libc::CLOCK_MONOTONIC_RAW)
-}
-
-/// The machine's awake time, which does not count sleep.
-pub fn awake_clock_ns() -> u64 {
-    clock_u64(libc::CLOCK_UPTIME_RAW)
 }
 
 #[cfg(test)]
@@ -435,9 +429,8 @@ mod tests {
             .expect("after 1970");
         let wall = wall_ns();
         assert!((wall - i64::try_from(now.as_nanos()).expect("fits")).abs() < 1_000_000_000);
-        let (awake, host) = (awake_clock_ns(), host_clock_ns());
+        let (awake, host) = (mono_ns(), host_clock_ns());
         assert!(awake > 0 && host >= awake, "host {host} awake {awake}");
-        assert!(mono_ns() > 0);
     }
 
     /// What holds on any machine, a fresh one that has compressed and swapped nothing included: a

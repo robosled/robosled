@@ -353,7 +353,6 @@ mod tests {
         }
     }
 
-
     #[test]
     fn cold_start_bounds() {
         for (total, want) in [(0, 1), (3, 1), (8192, 2048), (16384, 4096), (65536, 4096)] {

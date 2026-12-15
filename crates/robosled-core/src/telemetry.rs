@@ -183,7 +183,7 @@ impl<'s> Recorder<'s> {
             .with("e", event)
             .with("time_ns", host::wall_ns())
             .with("up_ns", host::host_clock_ns())
-            .with("awake_ns", host::awake_clock_ns())
+            .with("awake_ns", host::mono_ns())
             .with("lost", self.lost)
             .with("run", &self.run)
             .with("attempt", self.attempt)

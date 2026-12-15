@@ -12,7 +12,6 @@ use robosled_sys::fs::{Dir, Kind, OpenHow};
 
 use crate::config::Paths;
 use crate::errors::{Op, StateError};
-use crate::hooks;
 use crate::memsample;
 use crate::spec::{Mib, PoolName};
 
@@ -25,8 +24,9 @@ pub const STOP_FLOOR: Mib = Mib(1024);
 pub struct Config {
     /// This machine's reserve, a whole percent of its memory (PROTOCOL.md section 7.15).
     pub reserve_pct: u8,
-    /// `[memory] reserve`, read in a test build only: a reserve in MiB that replaces the percent,
-    /// so that the conformance suite's rooms do not depend on the host's memory.
+    /// `[memory] reserve`, in a test build only: a reserve in MiB that replaces the percent, so
+    /// that the conformance suite's rooms do not depend on the host's memory.
+    #[cfg(feature = "testhooks")]
     pub test_reserve: Option<Mib>,
     /// `[watch] mode`.
     pub mode: Mode,
@@ -48,8 +48,12 @@ impl Config {
     /// What memory admission keeps free beyond every need on a machine of `total`: the reserve's
     /// percent of it, rounded down. Every room, bound and admission report reads it.
     pub fn kept(&self, total: Mib) -> Mib {
+        #[cfg(feature = "testhooks")]
+        if let Some(reserve) = self.test_reserve {
+            return reserve;
+        }
         let kept = u128::from(total.0) * u128::from(self.reserve_pct) / 100;
-        (self.test_reserve).unwrap_or(Mib(u64::try_from(kept).unwrap_or(u64::MAX)))
+        Mib(u64::try_from(kept).unwrap_or(u64::MAX))
     }
 }
 
@@ -119,10 +123,7 @@ pub(crate) fn machine_sample() -> Result<(Machine, Option<u64>), StateError> {
     let total = memsample::mem_total().ok_or_else(|| StateError::Machine {
         detail: "the physical memory cannot be read".into(),
     })?;
-    let sample = hooks::headroom_override()
-        .map(|mib| (mib, None))
-        .or_else(memsample::headroom_sample);
-    let (headroom, marker) = sample.unzip();
+    let (headroom, marker) = memsample::headroom_sample().unzip();
     Ok((Machine { total, headroom }, marker.flatten()))
 }
 

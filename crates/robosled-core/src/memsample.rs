@@ -19,8 +19,9 @@ use crate::spec::{HostNs, Mib, MonoNs, Pid, ProcRoot};
 /// The watchdog's sampling period: a run ticks every 2 s.
 pub const PERIOD_NS: i64 = 2_000_000_000;
 
-/// The age past which a sample is no reading, three periods: two samples further apart are a gap.
-const STALE_NS: i64 = 3 * PERIOD_NS;
+/// The age past which a sample is no reading, three periods (6 s): two samples further apart are
+/// a gap.
+pub const STALE_NS: i64 = 3 * PERIOD_NS;
 
 /// How far the host clock and the awake clock may advance apart before the machine counts as
 /// having slept between two samples.
@@ -317,7 +318,7 @@ pub struct HostSample {
 /// a test build the readings hook replaces the readings it names, by the Go field names.
 pub fn read_host() -> Option<HostSample> {
     let c = host::host_counters().ok()?;
-    let awake = host::awake_clock_ns();
+    let awake = host::mono_ns();
     let wall = host::host_clock_ns();
     if awake == 0 || wall == 0 {
         return None;
@@ -370,13 +371,17 @@ pub fn gap(prev: &HostSample, cur: &HostSample) -> bool {
 
 /// The memory the kernel can hand out without paging anything anonymous out (macOS), or
 /// `MemAvailable` (Linux), and there the room under this process's cgroup limits when that is
-/// smaller.
+/// smaller. In a test build the test hook's headroom replaces the kernel's.
 pub fn headroom() -> Option<Mib> {
     headroom_sample().map(|(mib, _)| mib)
 }
 
-/// The Mach fallback carries a sample marker. Live counters need no confirmation of freshness.
+/// `headroom` with the Mach fallback's sample marker. Live counters, and the test hook's headroom,
+/// need no confirmation of freshness.
 pub(crate) fn headroom_sample() -> Option<(Mib, Option<u64>)> {
+    if let Some(mib) = hooks::headroom_override() {
+        return Some((mib, None));
+    }
     #[cfg(target_os = "macos")]
     {
         let (kib, marker) = host::headroom_sample().ok()?;
