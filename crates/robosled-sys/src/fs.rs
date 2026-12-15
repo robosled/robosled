@@ -45,7 +45,18 @@ pub struct OpenHow {
     pub write: bool,
     pub create_excl: bool,
     pub append: bool,
+    /// The mode of a file the open creates; without `create_excl` it is not read.
     pub mode: u32,
+}
+
+impl OpenHow {
+    /// Read only, creating nothing.
+    pub const READ: OpenHow = OpenHow {
+        write: false,
+        create_excl: false,
+        append: false,
+        mode: 0,
+    };
 }
 
 const DIR_FLAGS: OFlags = OFlags::RDONLY

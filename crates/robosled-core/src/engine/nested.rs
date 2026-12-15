@@ -98,13 +98,7 @@ fn decide(
 /// Whether the hold `name` of `store` is live: some process holds the lock its fresh probe
 /// fails to take. One that cannot be opened or probed is not.
 fn held(store: &Store, name: &OsString) -> bool {
-    let how = OpenHow {
-        write: false,
-        create_excl: false,
-        append: false,
-        mode: 0,
-    };
-    let Ok(opened) = store.open_entry(Entry::Holds, name, how) else {
+    let Ok(opened) = store.open_entry(Entry::Holds, name, OpenHow::READ) else {
         return false;
     };
     let path = store.path().join(Entry::Holds.row().name).join(name);

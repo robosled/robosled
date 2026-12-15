@@ -13,9 +13,7 @@ use crate::errors::{Op, StateError};
 use crate::spec::{HoldName, TicketId};
 use crate::store::Store;
 use crate::store::layout::{Entry, LAYOUT, MAX_ENTRIES, PerJob, read_names};
-use crate::store::policy::{
-    ENTRY_CLOSED, FILE_MODE, Stray, bytes_of, check, is_tmp_name, name_matches,
-};
+use crate::store::policy::{ENTRY_CLOSED, Stray, bytes_of, check, is_tmp_name, name_matches};
 use crate::store::section::Section;
 use crate::wire::files::Order;
 use crate::wire::strict::MAX_BODY_BYTES;
@@ -123,18 +121,12 @@ impl Store {
         let dir = self.path.join(Entry::Order.row().name);
         let mut names = read_names(&d, &dir)?;
         names.sort();
-        let read = || OpenHow {
-            write: false,
-            create_excl: false,
-            append: false,
-            mode: FILE_MODE,
-        };
         for name in names {
             let Some(id) = TicketId::parse(name.as_bytes()) else {
                 ignored += usize::from(!is_tmp_name(name.as_bytes()));
                 continue;
             };
-            let mut o = match self.open_in(&d, Entry::Order, &name, read()) {
+            let mut o = match self.open_in(&d, Entry::Order, &name, OpenHow::READ) {
                 Ok(o) => o,
                 Err(Stray::State(e)) => return Err(e),
                 Err(Stray::Stray) => {

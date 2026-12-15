@@ -127,13 +127,6 @@ pub(crate) fn machine_sample() -> Result<(Machine, Option<u64>), StateError> {
     Ok((Machine { total, headroom }, marker.flatten()))
 }
 
-const READ: OpenHow = OpenHow {
-    write: false,
-    create_excl: false,
-    append: false,
-    mode: 0,
-};
-
 /// The contents of `file`, opened non-blocking without following a link, once `check` passes
 /// its metadata: `None` when nothing was there.
 fn contents<E>(
@@ -160,7 +153,7 @@ fn read_followed(path: &Path) -> Result<Option<Vec<u8>>, String> {
     };
     let not_regular = || "not a regular file".to_owned();
     let file = match (real.parent(), real.file_name()) {
-        (Some(dir), Some(name)) => Dir::open(dir).and_then(|d| d.open_at(name, READ)),
+        (Some(dir), Some(name)) => Dir::open(dir).and_then(|d| d.open_at(name, OpenHow::READ)),
         _ => return Err(not_regular()),
     };
     let regular = |m: &Metadata| m.is_file().then_some(()).ok_or_else(not_regular);
@@ -207,7 +200,7 @@ fn read_entry(dir: &Path, path: &Path) -> Result<Option<Vec<u8>>, StateError> {
             _ => Err(StateError::Mode { path, mode }),
         }
     };
-    contents(d.open_at(name, READ), unusable, check)
+    contents(d.open_at(name, OpenHow::READ), unusable, check)
 }
 
 /// This thread's parses of a configuration since the last call.

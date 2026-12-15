@@ -17,7 +17,7 @@ use crate::hooks::point;
 use crate::spec::HoldName;
 use crate::store::Store;
 use crate::store::layout::{Entry, read_names};
-use crate::store::policy::{FILE_MODE, Opened, Stray, bytes_of};
+use crate::store::policy::{Opened, Stray, bytes_of};
 use crate::store::publish::HoldLock;
 use crate::store::section::Section;
 use crate::wire::bodies::Hold;
@@ -39,9 +39,7 @@ const OWN_PAUSE: Duration = Duration::from_micros(200);
 fn how(write: bool) -> OpenHow {
     OpenHow {
         write,
-        create_excl: false,
-        append: false,
-        mode: FILE_MODE,
+        ..OpenHow::READ
     }
 }
 
@@ -90,7 +88,7 @@ impl Store {
             let Some(name) = HoldName::parse(file.as_bytes()) else {
                 continue;
             };
-            let mut o = match self.open_in(&d, Entry::Holds, &file, how(false)) {
+            let mut o = match self.open_in(&d, Entry::Holds, &file, OpenHow::READ) {
                 Ok(o) => o,
                 Err(Stray::State(e)) => return Err(e),
                 Err(_) => continue,
@@ -125,7 +123,7 @@ impl Store {
     ) -> Result<bool, Stray> {
         let path = || self.path.join(e.row().name).join(name);
         for t in 1..=tries {
-            let o = self.open_in(d, e, name, how(false))?;
+            let o = self.open_in(d, e, name, OpenHow::READ)?;
             let dead = try_lock_exclusive(o.file.as_fd());
             if dead.map_err(|err| Stray::State(Op::Flock.at(&path(), err)))? {
                 point("remove.before-unlink");

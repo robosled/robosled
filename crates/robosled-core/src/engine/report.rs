@@ -29,7 +29,7 @@ use crate::store::format::FormatState;
 use crate::store::r#gen::Gen;
 use crate::store::holds::{LiveHold, probe_named};
 use crate::store::layout::{Entry, read_names};
-use crate::store::policy::{FILE_MODE, Stray};
+use crate::store::policy::Stray;
 use crate::store::side::hold_id;
 use crate::store::{Count, Ignored, Store, count};
 use crate::watch::{Level, RunningHold, stop_preview};
@@ -364,13 +364,6 @@ struct Queued {
     dead: bool,
 }
 
-pub(crate) const READ: OpenHow = OpenHow {
-    write: false,
-    create_excl: false,
-    append: false,
-    mode: FILE_MODE,
-};
-
 impl Snapshot {
     /// A waiter's view at `now`: the queue alone, its tickets added by the caller, with the cancel
     /// requests it found. It read nothing else, so the rest is an empty directory's, and a
@@ -684,7 +677,7 @@ fn read_in(
     probe_it: bool,
 ) -> Result<Option<(Vec<u8>, i64, bool)>, StateError> {
     let path = || st.path().join(e.row().name).join(name);
-    let mut o = match st.open_in(d, e, name, READ) {
+    let mut o = match st.open_in(d, e, name, OpenHow::READ) {
         Ok(o) => o,
         Err(Stray::State(err)) => return Err(err),
         Err(_) => return Ok(None),
@@ -699,7 +692,7 @@ fn read_in(
 /// it, and what its body records, tolerating one that is missing or malformed.
 fn section_info(st: &Store) -> Result<SectionInfo, StateError> {
     let path = st.path().join(Entry::AdmitLock.row().name);
-    let held = match st.open_entry(Entry::AdmitLock, OsStr::new(""), READ) {
+    let held = match st.open_entry(Entry::AdmitLock, OsStr::new(""), OpenHow::READ) {
         Ok(o) => !try_lock_exclusive(o.file.as_fd()).map_err(|e| Op::Flock.at(&path, e))?,
         Err(Stray::State(e)) => return Err(e),
         Err(_) => false,

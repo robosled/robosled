@@ -8,7 +8,7 @@ use std::os::fd::AsFd;
 use std::os::unix::ffi::OsStrExt;
 use std::time::Duration;
 
-use robosled_sys::fs::{Dir, touch};
+use robosled_sys::fs::{Dir, OpenHow, touch};
 
 use crate::config;
 use crate::engine::Engine;
@@ -19,7 +19,7 @@ use crate::engine::decide::{
 use crate::engine::errors::Refusal;
 use crate::engine::gate::{AdmissionPath, Gate, calm_left, machine_gate};
 use crate::engine::grant::Grant;
-use crate::engine::report::{READ, Snapshot, TicketView, WaitReason, hold_view, mem_view};
+use crate::engine::report::{Snapshot, TicketView, WaitReason, hold_view, mem_view};
 use crate::errors::{Op, StateError};
 use crate::hooks::{self, point};
 use crate::memsample::Sampler;
@@ -403,7 +403,7 @@ impl<'e> Ticket<'e> {
             let body = match self.queue.iter().find(|l| l.name == name) {
                 Some(l) => l.body.clone(),
                 None => {
-                    let mut o = match st.open_in(&d, Entry::Queue, &file, READ) {
+                    let mut o = match st.open_in(&d, Entry::Queue, &file, OpenHow::READ) {
                         Ok(o) => o,
                         Err(Stray::State(e)) => return Err(e),
                         Err(_) => continue,
@@ -650,7 +650,7 @@ fn leave(sec: &Section<'_>, name: &TicketName, job: Job<'_>) -> Result<(), State
 /// missing, stray or malformed one does not.
 fn requested(st: &Store, e: Entry, id: &TicketId) -> Result<bool, StateError> {
     let name = OsString::from(id.format());
-    let mut o = match st.open_entry(e, &name, READ) {
+    let mut o = match st.open_entry(e, &name, OpenHow::READ) {
         Ok(o) => o,
         Err(Stray::State(err)) => return Err(err),
         Err(_) => return Ok(false),
@@ -672,7 +672,7 @@ fn look(st: &Store, d: &Dir, file: &OsStr, live: bool) -> Result<Option<(i64, bo
             Err(e) => Err(Op::Lstat.at(&path, e)),
         };
     }
-    match st.open_in(d, Entry::Queue, file, READ) {
+    match st.open_in(d, Entry::Queue, file, OpenHow::READ) {
         Ok(o) => Ok(Some((o.stat.mtime_ns, probe(&o.file, &path)?))),
         Err(Stray::State(e)) => Err(e),
         Err(_) => Ok(None),
