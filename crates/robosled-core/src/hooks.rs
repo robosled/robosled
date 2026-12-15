@@ -54,11 +54,6 @@ hooks! {
     pub fn getent() -> Option<GetentHook> = imp::hooks().getent.clone();
     /// Panics when `site` is the one the environment names.
     pub fn panic_at(site: &'static str) = imp::hooks().panic_at(site);
-    /// A wall-clock offset as the suite writes one, in nanoseconds: Go's `Duration.String()` of
-    /// whole seconds (`-1h0m0s`) or a short form of it (`-90s`, `2h`), that is an optional `-`
-    /// then `<digits>h`, `<digits>m` and `<digits>s` in that order, each optional but not all.
-    /// `None` for any other spelling, and on overflow.
-    pub fn parse_go_duration(s: &[u8]) -> Option<i64> = imp::parse_go_duration(s);
 }
 
 /// The hooks' environment, read once by the first call:
@@ -265,6 +260,10 @@ mod imp {
         Some(nums)
     }
 
+    /// A wall-clock offset as the suite writes one, in nanoseconds: Go's `Duration.String()` of
+    /// whole seconds (`-1h0m0s`) or a short form of it (`-90s`, `2h`), that is an optional `-`
+    /// then `<digits>h`, `<digits>m` and `<digits>s` in that order, each optional but not all.
+    /// `None` for any other spelling, and on overflow.
     pub(super) fn parse_go_duration(s: &[u8]) -> Option<i64> {
         let (neg, mut rest) = match s {
             [b'-', rest @ ..] => (true, rest),
@@ -369,7 +368,6 @@ mod tests {
             assert_eq!(super::reading("SwapFreeMiB"), None);
             assert_eq!(super::docker_socket(), None);
             assert_eq!(super::getent(), None);
-            assert_eq!(super::parse_go_duration(b"1h"), None);
         }
     }
 
@@ -414,8 +412,8 @@ mod tests {
         use std::path::Path;
         use std::time::{Duration, SystemTime};
 
-        use super::super::imp::{Hooks, OFFSET_FILE, READINGS_FILE};
-        use super::super::{GetentHook, parse_go_duration};
+        use super::super::GetentHook;
+        use super::super::imp::{Hooks, OFFSET_FILE, READINGS_FILE, parse_go_duration};
         use super::{exit, scratch, start_helper, wait};
 
         const S: i64 = 1_000_000_000;

@@ -202,20 +202,6 @@ pub struct Request {
     pub pool_from: Option<PoolName>,
 }
 
-impl Request {
-    /// Checks the need's bounds, 1 to `MAX_NEED_MIB`; the label's are its type's. A need outside
-    /// them is input that can never be valid.
-    pub fn validate(&self) -> Result<(), String> {
-        if (1..=MAX_NEED_MIB).contains(&self.need.0) {
-            return Ok(());
-        }
-        Err(format!(
-            "a need of {} MiB: want 1 to {MAX_NEED_MIB}",
-            self.need.0
-        ))
-    }
-}
-
 /// The need of a label with no pin and no counted run, on a machine of `total`.
 pub fn cold_start_mib(total: Mib) -> Mib {
     Mib((total.0 / 4).clamp(1, 4096))
@@ -309,6 +295,10 @@ mod tests {
         );
         assert_eq!(Label::new(vec![0xff]), Err(LabelError::NotUtf8));
         assert!(Label::new(Vec::new()).is_ok());
+        // 64 two-byte characters are 128 bytes.
+        assert!(Label::new("é".repeat(64).into_bytes()).is_ok());
+        assert!(Label::new(format!("{}x", "é".repeat(64)).into_bytes()).is_err());
+        assert!(Label::new(b"gate\xff".to_vec()).is_err());
     }
 
     #[test]
@@ -363,44 +353,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn validate_bounds() {
-        let base = || Request {
-            need: Mib(3072),
-            label: Label::new(b"gate:unit".to_vec()).unwrap(),
-            restart: false,
-            real_memory: false,
-            typical_s: 0,
-            arrival: None,
-            pool_from: None,
-        };
-        assert_eq!(base().validate(), Ok(()));
-        for (need, valid) in [
-            (0, false),
-            (1, true),
-            (40960, true),
-            (MAX_NEED_MIB, true),
-            (MAX_NEED_MIB + 1, false),
-        ] {
-            let req = Request {
-                need: Mib(need),
-                ..base()
-            };
-            assert_eq!(req.validate().is_ok(), valid, "need {need}");
-        }
-        assert_eq!(
-            Request {
-                need: Mib(0),
-                ..base()
-            }
-            .validate(),
-            Err(format!("a need of 0 MiB: want 1 to {MAX_NEED_MIB}"))
-        );
-        // The label rows of the same table: 64 two-byte characters are 128 bytes.
-        assert!(Label::new("é".repeat(64).into_bytes()).is_ok());
-        assert!(Label::new(format!("{}x", "é".repeat(64)).into_bytes()).is_err());
-        assert!(Label::new(b"gate\xff".to_vec()).is_err());
-    }
 
     #[test]
     fn cold_start_bounds() {

@@ -9,17 +9,9 @@
 )]
 
 use std::fmt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::spec::{Label, Mib, PoolName};
-
-/// The needs file that goes with the configuration file `cfg_path`.
-pub fn path_for(cfg_path: &Path) -> PathBuf {
-    cfg_path
-        .parent()
-        .unwrap_or(Path::new(""))
-        .join("needs.toml")
-}
 
 /// A loaded needs file. An entry is read only when its label is looked up, so a bad entry fails
 /// only the runs with that label.
@@ -192,6 +184,8 @@ fn size(value: &toml::Value) -> Result<Mib, String> {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::*;
 
     fn label(text: &str) -> Label {
@@ -215,14 +209,6 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
-    }
-
-    #[test]
-    fn path_beside_the_config() {
-        assert_eq!(
-            path_for(Path::new("/etc/robosled/config.toml")),
-            Path::new("/etc/robosled/needs.toml")
-        );
     }
 
     // An entry holds a mem pin, as a string or a TOML integer of GiB, and the no_restart mark; a
