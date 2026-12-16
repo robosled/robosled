@@ -8,7 +8,7 @@
 
 ![Robosled: a hooded robot with a stopwatch drives a sled loaded with build jobs, pulled by a server, a laptop and a tiny machine.](docs/img/header.svg)
 
-![Animated explainer, about 30 s, with illustrative machines and numbers: eight agents on a 24 GB Mac hand their test runs to Robosled; each run starts where its memory fits, on this Mac first, then on a Mac mini, a Linux box or a Windows PC (WSL2) it may use; a run waits only when no machine has room; a short run that ends before the head of the line could start goes first; a new run that grows far past its reservation while swap fills is stopped by the watchdog and runs again from its place in line.](docs/img/explainer.gif)
+![Animated explainer, about 30 s, with illustrative machines and numbers: eight agents on a 24 GB Mac hand their test runs to Robosled; a run starts on this Mac when its memory fits, and otherwise waits here first; while it waits, a label opted in as "anywhere" is offered to a Mac mini, a Linux box and a Windows PC (WSL2), and another machine takes it only if it has the program it needs and room; labels stay local by default, so e2e waits on this Mac; a short run that ends before the head of the line could start goes first; the watchdog, on by default, stops a new run that grows far past its reservation while swap fills, and it runs again from its place in line; a higher reserve sends new runs to the other machines.](docs/img/explainer.gif)
 
 **Run every agent at once. It learns what each build needs, so none of them freezes your machine.**
 
