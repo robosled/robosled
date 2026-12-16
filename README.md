@@ -12,6 +12,15 @@
 
 Robosled (formerly coreslot) is a memory-aware queue for the heavy commands that coding agents run in parallel on one machine. Put `robosled run` in front of a test suite, a build or a type check, and it starts when the machine has the memory that command needed before; under real memory danger it stops the newest restartable command and runs it again. macOS (Apple silicon) and Linux.
 
+- **No telemetry.** It sends nothing anywhere and opens no network connection itself. The optional
+  `[telemetry]` record is off by default and is [files on this machine](docs/telemetry.md).
+- **No account, no server.** A [pool](#run-on-your-other-machines-a-peer-pool-over-ssh) reaches only
+  machines you name, over your own `ssh`.
+- **No daemon.** Nothing runs between commands: each `robosled run` does the watchdog's work once a
+  second while its command runs. The state is a directory of files and `flock(2)` locks.
+- **No root, no sudo.** Neither `install.sh` nor Homebrew needs `sudo`. It reads memory as any user
+  can (`/proc` on Linux, `sysctl` and Mach statistics on macOS), and stops only commands it started.
+
 Four agents each start `cargo test` or `npm test`, each sized for the whole machine: swap fills, the
 laptop freezes, the kernel kills a run
 ([one such report](https://github.com/anthropics/claude-code/issues/101193)).
@@ -24,9 +33,6 @@ times without it and never with it. Every claim registered before the runs (fewe
 no kill, time within a bound) held in 10 of 10 pairs; the speed-up is described from the same records
 ([how it was measured](docs/measured.md)).
 It manages the commands your agents run, not the agents: it does not shrink Claude Code's or Codex's own memory.
-
-No daemon, no root, and nothing leaves the machine unless you set up a pool, which runs `ssh` to
-machines you name.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/robosled/robosled/main/install.sh | sh
@@ -214,8 +220,7 @@ which fail under CPU load either way. Flakiness of other kinds stays.
 
 ### Does it need a daemon or root, or send anything anywhere?
 
-No daemon and no root: its state is a directory of files and `flock(2)` locks. Nothing leaves the
-machine unless you set up a pool, which runs `ssh` to the machines you name.
+No, no and no: [the list at the top](#robosled) says how.
 
 ### Is this coreslot?
 
@@ -238,7 +243,7 @@ do not move, `no_restart = true` included, no longer applies), run `robosled set
 | Tuning each tool (`make -jN`, `pytest -n`, `--maxWorkers`) | No new tool; the right fix when one command runs at a time | Each tool sizes itself without knowing the others, so four tuned commands still overlap, and a worker count is not a memory size. |
 | `nice`, `taskset` | Keeping the desktop responsive under CPU load | They share CPU time, not memory: a lower priority does not make a test suite need less of it. |
 | cgroup memory limits, and agent apps that run each agent in one on Linux | A hard cap the kernel enforces | A command over its cap is killed, not queued; Linux only. Pair one with Robosled: Robosled decides when to start, the cap bounds what one command may take. |
-| The kernel's out-of-memory killer, or a userspace one | Keeping a machine alive when memory runs out | It acts after the slowdown, picks its victim anywhere on the machine, your editor included, and neither queues nor restarts. With 19 agents in WSL2 it acted 15 times without Robosled and never with it. |
+| The kernel's out-of-memory killer, or a userspace one | Keeping a machine alive when memory runs out | It acts after the slowdown, picks its victim anywhere on the machine, your editor included, and neither queues nor restarts. A userspace one is a daemon that runs all the time. With 19 agents in WSL2 it acted 15 times without Robosled and never with it. |
 | A semaphore, a lock file or a queue with a slot count | Simple, and fine when one slot count fits every command | One fixed count for all commands: it does not know what a command needs or how much memory is free. |
 | Agent apps' own limits (how many agents or worktrees, memory warnings, pausing idle agents) | Keeping the number of agents in hand | They manage the agents, not the heavy commands those agents start. |
 | Remote test runners that send a suite to another host | Moving the whole load off the laptop | One run per host at a time, with no memory admission there. |
