@@ -10,6 +10,9 @@
 
 ![Animated explainer, about 30 s, with illustrative machines and numbers: eight agents on a 24 GB Mac hand their test runs to Robosled; a run starts on this Mac when its memory fits, and otherwise waits here first; while it waits, a label opted in as "anywhere" is offered to a Mac mini, a Linux box and a Windows PC (WSL2), and another machine takes it only if it has the program it needs and room; labels stay local by default, so e2e waits on this Mac; a short run that ends before the head of the line could start goes first; the watchdog, on by default, stops a new run that grows far past its reservation while swap fills, and it runs again from its place in line; a higher reserve sends new runs to the other machines.](docs/img/explainer.gif)
 
+The longer explainer (68 s), with the peer pool, the custom reserve and the menu bar app, is
+[on YouTube](https://youtu.be/mtUuQ9Q42r4).
+
 **Run every agent at once. It learns what each build needs, so none of them freezes your machine.**
 
 Robosled (formerly coreslot) is a memory-aware queue for the heavy commands that coding agents run in parallel on one machine. Put `robosled run` in front of a test suite, a build or a type check, and it starts when the machine has the memory that command needed before; under real memory danger it stops the newest restartable command and runs it again. macOS (Apple silicon) and Linux.
@@ -123,7 +126,8 @@ All on Robosled 1.0.0 with its default settings. The 16- and 19-agent runs and t
 registered in a dated commit before they ran and judged by scripts committed with them; their records
 and those scripts are public in [robosled/evidence](https://github.com/robosled/evidence/tree/main/1.0),
 and each verdict recomputes byte for byte from them. (The Linux burn-in and the
-watchdog demo also kept the local telemetry record.)
+watchdog demo also kept the local telemetry record.) The story behind these runs is an article on dev.to:
+[Four agents froze my MacBook with their test suites, so I wrote a queue in Rust](https://dev.to/nezhinsky/four-agents-froze-my-macbook-with-their-test-suites-so-i-wrote-a-queue-in-rust-1fcb).
 
 - **16 agents on a 16 GiB MacBook Air:** 30 of 160 checks failed in ten sets without Robosled and none
   with it, six Vue tests that assert wall-clock times counted apart (14 against 37 counting them); fewer
