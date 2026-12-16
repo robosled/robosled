@@ -8,6 +8,8 @@
 
 ![Robosled: a hooded robot with a stopwatch drives a sled loaded with build jobs, pulled by a server, a laptop and a tiny machine.](docs/img/header.svg)
 
+![Animated explainer, about 30 s, with illustrative machines and numbers: eight agents on a 24 GB Mac hand their test runs to Robosled; each run starts where its memory fits, on this Mac first, then on a Mac mini, a Linux box or a Windows PC (WSL2) it may use; a run waits only when no machine has room; a short run that ends before the head of the line could start goes first; a new run that grows far past its reservation while swap fills is stopped by the watchdog and runs again from its place in line.](docs/img/explainer.gif)
+
 **Run every agent at once. It learns what each build needs, so none of them freezes your machine.**
 
 Robosled (formerly coreslot) is a memory-aware queue for the heavy commands that coding agents run in parallel on one machine. Put `robosled run` in front of a test suite, a build or a type check, and it starts when the machine has the memory that command needed before; under real memory danger it stops the newest restartable command and runs it again. macOS (Apple silicon) and Linux.
