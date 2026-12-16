@@ -72,7 +72,12 @@ fn local_admission_races_ready() {
     let run = h.wait("t", &OLD);
     h.first("alpha", "req");
     let pid = run.child.borrow().id().to_string();
+    // Stopped outside the admission section, which the test holds meanwhile: stopped inside it,
+    // the run would keep it held, and `start` would refuse.
+    let store = h.s.store();
+    let section = store.enter(BOUND).ok().unwrap();
     assert!(kill("-STOP", &pid));
+    drop(section);
     let out = h.s.command().args(["status", "--json"]).output().unwrap();
     let doc: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     let id = doc["tickets"][0]["id"].as_str().unwrap().to_owned();

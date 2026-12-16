@@ -4,7 +4,12 @@
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
+
+/// Held while a fake agent is written and while `robosled` is spawned, so that no spawn forks
+/// while a write descriptor to an agent is open.
+static FORK: Mutex<()> = Mutex::new(());
 
 /// A directory of its own for one test, with the fake programs in `bin`; removed on drop.
 struct Scratch(PathBuf);
@@ -24,6 +29,9 @@ impl Scratch {
         let body = format!(
             "#!/bin/sh\nprintf '%s %s\\n' \"${{0##*/}}\" \"$*\" >> \"${{0%/*}}/../calls\"\n{more}\n"
         );
+        // Written under `FORK`: a test spawning meanwhile would fork with this write descriptor
+        // open, and until its child execs, running the agent fails with ETXTBSY.
+        let _fork = FORK.lock().unwrap_or_else(|e| e.into_inner());
         std::fs::write(&p, body).unwrap();
         std::fs::set_permissions(&p, PermissionsExt::from_mode(0o755)).unwrap();
     }
@@ -38,6 +46,7 @@ impl Scratch {
         cmd.stdin(stdin)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        let _fork = FORK.lock().unwrap_or_else(|e| e.into_inner());
         cmd.spawn().unwrap()
     }
 
