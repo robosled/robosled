@@ -6,12 +6,18 @@ All notable changes to this project are recorded here. The format follows
 CLI surface are frozen, and a change that breaks either waits for `v2.0.0`; before it, a minor
 release could change anything, and this file says what it changed.
 
-## Unreleased
+## v1.0.2 (2026-12-17)
 
 ### Added
 
 - From this release on, Robosled is published on PyPI (`pipx install robosled`, `uvx robosled`),
   with the release's own binaries, and on crates.io (`cargo install --locked robosled`).
+
+### Fixed
+
+- The agent skill skipped `robosled setup` when Robosled was already installed, so an agent left
+  the hook uninstalled; it now runs `setup`, and skips `setup --apply` when `robosled doctor` says
+  the plugin is installed for each agent.
 
 ## v1.0.1 (2026-12-15)
 
