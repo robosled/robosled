@@ -1,8 +1,8 @@
 #!/bin/sh
 # Installs the robosled release for this machine into ~/.local/bin (or --to DIR), never with sudo:
 #
-#   curl -fsSL https://raw.githubusercontent.com/robosled/robosled/main/install.sh | sh
-#   curl -fsSL https://raw.githubusercontent.com/robosled/robosled/main/install.sh | sh -s -- --version v1.0.0 --to DIR
+#   curl -fsSL https://raw.githubusercontent.com/robosled/robosled/v1.0.2/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/robosled/robosled/v1.0.2/install.sh | sh -s -- --version v1.0.0 --to DIR
 #
 # It checks the archive twice before installing it:
 #
@@ -17,8 +17,9 @@
 #   dispatched on a branch carries refs/heads/..., which does not match. Only an admin can create or
 #   move a v* tag (the repository's tag ruleset), and this script installs only a tag matching
 #   v[0-9]*, so a run on any other tag does not match either. Out of scope: whoever can change this
-#   script itself, since it is fetched from main, over a network path that can serve a different
-#   one; no check inside the script stops them, and blocking GitHub's API needs that same path.
+#   script itself where it is fetched from (the docs name a release tag, which only an admin can
+#   move), or a network path that can serve a different one; no check inside the script stops
+#   them, and blocking GitHub's API needs that same path.
 #   Provenance shows where an archive was built, not that it is the newest: a token that can edit
 #   releases can mark an older release latest, and that release still verifies. --version pins one.
 #   The anchor holds only with gh 2.102.0 or newer: older ones have no attestation command (before
