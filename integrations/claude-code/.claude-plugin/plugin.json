@@ -1,5 +1,6 @@
 {
   "name": "robosled",
+  "version": "1.0.2",
   "description": "Routes heavy test and build commands (go test ./..., cargo test, pytest -n, npm test, ...) through robosled run --restart=yes, so parallel agent sessions start them when the machine has the memory for it instead of piling onto a machine that is short of it.",
   "author": {"name": "robosled", "url": "https://github.com/robosled"},
   "homepage": "https://github.com/robosled/robosled/tree/main/integrations/claude-code",
