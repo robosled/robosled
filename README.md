@@ -3,6 +3,7 @@
 [![CI](https://github.com/robosled/robosled/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/robosled/robosled/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/robosled/robosled?sort=semver)](https://github.com/robosled/robosled/releases/latest)
 [![runs on: macOS · Linux · WSL2](https://img.shields.io/badge/runs%20on-macOS%20%C2%B7%20Linux%20%C2%B7%20WSL2-blue)](#status-and-limits-what-does-not-work)
+[![coding agents: any (Agent Skills)](https://img.shields.io/badge/coding%20agents-any%20%28Agent%20Skills%29-blue)](skills/robosled/SKILL.md)
 [![License: MIT](https://img.shields.io/github/license/robosled/robosled)](LICENSE)
 [![measured: 10 of 10 pairs](https://img.shields.io/badge/measured-10%20of%2010%20pairs-brightgreen)](docs/measured.md)
 
