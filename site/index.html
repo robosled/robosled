@@ -70,6 +70,7 @@
         "name": "Robosled: a memory-aware queue for parallel AI coding agents (Claude Code, Codex) on Mac and Linux",
         "description": "A 68-second explainer of Robosled: agents hand it their test runs, each run starts when its memory fits, and opted-in runs can go to your other machines over ssh. It also shows the custom reserve and the menu bar app.",
         "thumbnailUrl": "https://i.ytimg.com/vi/mtUuQ9Q42r4/hqdefault.jpg",
+        "uploadDate": "2026-12-16T10:57:02-08:00",
         "duration": "PT1M8S",
         "url": "https://www.youtube.com/watch?v=mtUuQ9Q42r4",
         "embedUrl": "https://www.youtube.com/embed/mtUuQ9Q42r4",
@@ -176,7 +177,7 @@ robosled setup --apply    # runs them, then robosled doctor</code></pre>
       </div>
       <div>
         <dt>Linux on five machines</dt>
-        <dd>Two AWS EC2 instances and GitHub-hosted runners, on x86_64 and arm64, plus the WSL2 PC. In all 27 burn-in sets no check under Robosled failed, timed out or was killed by the kernel. Without it every set overloaded.</dd>
+        <dd>Two AWS EC2 instances and GitHub-hosted runners, on x86_64 and arm64, plus the WSL2 PC. In all 27 burn-in sets no check under Robosled failed, timed out or was killed by the kernel. Without it every set overloaded, as the test kit defines it. On GitHub's runners, the kit ended each set once available memory stayed under 2 GiB, and no check there failed on its own.</dd>
       </div>
       <div>
         <dt>The memory watchdog</dt>
@@ -223,13 +224,13 @@ robosled setup --apply    # runs them, then robosled doctor</code></pre>
     <p>No. It queues the commands agents run. The agents' own processes, idle sessions and MCP servers are outside it. It does avoid starting a heavy suite on a machine that is already short of memory.</p>
 
     <h3 id="kill-tests">Will it kill my tests?</h3>
-    <p>Only under real memory danger, and only commands started with <code>--restart=yes</code>, the newest first. It runs them again, and after a third stop it gives up and says so. In the 1.0 measurements it stopped nothing in any of the 20 sets. Admission alone kept them within memory.</p>
+    <p>Only under real memory danger, and only commands started with <code>--restart=yes</code>, the newest first. It runs them again, and after a third stop it gives up and says so. In the 1.0 measurements it stopped nothing in any of the 20 sets with 16 and 19 agents. Admission alone kept them within memory.</p>
 
     <h3 id="other-agents">Does it work with Codex, Gemini CLI or Copilot CLI?</h3>
     <p>Yes. It is a command prefix any agent can run, with the rule in its instructions file or as an Agent Skill. The plugin's automatic hook works in Claude Code and Codex.</p>
 
     <h3 id="linux-wsl2">Does it work on Linux and in WSL2?</h3>
-    <p>Yes, on Linux x86_64 and arm64 and in WSL2. On 16 GiB Linux VMs no check under Robosled failed or was killed by the kernel, while every set without it overloaded. Without swap, admission is what protects you. In 12 trials on machines without swap, a deliberate memory hog grew far past its need, and the kernel's out-of-memory killer ended it before the watchdog acted.</p>
+    <p>Yes, on Linux x86_64 and arm64 and in WSL2. On 16 GiB Linux VMs no check under Robosled failed or was killed by the kernel. Every set without it overloaded, as the test kit defines it. On GitHub's runners, the kit ended each set once available memory stayed under 2 GiB. Without swap, admission is what protects you. In 12 trials on machines without swap, a deliberate memory hog grew far past its need, and the kernel's out-of-memory killer ended it before the watchdog acted.</p>
 
     <h3 id="semaphore">Isn't a semaphore or flock enough?</h3>
     <p>It is when one slot count fits every command. A semaphore does not know what a command needs or how much memory is free. Robosled admits a command when the free memory covers its learned need.</p>
