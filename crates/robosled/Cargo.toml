@@ -1,6 +1,6 @@
 [package]
 name = "robosled"
-description = "A memory guard for the heavy jobs of a developer machine"
+description = "A memory-aware queue for coding agents' tests and builds, macOS and Linux"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -22,7 +22,7 @@ PLATFORMS = {
     "linux_amd64": "manylinux_2_17_x86_64.manylinux2014_x86_64.musllinux_1_1_x86_64",
     "linux_arm64": "manylinux_2_17_aarch64.manylinux2014_aarch64.musllinux_1_1_aarch64",
 }
-SUMMARY = "A memory guard for the heavy jobs of a developer machine"
+SUMMARY = "A memory-aware queue for coding agents' tests and builds, macOS and Linux"
 LICENSES = ["LICENSE", "THIRD_PARTY_LICENSES.md"]
 
 
@@ -44,7 +44,11 @@ def wheel(archive, out_dir):
             "Metadata-Version: 2.4\nName: robosled\n",
             f"Version: {version}\nSummary: {SUMMARY}\nLicense-Expression: MIT\n",
             "".join(f"License-File: {name}\n" for name in LICENSES),
+            "Keywords: coding-agents,memory,oom,swap,test-runner,build-tools,job-queue\n",
+            "Project-URL: Homepage, https://github.com/robosled/robosled\n",
             "Project-URL: Source, https://github.com/robosled/robosled\n",
+            "Project-URL: Changelog, https://github.com/robosled/robosled/blob/main/CHANGELOG.md\n",
+            "Project-URL: Issues, https://github.com/robosled/robosled/issues\n",
             "Description-Content-Type: text/markdown\n\n",
         ]
     ).encode() + member["README.md"]
