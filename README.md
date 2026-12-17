@@ -42,6 +42,8 @@ It manages the commands your agents run, not the agents: it does not shrink Clau
 ```sh
 curl -fsSL https://raw.githubusercontent.com/robosled/robosled/main/install.sh | sh
 # or: brew install robosled/tap/robosled
+# or: pipx install robosled, or uv tool install robosled (uvx robosled runs it without installing)
+# or: cargo install --locked robosled
 ```
 
 `install.sh` puts `robosled` in `~/.local/bin` (`--to DIR` for another) and checks the archive
@@ -282,6 +284,8 @@ mkdir -p ~/.local/bin && mv robosled ~/.local/bin/
 
 Or build it from a checkout with the Rust toolchain that `rust-toolchain.toml` names:
 `cargo install --locked --path crates/robosled`.
+The PyPI package `robosled` holds the release archives' binaries, and the crates.io crate `robosled`
+builds the same source with `cargo install --locked robosled`.
 
 `brew install robosled/tap/robosled` installs the same archives, with completions. There is no build
 for Intel Macs; Windows runs it in WSL2. The binaries are not signed

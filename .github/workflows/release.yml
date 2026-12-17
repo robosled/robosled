@@ -1,12 +1,14 @@
 name: release
 
 # A v* tag on a commit of main builds the release archives, attests their build provenance, and
-# only then publishes the GitHub release. Tags are pushed by the maintainer only. A manual run is a
-# dry run: it builds, checksums, attests and verifies the archives of the commit it runs on, and
-# publishes nothing.
+# only then publishes the GitHub release, then, unless the tag is a pre-release, the same binaries to
+# PyPI and the crates to crates.io. Tags are pushed by the maintainer only. A manual run is a dry run:
+# it builds, checksums, attests and verifies the archives of the commit it runs on, and publishes
+# nothing.
 #
 #   tag -> ci -> build (one runner per target, read-only) -> checksums (read-only) -> attest (the
-#   only job that can sign) -> publish (the only job that writes)
+#   only job that can sign) -> publish (the GitHub release) -> pypi, crates (the registries, in the
+#   `release` environment)
 #
 # The publish job creates the release itself, from the archives the attest job attested, after
 # checking them against checksums.txt and, with `gh attestation verify`, each against its
@@ -214,3 +216,60 @@ jobs:
             "${prerelease[@]}" --title "robosled ${GITHUB_REF_NAME#v}" \
             --notes "$notes." \
             ./*.tar.gz checksums.txt
+
+  # PyPI: one wheel per archive, holding that archive's binary, published with trusted publishing.
+  pypi:
+    needs: publish
+    # A pre-release (v1.1.0-rc.1) stays on GitHub: the registries get final versions only.
+    if: github.event_name == 'push' && !contains(github.ref_name, '-')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: read
+      id-token: write # trusted publishing, and the wheels' PEP 740 attestations
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: ${{ runner.temp }}/dist
+      - name: The wheels, from the archives that match checksums.txt
+        run: |
+          (cd "$RUNNER_TEMP/dist" && sha256sum -c checksums.txt)
+          python3 -I scripts/wheel.py wheels "$RUNNER_TEMP"/dist/*.tar.gz
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: wheels/
+
+  # crates.io: robosled-sys, robosled-core and robosled, in that order, from Cargo.lock's versions.
+  # Trusted publishing needs the crates to exist, so their first publish takes the token in the
+  # `release` environment's CARGO_REGISTRY_TOKEN secret; without that secret the job uses trusted
+  # publishing.
+  crates:
+    needs: publish
+    # A pre-release (v1.1.0-rc.1) stays on GitHub: the registries get final versions only.
+    if: github.event_name == 'push' && !contains(github.ref_name, '-')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: release
+    permissions:
+      contents: read
+      id-token: write # trusted publishing
+    env:
+      FIRST_PUBLISH: ${{ secrets.CARGO_REGISTRY_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain from rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        if: env.FIRST_PUBLISH != 'true'
+        id: auth
+      - name: cargo publish
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN || steps.auth.outputs.token }}
+        run: cargo publish --workspace --locked
