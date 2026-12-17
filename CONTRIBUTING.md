@@ -143,8 +143,13 @@ entry's `ref`, not from `main`. Once the release is published, move that `ref` t
 pull request of its own; not before, because until the tag exists the entry names nothing to
 fetch and the plugin cannot be installed. Claude Code reads the plugin's `version` from
 `plugin.json` at the tag the `ref` names and offers an update only when that string changes; as it
-is the crate version, moving the `ref` offers the new release, and is the whole step. Do not set
-`version` in the entry as well: Claude Code ignores it when `plugin.json` has one.
+is the crate version, moving the `ref` offers the new release. Do not set `version` in the entry
+as well: Claude Code ignores it when `plugin.json` has one. The same pull request moves the
+installer URLs in `README.md`, `skills/robosled/SKILL.md` and the header of `install.sh` to the
+new tag: CI fails while any of them names
+another tag than the `ref`. They name a published tag, never `main`, so what an agent pipes to
+`sh` cannot change under a listing; and never the tag a bump is about to create, which does not
+exist until the bump is merged.
 
 The Anthropic plugin directory reads neither the tag nor `main`: it follows the `directory`
 branch, which holds a skill-only plugin (`.claude-plugin/plugin.json`, `.claude-plugin/icon.png`,

@@ -153,8 +153,8 @@ jobs:
 
   # The repository's own checks: the Go that remains vets, its files keep their hygiene (no local
   # path, no Markdown name that resolves to nothing), install.sh passes shellcheck and its tests,
-  # THIRD_PARTY_LICENSES.md is what scripts/licenses.py prints from cargo metadata, and the Claude
-  # Code plugin's version is the crate version.
+  # THIRD_PARTY_LICENSES.md is what scripts/licenses.py prints from cargo metadata, the Claude
+  # Code plugin's version is the crate version, and the installer URLs name the marketplace's tag.
   repository:
     name: repository checks
     runs-on: ubuntu-24.04
@@ -184,14 +184,26 @@ jobs:
         run: |
           python3 -I scripts/licenses.py > "$RUNNER_TEMP/third-party-licenses"
           diff -u THIRD_PARTY_LICENSES.md "$RUNNER_TEMP/third-party-licenses"
-      - name: The Claude Code plugin's version is the crate version
+      # The installer URLs name the published tag the marketplace ref names, not the crate version:
+      # a bump merges before its tag exists, and main must not point at a 404 in between.
+      - name: The plugin's version is the crate version; the installer URLs name the marketplace ref
         run: |
           python3 -I -c '
-          import json, tomllib
+          import json, re, subprocess, tomllib
           crate = tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"]
           plugin = json.load(open("integrations/claude-code/.claude-plugin/plugin.json")).get("version")
           if plugin != crate:
               raise SystemExit(f"::error::plugin.json says version {plugin}, Cargo.toml says {crate}")
+          ref = json.load(open(".claude-plugin/marketplace.json"))["plugins"][0]["source"]["ref"]
+          url = re.compile(r"raw\.githubusercontent\.com/robosled/robosled/([^/\s]+)/install\.sh")
+          bad = []
+          for f in subprocess.run(["git", "ls-files"], capture_output=True, text=True, check=True).stdout.split():
+              if f == "CHANGELOG.md" or f.startswith(".github/"):
+                  continue
+              for n, line in enumerate(open(f, errors="replace"), 1):
+                  bad += [f"{f}:{n} names {t}" for t in url.findall(line) if t != ref]
+          if bad:
+              raise SystemExit(f"::error::installer URLs must name the marketplace ref {ref}: " + "; ".join(bad))
           '
 
   # The Rust workspace: formatting, lints, tests with and without the test hooks (PROTOCOL.md's
