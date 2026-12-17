@@ -134,16 +134,17 @@ its own, verifies both, and only then publishes the GitHub release. Then, in the
 environment and for a tag without a pre-release part, it publishes one wheel per archive, holding
 that archive's binary (`scripts/wheel.py`), to PyPI, and the three crates to crates.io, both with
 trusted publishing. The crates pin each other's exact version, so a version bump changes
-`Cargo.toml` in three places. The first release after v1.0.1 is the first on the registries.
+`Cargo.toml` in three places, and `integrations/claude-code/.claude-plugin/plugin.json` in a
+fourth: CI fails when the plugin's `version` is not the crate version. The first release after v1.0.1 is the first on the registries.
 A manual run of the workflow is a dry run: it does all of that but publish.
 
 The Claude Code plugin is served from the tag that `.claude-plugin/marketplace.json` names in its
 entry's `ref`, not from `main`. Once the release is published, move that `ref` to the new tag in a
 pull request of its own; not before, because until the tag exists the entry names nothing to
-fetch and the plugin cannot be installed. Claude Code takes the plugin's version from the commit
-the `ref` resolves to, so moving the `ref` is the whole step: do not set `version` in the plugin's
-`plugin.json` or in the entry, because a fixed `version` keeps every existing install on the copy
-it has.
+fetch and the plugin cannot be installed. Claude Code reads the plugin's `version` from
+`plugin.json` at the tag the `ref` names and offers an update only when that string changes; as it
+is the crate version, moving the `ref` offers the new release, and is the whole step. Do not set
+`version` in the entry as well: Claude Code ignores it when `plugin.json` has one.
 
 The Anthropic plugin directory reads neither the tag nor `main`: it follows the `directory`
 branch, which holds a skill-only plugin (`.claude-plugin/plugin.json`, `.claude-plugin/icon.png`,
