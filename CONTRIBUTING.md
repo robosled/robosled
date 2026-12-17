@@ -145,6 +145,27 @@ the `ref` resolves to, so moving the `ref` is the whole step: do not set `versio
 `plugin.json` or in the entry, because a fixed `version` keeps every existing install on the copy
 it has.
 
+The Anthropic plugin directory reads neither the tag nor `main`: it follows the `directory`
+branch, which holds a skill-only plugin (`.claude-plugin/plugin.json`, `.claude-plugin/icon.png`,
+`skills/robosled/SKILL.md`, `README.md`, `LICENSE`), because the directory takes only Markdown,
+text, JSON, YAML and images from an organization that is not Verified, and the full plugin's hook
+is Python. Once the release is published, copy the skill from the tag and set the branch's
+`version` to the new one, since a directory install is offered an update only when it changes:
+
+```sh
+git switch directory
+git checkout vX.Y.Z -- skills/robosled LICENSE
+# set "version": "X.Y.Z" in .claude-plugin/plugin.json
+claude plugin validate --profile directory --strict .
+git commit -am "chore: skill-only plugin for the Anthropic directory, from vX.Y.Z"
+git push origin directory
+git switch main
+```
+
+The directory scans the new commit within about 6 hours, or at once with **Check for new
+commits** on the plugin's page; if a passing version does not go live by itself, select
+**Publish** there.
+
 The quick install in [`README.md`](README.md) names the version in its URL, and the formula in
 `robosled/homebrew-tap` names the archives and their checksums: both move to the new release once
 it is published.
