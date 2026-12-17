@@ -1,0 +1,21 @@
+# Robosled
+
+> Robosled (formerly coreslot) is a memory-aware queue for the heavy commands that coding agents run in parallel on one machine. Put `robosled run` in front of a test suite, a build or a type check, and it starts when the machine has the memory that command needed before.
+
+It runs on macOS (Apple silicon), on Linux (x86_64 and arm64) and in WSL2. It is free and open source under the MIT license. It has no telemetry and no daemon, and it does not need root. Any coding agent can use it as a command prefix. Claude Code and Codex get a plugin whose hook adds it. Other agents get the rule as an Agent Skill or as a paragraph for their instructions file.
+
+## Docs
+
+- [README](https://raw.githubusercontent.com/robosled/robosled/main/README.md): what it is, install, usage, how it learns, measured results, FAQ, how it compares, limits
+- [Agent Skill](https://raw.githubusercontent.com/robosled/robosled/main/skills/robosled/SKILL.md): setup and the rule for a coding agent, in the Agent Skills format
+- [Agent setup](https://raw.githubusercontent.com/robosled/robosled/main/docs/agent-setup.md): the paragraph for an agent's instructions file
+- [Measured](https://raw.githubusercontent.com/robosled/robosled/main/docs/measured.md): how the 16-agent and 19-agent runs and the Linux burn-in were done, with their limits and every number
+- [Protocol](https://raw.githubusercontent.com/robosled/robosled/main/PROTOCOL.md): the normative definition of the state directory, including admission and the watchdog
+- [status --json](https://raw.githubusercontent.com/robosled/robosled/main/docs/status-json.md): the machine-readable status format
+- [Changelog](https://raw.githubusercontent.com/robosled/robosled/main/CHANGELOG.md): every release, and every rename from coreslot
+- [Security policy](https://raw.githubusercontent.com/robosled/robosled/main/SECURITY.md)
+
+## Related
+
+- [Menu bar app](https://raw.githubusercontent.com/robosled/robosled-menubar/main/README.md): robosled-menubar is a macOS menu bar app. It shows what Robosled runs and what waits, on this Mac and on other machines over ssh
+- [Explainer video on YouTube](https://www.youtube.com/watch?v=mtUuQ9Q42r4): 68 seconds. It shows the menu bar app and how waiting runs can go to your other machines over ssh

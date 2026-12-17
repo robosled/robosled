@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Robosled, a memory-aware queue for coding agents' tests and builds</title>
+  <meta name="description" content="Robosled is a free, open-source queue for the tests and builds that coding agents run in parallel. Each starts when its memory fits. macOS and Linux.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#F3F6F9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0E1A2B" media="(prefers-color-scheme: dark)">
+  <link rel="canonical" href="https://robosled.dev/">
+  <link rel="icon" href="/favicon.ico" sizes="32x32">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <link rel="stylesheet" href="style.css">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Robosled">
+  <meta property="og:url" content="https://robosled.dev/">
+  <meta property="og:title" content="Robosled, a memory-aware queue for coding agents' tests and builds">
+  <meta property="og:description" content="Run every agent at once. Robosled learns what each build needs, so none of them freezes your machine. Free and open source, for macOS and Linux.">
+  <meta property="og:image" content="https://robosled.dev/assets/social.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="Robosled: run every agent at once. It learns what each build needs, so none of them freezes your machine.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Robosled, a memory-aware queue for coding agents' tests and builds">
+  <meta name="twitter:description" content="Run every agent at once. Robosled learns what each build needs, so none of them freezes your machine. Free and open source, for macOS and Linux.">
+  <meta name="twitter:image" content="https://robosled.dev/assets/social.png">
+  <meta name="twitter:image:alt" content="Robosled: run every agent at once. It learns what each build needs, so none of them freezes your machine.">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "SoftwareApplication",
+        "@id": "https://robosled.dev/#app",
+        "name": "Robosled",
+        "alternateName": "coreslot",
+        "description": "Robosled is a memory-aware queue for the heavy commands that coding agents run in parallel on one machine: each test suite, build or type check starts when the memory it needed before is free.",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "macOS on Apple silicon, Linux on x86_64 and arm64, Windows in WSL2",
+        "softwareVersion": "1.0.2",
+        "url": "https://robosled.dev/",
+        "downloadUrl": "https://github.com/robosled/robosled/releases/latest",
+        "license": "https://github.com/robosled/robosled/blob/main/LICENSE",
+        "isAccessibleForFree": true,
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "author": {
+          "@type": "Person",
+          "name": "Mikhail Nezhinsky",
+          "url": "https://github.com/Nezhinskiy"
+        },
+        "sameAs": [
+          "https://github.com/robosled/robosled",
+          "https://crates.io/crates/robosled",
+          "https://pypi.org/project/robosled/"
+        ],
+        "subjectOf": {
+          "@id": "https://www.youtube.com/watch?v=mtUuQ9Q42r4"
+        }
+      },
+      {
+        "@type": "VideoObject",
+        "@id": "https://www.youtube.com/watch?v=mtUuQ9Q42r4",
+        "name": "Robosled: a memory-aware queue for parallel AI coding agents (Claude Code, Codex) on Mac and Linux",
+        "description": "A 68-second explainer of Robosled: agents hand it their test runs, each run starts when its memory fits, and opted-in runs can go to your other machines over ssh. It also shows the custom reserve and the menu bar app.",
+        "thumbnailUrl": "https://i.ytimg.com/vi/mtUuQ9Q42r4/hqdefault.jpg",
+        "uploadDate": "2026-12-16T10:57:02-08:00",
+        "duration": "PT1M8S",
+        "url": "https://www.youtube.com/watch?v=mtUuQ9Q42r4",
+        "embedUrl": "https://www.youtube.com/embed/mtUuQ9Q42r4",
+        "about": {
+          "@id": "https://robosled.dev/#app"
+        }
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="hero">
+  <img class="hero-art" src="assets/header.svg" width="1200" height="500" alt="Robosled: a hooded robot with a stopwatch drives a sled loaded with build jobs, pulled by a server, a laptop and a tiny machine.">
+  <div class="hero-text">
+    <h1>Run every agent at once.</h1>
+    <p class="tagline">It learns what each build needs, so none of them freezes your machine.</p>
+    <p class="lede">Robosled is a memory-aware queue for the heavy commands that coding agents run in parallel on one machine. Put <code>robosled run</code> in front of a test suite, a build or a type check. It starts when the machine has the memory that command needed before.</p>
+    <div class="actions">
+      <a class="button primary" href="#install">Install</a>
+      <a class="button secondary" href="https://github.com/robosled/robosled">View on GitHub</a>
+    </div>
+    <p class="meta">Version 1.0.2, 2026-12-17 · macOS on Apple silicon · Linux x86_64 and arm64 · Windows in WSL2 · MIT license</p>
+  </div>
+</header>
+
+<main id="main">
+
+  <section id="demo" class="demo" aria-labelledby="demo-title">
+    <h2 id="demo-title">The whole idea in 68 seconds</h2>
+    <a class="yt-facade" href="https://www.youtube.com/watch?v=mtUuQ9Q42r4" data-embed="https://www.youtube-nocookie.com/embed/mtUuQ9Q42r4?autoplay=1" aria-label="Play the 68-second Robosled explainer from YouTube">
+      <img src="assets/explainer-poster.jpg" width="960" height="540" alt="">
+      <span class="yt-play" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg></span>
+    </a>
+    <p class="note">The video loads from YouTube only when you press play. <a href="https://www.youtube.com/watch?v=mtUuQ9Q42r4">Watch it on YouTube</a></p>
+  </section>
+
+  <section id="what" aria-labelledby="what-title">
+    <h2 id="what-title">What it does</h2>
+    <p class="section-lede">Four agents each start <code>cargo test</code> or <code>npm test</code>, and each one sizes itself for the whole machine. Swap fills and the laptop freezes. Then the kernel kills a run. Robosled sits in front of those commands.</p>
+    <div class="cards">
+      <article class="card">
+        <h3>It waits for room, in one queue</h3>
+        <p>A command reserves what its earlier runs needed. A command that does not fit waits its turn and says why.</p>
+      </article>
+      <article class="card">
+        <h3>It stops a command only under real danger</h3>
+        <p>When the machine pages hard or swap is about to run out, it stops the newest restartable command it started. Once memory is calm, it runs that command again.</p>
+      </article>
+      <article class="card">
+        <h3>It touches only what you start with it</h3>
+        <p>It does not queue or stop anything else. It manages only the commands your agents run. It does not shrink the memory of Claude Code or Codex themselves.</p>
+      </article>
+    </div>
+  </section>
+
+  <section id="install" aria-labelledby="install-title">
+    <h2 id="install-title">Install</h2>
+    <p>One line puts <code>robosled</code> in <code>~/.local/bin</code>. It checks the archive against the release's checksums. With a logged-in <code>gh</code> 2.102 or newer, it also checks the build provenance.</p>
+    <div class="code">
+      <pre><code>curl -fsSL https://raw.githubusercontent.com/robosled/robosled/v1.0.2/install.sh | sh</code></pre>
+      <button class="copy" type="button" hidden>Copy</button>
+    </div>
+    <p>Other ways to install it:</p>
+    <div class="code">
+      <pre><code>brew install robosled/tap/robosled
+pipx install robosled      # or: uv tool install robosled
+cargo install --locked robosled</code></pre>
+      <button class="copy" type="button" hidden>Copy</button>
+    </div>
+    <p>Then put it in front of a heavy command:</p>
+    <div class="code">
+      <pre><code>robosled run --restart=yes -- go test ./...   # starts when the memory is there
+robosled status                                # what runs, what waits, and why</code></pre>
+      <button class="copy" type="button" hidden>Copy</button>
+    </div>
+    <p class="aside"><code>--restart=yes</code> is for a command that is safe to kill and run again, such as a test suite or a build. Use <code>--restart=no</code> for anything that changes the world outside its own output, like a migration or a deploy. Robosled never stops those. The <a href="https://github.com/robosled/robosled#install">README</a> has the manual install with checksums and attestations, and how to uninstall.</p>
+  </section>
+
+  <section id="agents" aria-labelledby="agents-title">
+    <h2 id="agents-title">Setup for Claude Code and Codex, or any coding agent</h2>
+    <div class="code">
+      <pre><code>robosled setup            # prints the commands for the agents it finds
+robosled setup --apply    # runs them, then robosled doctor</code></pre>
+      <button class="copy" type="button" hidden>Copy</button>
+    </div>
+    <p>For Claude Code and Codex, <code>setup</code> installs one plugin. Its hook refuses a bare <code>cargo test</code> or <code>pytest -n 8</code> once and offers it back with <code>robosled run</code> in front. Codex runs a plugin's hook only after you trust it in <code>/hooks</code>, and again after each update.</p>
+    <p>Any other agent, such as Gemini CLI or Copilot CLI, gets the same rule as <a href="https://github.com/robosled/robosled/blob/main/docs/agent-setup.md">a paragraph for its instructions file</a> or as an Agent Skill with <code>npx skills add robosled/robosled</code>.</p>
+  </section>
+
+  <section id="measured" aria-labelledby="measured-title">
+    <h2 id="measured-title">Measured on real machines</h2>
+    <p class="section-lede">All runs used Robosled 1.0.0 with its default settings. The 16- and 19-agent runs were registered in a dated commit before they ran. Their records and the scripts that judge them are public in <a href="https://github.com/robosled/evidence/tree/main/1.0">robosled/evidence</a>.</p>
+    <dl class="facts">
+      <div>
+        <dt>16 agents on a 16 GiB MacBook Air</dt>
+        <dd>Each agent ran one real check of a public project, such as a VS Code type check or Vue's test suite. Ten sets ran with Robosled and ten without. Without it, 30 of 160 checks failed and swap grew 2.1 to 4.5 GiB a set. With it, none failed and swap never grew. Six of Vue's tests check wall-clock times, so they fail under CPU load either way and are counted apart. Sets also finished more than twice as fast at the median. They were faster in 10 of 10 pairs.</dd>
+      </div>
+      <div>
+        <dt>19 agents in WSL2 on a Windows PC</dt>
+        <dd>31 GiB of memory and 8 GiB of swap. Without Robosled, 55 of 190 checks failed and the kernel's out-of-memory killer acted 15 times. With it, 2 failed, neither from memory, and the kernel killed nothing.</dd>
+      </div>
+      <div>
+        <dt>Linux on five machines</dt>
+        <dd>Two AWS EC2 instances and GitHub-hosted runners, on x86_64 and arm64, plus the WSL2 PC. In all 27 burn-in sets no check under Robosled failed, timed out or was killed by the kernel. Without it every set overloaded, as the test kit defines it. On GitHub's runners, the kit ended each set once available memory stayed under 2 GiB, and no check there failed on its own.</dd>
+      </div>
+      <div>
+        <dt>The memory watchdog</dt>
+        <dd>On Linux with swap, in 15 of 15 trials on five machines, it stopped the youngest memory hog first and never the oldest. Every hog then finished with exit 0.</dd>
+      </div>
+      <div>
+        <dt>Its own cost</dt>
+        <dd>Under a quarter of one percent of one core per run on the Air. It was measured with one run at a time and with up to eight at once.</dd>
+      </div>
+    </dl>
+    <p><a href="https://github.com/robosled/robosled/blob/main/docs/measured.md">How each run was done, its limits and every number</a></p>
+  </section>
+
+  <section id="how" aria-labelledby="how-title">
+    <h2 id="how-title">How it learns what a command needs</h2>
+    <p>Every command gets a label, such as <code>go test@proj</code>. The label is made of its program, a couple of leading words and the repository's name. Each label keeps the memory figures of its last 20 counted runs. The next run reserves the 90th percentile of those figures. Before its first run, a label gets the smaller of 4 GiB and a quarter of the machine's memory. You can pin a value with <code>--mem</code> or in <code>needs.toml</code>, and <code>robosled stats</code> shows what each label learned from.</p>
+    <p>There is no daemon. Each run with reserved memory does the watchdog's work every 2 seconds. The state is a directory of files and <code>flock(2)</code> locks.</p>
+  </section>
+
+  <section id="pool" aria-labelledby="pool-title">
+    <h2 id="pool-title">Your other machines, over ssh</h2>
+    <p>A pool joins the queues of your own machines without a server. You opt in per label. A run that waits here also waits in the other machines' queues, and the first one with room runs it. Its output and exit status come back, and it never runs twice. Robosled runs <code>ssh</code> for this. Nothing listens on a port.</p>
+    <p>The optional <a href="https://github.com/robosled/robosled-menubar">menu bar app for macOS</a> shows what runs, what waits and why, on this Mac and on the others.</p>
+  </section>
+
+  <section id="trust" aria-labelledby="trust-title">
+    <h2 id="trust-title">What it does not do</h2>
+    <ul class="plain">
+      <li><strong>No telemetry.</strong> It opens no network connection itself and sends nothing unless you set up a pool.</li>
+      <li><strong>No account and no server.</strong> A pool copies the repository only to machines you name, over your own ssh.</li>
+      <li><strong>No root.</strong> Neither the install script nor Homebrew needs sudo. It stops only commands it started.</li>
+      <li><strong>No hard limit.</strong> It is cooperative admission control. A command may use more than its need, and work you run outside it is neither queued nor stopped.</li>
+    </ul>
+    <p>You may not need it with one agent on a machine with plenty of memory, or when your agents run in CI or a cloud sandbox.</p>
+  </section>
+
+  <section id="faq" aria-labelledby="faq-title">
+    <h2 id="faq-title">Questions</h2>
+
+    <h3 id="why-mac-freezes">Why does my Mac freeze when several coding agents run tests at once?</h3>
+    <p>Each test suite or build sizes itself for the whole machine. Together they need more memory than it has, so it swaps and everything slows down. Robosled starts each one when its memory is there. In the 16-agent run on a 16 GiB Mac, memory pressure sat at warn or above for 256 to 525 seconds of every set without Robosled. With it, pressure never reached warn.</p>
+
+    <h3 id="agent-memory">Does Robosled reduce the memory Claude Code or Codex itself uses?</h3>
+    <p>No. It queues the commands agents run. The agents' own processes, idle sessions and MCP servers are outside it. It does avoid starting a heavy suite on a machine that is already short of memory.</p>
+
+    <h3 id="kill-tests">Will it kill my tests?</h3>
+    <p>Only under real memory danger, and only commands started with <code>--restart=yes</code>, the newest first. It runs them again, and after a third stop it gives up and says so. In the 1.0 measurements it stopped nothing in any of the 20 sets with 16 and 19 agents. Admission alone kept them within memory.</p>
+
+    <h3 id="other-agents">Does it work with Codex, Gemini CLI or Copilot CLI?</h3>
+    <p>Yes. It is a command prefix any agent can run, with the rule in its instructions file or as an Agent Skill. The plugin's automatic hook works in Claude Code and Codex.</p>
+
+    <h3 id="linux-wsl2">Does it work on Linux and in WSL2?</h3>
+    <p>Yes, on Linux x86_64 and arm64 and in WSL2. On 16 GiB Linux VMs no check under Robosled failed or was killed by the kernel. Every set without it overloaded, as the test kit defines it. On GitHub's runners, the kit ended each set once available memory stayed under 2 GiB. Without swap, admission is what protects you. In 12 trials on machines without swap, a deliberate memory hog grew far past its need, and the kernel's out-of-memory killer ended it before the watchdog acted.</p>
+
+    <h3 id="semaphore">Isn't a semaphore or flock enough?</h3>
+    <p>It is when one slot count fits every command. A semaphore does not know what a command needs or how much memory is free. Robosled admits a command when the free memory covers its learned need.</p>
+
+    <h3 id="coreslot">Is this coreslot?</h3>
+    <p>Yes. coreslot was renamed Robosled at 1.0. <a href="https://github.com/robosled/robosled/blob/main/CHANGELOG.md">The changelog</a> lists every renamed command and path, and every variable.</p>
+  </section>
+
+</main>
+
+<footer class="footer">
+  <nav aria-label="Project links">
+    <ul>
+      <li><a href="https://github.com/robosled/robosled">GitHub</a></li>
+      <li><a href="https://github.com/robosled/robosled#readme">README</a></li>
+      <li><a href="https://github.com/robosled/robosled/blob/main/CHANGELOG.md">Changelog</a></li>
+      <li><a href="https://github.com/robosled/robosled/blob/main/docs/measured.md">Measured</a></li>
+      <li><a href="https://github.com/robosled/robosled-menubar">Menu bar app</a></li>
+      <li><a href="https://github.com/robosled/robosled/blob/main/SECURITY.md">Security</a></li>
+      <li><a href="https://github.com/robosled/robosled/blob/main/LICENSE">MIT license</a></li>
+    </ul>
+  </nav>
+  <p>Made by <a href="https://github.com/Nezhinskiy">Mikhail Nezhinsky</a>. Write to <a href="mailto:hello@robosled.dev">hello@robosled.dev</a>, or open an issue on GitHub.</p>
+</footer>
+
+<script src="script.js"></script>
+</body>
+</html>

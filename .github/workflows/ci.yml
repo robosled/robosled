@@ -70,8 +70,8 @@ jobs:
                 # The suite and the Go it imports; the Claude Code hook, whose tests run in that job.
                 conformance/* | internal/* | go.mod | go.sum | integrations/* | .claude-plugin/*)
                   conformance=true ;;
-                # Documents, records and templates: the repository checks below cover them.
-                *.md | docs/* | evidence/* | calibration/* | LICENSE | .github/ISSUE_TEMPLATE/* | .github/CODEOWNERS) ;;
+                # Documents, records, templates and the static site: the repository checks below cover them.
+                *.md | docs/* | evidence/* | calibration/* | site/* | LICENSE | .github/ISSUE_TEMPLATE/* | .github/CODEOWNERS) ;;
                 # The workflows, the scripts and anything not listed above.
                 *)
                   rust=true
