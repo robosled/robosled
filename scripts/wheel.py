@@ -24,6 +24,17 @@ PLATFORMS = {
 }
 SUMMARY = "A memory-aware queue for coding agents' tests and builds, macOS and Linux"
 LICENSES = ["LICENSE", "THIRD_PARTY_LICENSES.md"]
+CLASSIFIERS = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Rust",
+    "Topic :: Software Development :: Build Tools",
+    "Topic :: Software Development :: Testing",
+]
 
 
 def digest(data):
@@ -44,6 +55,7 @@ def wheel(archive, out_dir):
             "Metadata-Version: 2.4\nName: robosled\n",
             f"Version: {version}\nSummary: {SUMMARY}\nLicense-Expression: MIT\n",
             "".join(f"License-File: {name}\n" for name in LICENSES),
+            "".join(f"Classifier: {name}\n" for name in CLASSIFIERS),
             "Keywords: coding-agents,memory,oom,swap,test-runner,build-tools,job-queue\n",
             "Project-URL: Homepage, https://github.com/robosled/robosled\n",
             "Project-URL: Source, https://github.com/robosled/robosled\n",
