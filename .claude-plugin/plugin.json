@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
+  "name": "robosled",
+  "displayName": "Robosled",
+  "description": "Teaches your coding agent to run heavy test suites, builds and type checks through Robosled, a memory-aware queue, so parallel agent sessions start them when the machine has the memory for it instead of freezing it. Needs the robosled CLI.",
+  "version": "1.0.2",
+  "author": {
+    "name": "robosled",
+    "url": "https://github.com/robosled"
+  },
+  "homepage": "https://github.com/robosled/robosled",
+  "repository": "https://github.com/robosled/robosled",
+  "documentationUrl": "https://github.com/robosled/robosled#readme",
+  "supportUrl": "https://github.com/robosled/robosled/issues",
+  "privacyPolicyUrl": "https://github.com/robosled/robosled/tree/directory#privacy",
+  "license": "MIT",
+  "keywords": [
+    "memory",
+    "tests",
+    "builds",
+    "parallel-agents"
+  ]
+}
