@@ -6,6 +6,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage = "https://robosled.dev"
 readme = "../../README.md"
 keywords = ["memory", "build", "test", "queue", "agents"]
 categories = ["command-line-utilities", "development-tools"]
