@@ -56,7 +56,7 @@ def wheel(archive, out_dir):
             "".join(f"License-File: {name}\n" for name in LICENSES),
             "".join(f"Classifier: {name}\n" for name in CLASSIFIERS),
             "Keywords: coding-agents,memory,oom,swap,test-runner,build-tools,job-queue\n",
-            "Project-URL: Homepage, https://github.com/robosled/robosled\n",
+            "Project-URL: Homepage, https://robosled.dev\n",
             "Project-URL: Source, https://github.com/robosled/robosled\n",
             "Project-URL: Changelog, https://github.com/robosled/robosled/blob/main/CHANGELOG.md\n",
             "Project-URL: Issues, https://github.com/robosled/robosled/issues\n",

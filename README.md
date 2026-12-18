@@ -1,5 +1,6 @@
 # Robosled
 
+[![website: robosled.dev](https://img.shields.io/badge/website-robosled.dev-blue)](https://robosled.dev)
 [![CI](https://github.com/robosled/robosled/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/robosled/robosled/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/robosled/robosled?sort=semver)](https://github.com/robosled/robosled/releases/latest)
 [![runs on: macOS · Linux · WSL2](https://img.shields.io/badge/runs%20on-macOS%20%C2%B7%20Linux%20%C2%B7%20WSL2-blue)](#status-and-limits-what-does-not-work)
