@@ -71,12 +71,18 @@ func TestTraceTrimAdmitsWaiter(t *testing.T) {
 	e.WaitTicked("big")
 	waiter := e.Run("waiter", "--mem", "3G")
 	e.Eventually(startWait, "the waiter says it waits", func() bool { return strings.Contains(waiter.Stderr(), "waiting for") })
+	// The waiter prints to stderr before appending its event. Wait for the first match
+	// so a later event cannot hide a wrong reason. Mutation: omit the first event's reason.
 	var reason any
-	for _, m := range jsonLines(t, filepath.Join(e.Dir, TelemetryDir, EventsFile)) {
-		if m["e"] == "waiting" && m["label"] == "waiter" {
-			reason = m["reason"]
+	e.Eventually(startWait, "the waiter records its waiting event", func() bool {
+		for _, m := range jsonLines(t, filepath.Join(e.Dir, TelemetryDir, EventsFile)) {
+			if m["e"] == "waiting" && m["label"] == "waiter" {
+				reason = m["reason"]
+				return true
+			}
 		}
-	}
+		return false
+	})
 	if reason != "room_short" {
 		t.Fatalf("the waiter's waiting event has reason %v, want room_short", reason)
 	}
