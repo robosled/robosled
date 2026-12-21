@@ -1,6 +1,6 @@
 ---
 name: robosled
-description: Use when several coding agents share one machine and their test suites, builds or type checks overload it — swap fills up, the Mac or Linux box freezes, the kernel OOM-kills a test run (exit 137, signal 9), tests time out only when agents run in parallel, or everything gets slower in parallel than one at a time. Robosled is a memory-aware queue for those heavy commands. Each command starts when the machine has the memory that command needed on its earlier runs, and under real memory danger it stops the newest restartable command and runs it again. This skill checks whether it fits, installs it with the user's consent, wraps the heavy commands the agent runs, and verifies one wrapped run. macOS (Apple silicon) and Linux; WSL2 on Windows.
+description: Use when several coding agents share one machine and their test suites, builds or type checks overload it — swap fills up, the Mac or Linux box freezes, the kernel OOM-kills a test run (exit 137, signal 9), tests time out only when agents run in parallel, or everything gets slower in parallel than one at a time. Robosled is a memory-aware queue for those heavy commands. Each command starts when the machine has the memory that command needed on its earlier runs, and under real memory danger it stops the newest restartable command and runs it again. This skill checks whether it fits, sends the user to its install instructions when the robosled command is missing, wraps the heavy commands the agent runs, and verifies one wrapped run. macOS (Apple silicon) and Linux; WSL2 on Windows.
 ---
 
 # Robosled
@@ -26,20 +26,16 @@ If the user runs one agent, or the commands are small, say so and stop: Robosled
 not need. If `robosled version` already prints a version, skip the install in step 2 and start at its
 `robosled setup`.
 
-## 2. Install, with consent
+## 2. Install
 
-Ask the user before installing anything. Show the command you will run and wait for a yes.
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/robosled/robosled/main/install.sh | sh
-```
-
-It installs `robosled` into `~/.local/bin` and says whether that directory is on `PATH`. With Homebrew,
-`brew install robosled/tap/robosled` does the same.
+Do not install Robosled yourself. If the `robosled` command is missing, tell the user to install it
+by following the install instructions at <https://robosled.dev> or in the project's
+[README](https://github.com/robosled/robosled#readme), and stop until `robosled version` prints a
+version.
 
 Never use `sudo`, never clear a file's quarantine attribute (`xattr`), and never edit the user's shell
-profile or agent settings. If `~/.local/bin` is not on `PATH`, tell the user the line the installer
-printed and let them add it.
+profile or agent settings. If the user installed it and `robosled` is still not found, its directory
+is not on `PATH`: tell the user so and let them add it.
 
 Then run `robosled setup`. It changes nothing: it prints the commands that install the hook for Claude
 Code or Codex, if either is on `PATH`, and the paragraph other agents add to their instructions file.
