@@ -9,13 +9,13 @@ Linux, WSL2 included. The project lives at
 
 This plugin holds one Agent Skill,
 [`skills/robosled/SKILL.md`](skills/robosled/SKILL.md). It has your agent check whether Robosled
-fits your machine, install it with your consent, wrap the heavy commands it runs in
+fits your machine, send you to the install instructions when the CLI is missing, wrap the heavy commands it runs in
 `robosled run`, and verify one wrapped run.
 
 ## It needs the robosled CLI
 
-The skill drives the `robosled` command-line tool. If it is not installed yet, the skill asks you
-before installing it. To install it yourself, use any one of:
+The skill drives the `robosled` command-line tool. The skill does not install it: you install it
+yourself with any one of:
 
 ```sh
 brew install robosled/tap/robosled
