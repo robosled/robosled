@@ -19,6 +19,8 @@ release could change anything, and this file says what it changed.
 - A run sent to another machine of the pool now leaves untracked secret-looking files on this one in
   any letter case (`KEY.PEM`), and those in a directory with such a name (`.envs/prod/db`), and names
   them. Before, they travelled without a word.
+- A run in a git directory that a repository carries among its files is no longer offered to the
+  pool, and git no longer reads that directory's configuration for it (git 2.38 or newer).
 
 ## v1.0.2 (2026-12-17)
 

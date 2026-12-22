@@ -156,7 +156,7 @@ pub fn snapshot(dir: &Path, corner: &Path) -> Result<Snapshot, NotSendable> {
         let add = ["add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"];
         let io = (Input::Bytes(paths.as_bytes()), Output::Captured);
         let left = end.saturating_duration_since(Instant::now());
-        support::git(("-C", dir), &add, &env, io, left).ok()?;
+        git_in(dir, &add, &env, io, left).ok()?;
         Some((left_out, git(dir, &["write-tree"], &env, end)?))
     });
     let _ = fs::remove_file(&index);
@@ -193,7 +193,7 @@ pub fn pack(dir: &Path, corner: &Path, commit: &str, bases: &[String]) -> io::Re
     let args = ["pack-objects", "--revs", "--thin", "--stdout", "-q"];
     let (input, output) = (Input::Bytes(revs.as_bytes()), Output::Fd(file.as_fd()));
     let left = end.saturating_duration_since(Instant::now());
-    support::git(("-C", dir), &args, &[], (input, output), left)?;
+    git_in(dir, &args, &[], (input, output), left)?;
     let n = file.stream_position()?;
     file.rewind()?;
     Ok((file, n))
@@ -213,13 +213,7 @@ pub fn prepare_key(dir: &Path, class: &str, files: &[String]) -> io::Result<Stri
     let ids = git(&dir.join(up.trim_end()), &args.concat(), &[], end).ok_or_else(failed)?;
     let text = format!("{class}\n{ids}");
     let io = (Input::Bytes(text.as_bytes()), Output::Captured);
-    let key = support::git(
-        ("-C", dir),
-        &["hash-object", "--stdin"],
-        &[],
-        io,
-        GIT_DEADLINE,
-    )?;
+    let key = git_in(dir, &["hash-object", "--stdin"], &[], io, GIT_DEADLINE)?;
     Ok(String::from_utf8_lossy(&key).trim_end().to_owned())
 }
 
@@ -536,11 +530,25 @@ pub(super) fn unlinked(out: &Path) -> io::Result<File> {
     Ok(file)
 }
 
+/// [`support::git`] in the caller's `dir`. Adversary: a repository that carries a git directory
+/// among its files, whose configuration names commands. Anchor: this option, which outranks every
+/// configuration file; only `.git`, which no repository can carry, is then found by itself.
+fn git_in(
+    dir: &Path,
+    args: &[&str],
+    env: &[(&str, &OsStr)],
+    io: (Input<'_>, Output<'_>),
+    left: Duration,
+) -> io::Result<Vec<u8>> {
+    let args = [&["-c", "safe.bareRepository=explicit"][..], args].concat();
+    support::git(("-C", dir), &args, env, io, left)
+}
+
 /// What `git -C dir ARGS`, with `env` added, prints when it ends with 0 before `end`.
 fn git(dir: &Path, args: &[&str], env: &[(&str, &OsStr)], end: Instant) -> Option<String> {
     let left = end.saturating_duration_since(Instant::now());
     let io = (Input::Null, Output::Captured);
-    String::from_utf8(support::git(("-C", dir), args, env, io, left).ok()?).ok()
+    String::from_utf8(git_in(dir, args, env, io, left).ok()?).ok()
 }
 
 /// The line that says the run left, with its pack's size when that is over `BIG_PACK`.

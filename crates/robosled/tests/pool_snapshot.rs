@@ -246,6 +246,48 @@ fn not_sendable_trees() {
     }
 }
 
+/// A git directory that a repository carries among its files is not taken for the run's own: it is
+/// not sent, and the filter its configuration names does not run. A linked worktree of a bare
+/// repository and a submodule are sent. Mutation: drop `safe.bareRepository`.
+#[test]
+fn carried_git_directory_is_not_used() {
+    let h = home("carried");
+    let (r, dir) = (h.repo(), h.s.0.clone());
+    let (carried, ran) = (r.join("tools"), h.marker("ran").0);
+    git(&r, &["clone", "-q", "--bare", ".", "tools"]);
+    write(
+        &carried,
+        &[("w/.gitattributes", "* filter=x\n"), ("w/f", "")],
+    );
+    git(&carried, &["config", "core.bare", "false"]);
+    git(&carried, &["config", "core.worktree", "w"]);
+    git(
+        &carried,
+        &["config", "filter.x.clean", &format!("touch '{ran}'; cat")],
+    );
+    let (code, err, shipped) = stage(&h, &carried.join("w"), &[]);
+    assert!(!Path::new(&ran).exists(), "the filter ran");
+    assert_eq!((code, err.as_str(), shipped.is_none()), (70, "", true));
+
+    git(&dir, &["clone", "-q", "--bare", "repo", "bare.git"]);
+    git(
+        &dir.join("bare.git"),
+        &["worktree", "add", "-q", "../linked"],
+    );
+    let file = ["-c", "protocol.file.allow=always"];
+    git(&dir, &["init", "-q", "super"]);
+    let add = ["submodule", "--quiet", "add", "../bare.git", "sub"];
+    git(&dir.join("super"), &[&file[..], &add].concat());
+    for sent in ["linked", "super/sub"] {
+        let (code, err, shipped) = stage(&h, &dir.join(sent), &[]);
+        assert_eq!(
+            (code, err.as_str(), shipped.is_some()),
+            (0, "", true),
+            "{sent}"
+        );
+    }
+}
+
 /// Against a base the peer has, the pack is much smaller than a whole one and indexes into a
 /// store that holds the base; a base this repository lacks is left out. Mutation: make the
 /// snapshot without `-p HEAD`.
