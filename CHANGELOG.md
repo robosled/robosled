@@ -21,6 +21,9 @@ release could change anything, and this file says what it changed.
   them. Before, they travelled without a word.
 - A run in a git directory that a repository carries among its files is no longer offered to the
   pool, and git no longer reads that directory's configuration for it (git 2.38 or newer).
+- The first offer to a machine where Robosled had never run made its state directory with the umask's
+  mode, so that machine declined every offer and its own runs went unbudgeted. It is now made 0700.
+  A directory already made so needs `chmod 700`.
 
 ## v1.0.2 (2026-12-17)
 
