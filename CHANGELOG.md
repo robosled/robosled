@@ -14,6 +14,12 @@ release could change anything, and this file says what it changed.
   `docs/agent-setup.md` says how to register it by hand. It is not tested in either program, so
   `robosled setup` does not install it.
 
+### Fixed
+
+- A run sent to another machine of the pool now leaves untracked secret-looking files on this one in
+  any letter case (`KEY.PEM`), and those in a directory with such a name (`.envs/prod/db`), and names
+  them. Before, they travelled without a word.
+
 ## v1.0.2 (2026-12-17)
 
 ### Added

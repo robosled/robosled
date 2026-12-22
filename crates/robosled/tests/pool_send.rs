@@ -103,14 +103,17 @@ fn shell(h: &Home, script: &str, arg: &str) -> home::Run {
 }
 
 /// The command's own statuses, 75, 69 and 255 included, are the run's here, and the secret-looking
-/// name left here is said, an ignored one not. Mutation: requeue on 75, and that run waits again.
+/// names left here are said, an ignored one not. Mutations: requeue on 75, and that run waits
+/// again; list without `icase` or without the directories' patterns, and `K.PEM/in` is not said.
 #[test]
 fn exit_passes_exactly() {
     let (h, _peer) = sent("send-exits", ANYWHERE, "");
+    std::fs::create_dir(h.repo().join("K.PEM")).unwrap();
     for (name, body) in [
         (".gitignore", ".env.ignored\n"),
         (".env.ignored", ""),
         (".env", ""),
+        ("K.PEM/in", ""),
     ] {
         std::fs::write(h.repo().join(name), body).unwrap();
     }
@@ -120,7 +123,7 @@ fn exit_passes_exactly() {
         assert!(run.stderr().contains("robosled: sent to alpha (waited 2m"));
         assert!(
             run.stderr()
-                .contains("robosled: left on this machine: .env\n")
+                .contains("robosled: left on this machine: .env, K.PEM/in\n")
         );
     }
     assert_eq!(gos(&h), 5);

@@ -418,8 +418,8 @@ after a memory stop, or for a command named `docker`, `docker-compose` or `podma
 changed after; the working tree as it is, committed or not, as a commit on `HEAD`; the command
 line, its label, `--mem`, what is left of `--timeout`, `needs` and `prepare`. **What does not:**
 ignored files, untracked secret-looking files (`.env*`, `.npmrc`, `.netrc`, `*.pem`, `*.key`,
-`id_*`, `*.p12`), which it names (`robosled: left on this machine: .env.local`), and the
-environment: the command runs with the other machine's login environment, in a workspace of its own
+`id_*`, `*.p12`, in any letter case, and what is in a directory so named), which it names
+(`robosled: left on this machine: .env.local`), and the environment: the command runs with the other machine's login environment, in a workspace of its own
 there. Ignored files the command makes there, a `node_modules`, stay in that workspace for the next
 run. A secret once committed travels with the history.
 

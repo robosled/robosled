@@ -31,7 +31,8 @@ use crate::text::{duration_text, escaped};
 const GIT_DEADLINE: Duration = Duration::from_secs(2);
 /// The longest one `git` building a snapshot or a pack may take.
 const BUILD_DEADLINE: Duration = Duration::from_secs(600);
-/// The secret-looking names a snapshot leaves out, at any depth.
+/// The secret-looking names a snapshot leaves out, at any depth and in any case, with what is
+/// untracked in a directory of such a name.
 const SECRETS: [&str; 7] = [
     ".env*", ".npmrc", ".netrc", "*.pem", "*.key", "id_*", "*.p12",
 ];
@@ -140,18 +141,24 @@ pub fn snapshot(dir: &Path, corner: &Path) -> Result<Snapshot, NotSendable> {
     let env = [("GIT_INDEX_FILE", index.as_os_str())];
     // Secret-name filter: warns, never refuses; adversary, an honest unignored secret file;
     // anchor, this temporary index; a committed secret passes it.
-    let names = SECRETS.map(|name| format!(":(top,glob)**/{name}"));
-    let excludes = SECRETS.map(|name| format!(":(top,exclude,glob)**/{name}"));
-    let add = [
-        &["add", "-A", "--", ":/"][..],
-        &excludes.each_ref().map(String::as_str),
-    ];
+    let names = SECRETS.map(|n| [format!("**/{n}"), format!("**/{n}/**")]);
+    let names = names.concat().into_iter();
+    let names: Vec<_> = names.map(|n| format!(":(top,glob,icase){n}")).collect();
     let others = "ls-files -z --others --exclude-standard --full-name --";
-    let others: Vec<_> = others.split(' ').collect();
-    let others = [&others[..], &names.each_ref().map(String::as_str)];
-    let built = git(dir, &add.concat(), &env, end)
-        .and_then(|_| git(dir, &others.concat(), &env, end))
-        .zip(git(dir, &["write-tree"], &env, end));
+    let others = others.split(' ').chain(names.iter().map(String::as_str));
+    let built = git(dir, &others.collect::<Vec<_>>(), &env, end).and_then(|left_out| {
+        // Those files one by one, not the wider names: an edit of a tracked file in `id_map/`,
+        // left out, would run stale there. On stdin, as they may be more than argv holds.
+        let tracked = SECRETS.map(|name| format!(":(top,exclude,glob,icase)**/{name}\0"));
+        let files = left_out.split_terminator('\0');
+        let files = files.map(|file| format!(":(top,exclude,literal){file}\0"));
+        let paths = format!(":/\0{}{}", tracked.concat(), files.collect::<String>());
+        let add = ["add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"];
+        let io = (Input::Bytes(paths.as_bytes()), Output::Captured);
+        let left = end.saturating_duration_since(Instant::now());
+        support::git(("-C", dir), &add, &env, io, left).ok()?;
+        Some((left_out, git(dir, &["write-tree"], &env, end)?))
+    });
     let _ = fs::remove_file(&index);
     let (left_out, tree) = built.ok_or(failed)?;
     let identity = IDENTITY.map(|(name, value)| (name, OsStr::new(value)));
