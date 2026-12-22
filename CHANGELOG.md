@@ -24,6 +24,8 @@ release could change anything, and this file says what it changed.
 - The first offer to a machine where Robosled had never run made its state directory with the umask's
   mode, so that machine declined every offer and its own runs went unbudgeted. It is now made 0700.
   A directory already made so needs `chmod 700`.
+- A peer that writes without end no longer holds up a waiting or sent run, which could then not be
+  interrupted, nor grows its memory.
 
 ## v1.0.2 (2026-12-17)
 

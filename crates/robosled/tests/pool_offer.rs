@@ -296,6 +296,21 @@ fn interrupt_closes_sessions() {
     assert_eq!(run.exited(BOUND), Some(130), "{}", run.stderr());
 }
 
+/// A peer that writes without end does not hold the wait: the ticket is refreshed, and SIGINT ends
+/// the run. Mutation: read a session until a read would wait, and the run steps no more.
+#[test]
+fn endless_peer_does_not_hold_the_wait() {
+    let h = Home::new("endless", ALPHA, ANYWHERE, true);
+    let endless = "#!/bin/sh\nexec tr '\\0' '\\n' </dev/zero\n";
+    h.script("ssh", endless);
+    let run = h.wait("t", &[]);
+    settled(&run, 1);
+    std::thread::sleep(Duration::from_secs(3));
+    assert!(h.ticket_age("t") < Duration::from_secs(2));
+    assert!(kill("-INT", &run.child.borrow().id().to_string()));
+    assert_eq!(run.exited(BOUND), Some(130), "{}", run.stderr());
+}
+
 /// One of two peers answers a `ready` that passes the confirm test (the run arrived 120 s ago),
 /// after 2 s, and refuses its `go`: the run, back in the queue, offers to the other again under
 /// its first `--timeout` end, at least 2 s less. Mutation: count the end from the pool's rebuild,

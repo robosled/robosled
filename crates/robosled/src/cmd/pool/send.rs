@@ -499,7 +499,7 @@ fn relay(
         }
     }
     let verdict = trailer.and_then(|t| Verdict::parse_trailer(&t, &s.nonce));
-    Ok(verdict.filter(|_| end.is_some()))
+    Ok(verdict.filter(|_| end.is_some_and(|mark| !mark.is_empty())))
 }
 
 /// `corner/out/`, made when absent, every file in it older than an hour removed first.
