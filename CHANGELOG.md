@@ -6,6 +6,12 @@ All notable changes to this project are recorded here. The format follows
 CLI surface are frozen, and a change that breaks either waits for `v2.0.0`; before it, a minor
 release could change anything, and this file says what it changed.
 
+## Unreleased
+
+### Changed
+
+- The `testhooks` feature, which is for this repository's tests, no longer builds from crates.io.
+
 ## v1.0.2 (2026-12-17)
 
 ### Added
