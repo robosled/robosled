@@ -106,7 +106,9 @@ files: trust it after installing, and again after each update.
 
 Any other agent (Gemini CLI, Grok Build (formerly Cursor), Copilot CLI and the rest) gets the same rule
 as [a paragraph for the instructions file it reads](docs/agent-setup.md) or as an Agent Skill:
-`npx skills add robosled/robosled` ([SKILL.md](skills/robosled/SKILL.md)).
+`npx skills add robosled/robosled` ([SKILL.md](skills/robosled/SKILL.md)). For Gemini CLI and Copilot CLI
+there is also [a hook to register by hand](docs/agent-setup.md#gemini-cli-and-copilot-cli-an-untested-hook),
+not yet tested in either program.
 
 The optional macOS menu bar app, [robosled/robosled-menubar](https://github.com/robosled/robosled-menubar),
 shows what runs, what waits and why, on this machine and on others over `ssh`.
