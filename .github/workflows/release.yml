@@ -68,7 +68,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - { os: macos-latest, target: aarch64-apple-darwin, system: darwin_arm64 }
+          - { os: macos-26, target: aarch64-apple-darwin, system: darwin_arm64 }
           - { os: ubuntu-24.04, target: x86_64-unknown-linux-musl, system: linux_amd64 }
           - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, system: linux_arm64 }
     env:
@@ -83,6 +83,8 @@ jobs:
         run: |
           rustup toolchain install
           rustup target add "$TARGET"
+      - name: Record the runner image
+        run: echo "$TARGET was built on $ImageOS $ImageVersion" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: cargo build --release
         run: cargo build --release --locked --target "$TARGET"
       - name: The release binary holds no test hook
