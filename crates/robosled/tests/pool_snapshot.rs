@@ -167,14 +167,19 @@ fn secret_names_left_out_and_named() {
 }
 
 /// The wider names keep back only what is untracked: an edit of a tracked `ID_Table.java` travels,
-/// and so does all of `id_map/`, a new file too, so a peer never runs a stale or partial source.
-/// Mutations: `icase` in the `add`'s own excludes; the names' patterns for directories.
+/// and so does all of `id_map/`, a new file too; that of a tracked `id_a` stays, as spelt in the
+/// list. Mutations: `icase` in the `add`'s own excludes, or none of them; the names' patterns for
+/// directories.
 #[test]
 fn source_with_a_secret_looking_name_travels() {
     let h = home("alike-source");
     let r = h.repo();
-    write(&r, &[("ID_Table.java", "1"), ("id_map/a", "1")]);
+    write(
+        &r,
+        &[("ID_Table.java", "1"), ("id_map/a", "1"), ("id_a", "1")],
+    );
     commit(&r);
+    write(&r, &[("id_a", "2")]);
     let now = [("ID_Table.java", "2"), ("id_map/a", "2"), ("id_map/b", "2")];
     write(&r, &now);
     let (code, err, shipped) = stage(&h, &r, &[]);
@@ -183,6 +188,7 @@ fn source_with_a_secret_looking_name_travels() {
     for (name, body) in now {
         assert_eq!(git(&r, &["show", &format!("{commit}:{name}")]), body);
     }
+    assert_eq!(git(&r, &["show", &format!("{commit}:id_a")]), "1");
 }
 
 /// Two linked worktrees of one repository offer one repository id, and one `prepare` key while
