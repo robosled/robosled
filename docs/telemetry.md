@@ -250,4 +250,4 @@ is on the samples' `jobs`.
 | `hold` | the hold's name |
 | `asked_mib` | the need the hold was admitted with |
 | `need_mib` | what the hold reserves from that write: `asked_mib` while the attempt's window of readings is not yet full |
-| `footprint_mib` | the tree's footprint at that tick |
+| `footprint_mib` | the tree's footprint at that tick; absent when the tick could not read the tree |
