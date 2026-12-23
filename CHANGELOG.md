@@ -23,6 +23,10 @@ release could change anything, and this file says what it changed.
   pinned in `needs.toml`, or one that ran container work.
 - `robosled trim` no longer says that a run did not answer when its hold has just ended, nor that a
   hold kept at the need it asked for reserves "more if it uses more".
+- On macOS a run reads a command of up to 16 processes without listing every process of the machine.
+  On an idle MacBook Air that halved Robosled's own CPU time per run and took about 0.9 MiB off its
+  memory. `PROTOCOL.md` section 20 now allows this walk everywhere, not only where a sandbox denies
+  the listing; what a run measures does not change.
 
 ### Fixed
 
