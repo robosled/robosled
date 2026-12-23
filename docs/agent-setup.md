@@ -35,6 +35,66 @@ plugin. To remove the plugin: `claude plugin uninstall robosled@robosled`, `code
 robosled@robosled`. The hook runs with `python3` (3.9 or newer); without it the hook cannot run and
 the command runs unguarded.
 
+## Gemini CLI and Copilot CLI: an untested hook
+
+The same hook script can refuse a bare heavy command in Gemini CLI and in Copilot CLI. It follows
+their documentation as of 2026-12-23 (Gemini CLI 0.74.1, Copilot CLI 1.0.129) and is tested only
+against payloads written from it: **no run in either program has confirmed it**. So `robosled setup`
+does not install it and `robosled doctor` does not report it. Without it, both take the paragraph
+above.
+
+To try it, clone this repository (v1.0.2 and older do not have it), put the clone's path in place of
+`/path/to/robosled`, and restart the agent.
+
+For Gemini CLI, merge this into `~/.gemini/settings.json`; to remove it, delete the entry:
+
+```json
+{
+  "hooks": {
+    "BeforeTool": [
+      {
+        "matcher": "run_shell_command",
+        "hooks": [
+          {
+            "name": "robosled",
+            "type": "command",
+            "command": "python3 \"/path/to/robosled/integrations/claude-code/hooks/robosled_hook.py\" gemini || true",
+            "timeout": 10000
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+For Copilot CLI, save this as `~/.copilot/hooks/robosled.json` (`$COPILOT_HOME/hooks/` when that is
+set); to remove it, delete the file:
+
+```json
+{
+  "version": 1,
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"/path/to/robosled/integrations/claude-code/hooks/robosled_hook.py\" copilot || true",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Keep `|| true`: both programs can deny a shell command when its hook fails, so without it a missing
+`python3` or a moved clone could block every one. For the same reason, do not install the Claude Code
+plugin in Copilot CLI: its command has no such guard.
+
 ## The skill
 
 An agent that loads Agent Skills can install Robosled's skill instead:

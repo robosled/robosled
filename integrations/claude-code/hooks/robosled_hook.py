@@ -2,7 +2,9 @@
 """Refuse a heavy Bash command once, and offer it back under robosled's memory guard.
 
 A `PreToolUse` hook on the shell tool (`Bash`), one plugin for Claude Code and Codex: Codex reads
-the same `.claude-plugin/` files and sends the fields this hook reads, among others. When a command
+the same `.claude-plugin/` files and sends the fields this hook reads, among others. Gemini CLI and
+Copilot CLI, which docs/agent-setup.md registers by hand, name themselves in its one argument
+(`gemini`, `copilot`), for the shell tool's name and the reply format they document. When a command
 runs one of the heavy shapes of the shape file (`go test ./...`, `cargo test`, `pytest -n`, ...) and
 `robosled` is on `PATH`, it denies the call with the same command offered back:
 `robosled run --restart=yes -- ` inserted at the program word of every recognised segment, every
@@ -347,12 +349,14 @@ def refused_before(state: Path, session: str, agent: str, command: str) -> bool:
 # --- the hook -------------------------------------------------------------------------------------
 
 
-def respond(stdin: str, home: Path, has_robosled: bool) -> str:
-    """The hook's stdout for one input: the deny JSON for a refusal, "" for everything else. It
-    executes nothing: the `robosled` on PATH may be a repository's own."""
+def respond(stdin: str, home: Path, has_robosled: bool, caller: str = "") -> str:
+    """The hook's stdout for one input: the deny JSON for a refusal, in the format of `caller`
+    (`gemini`, `copilot`, else Claude Code and Codex), "" for everything else. It executes nothing:
+    the `robosled` on PATH may be a repository's own."""
     try:
         payload = json.loads(stdin)
-        if payload.get("tool_name") != "Bash" or not has_robosled:
+        shell = "run_shell_command" if caller == "gemini" else "Bash"
+        if payload.get("tool_name") != shell or not has_robosled:
             return ""
         command = payload["tool_input"]["command"]
         session, agent = payload.get("session_id") or "", payload.get("agent_id") or ""
@@ -388,6 +392,10 @@ def respond(stdin: str, home: Path, has_robosled: bool) -> str:
         "It may wait for free memory first: if your tool has a time limit, run it in the "
         "background or raise the limit. Sent again unchanged, the command runs outside robosled."
     )
+    if caller == "gemini":
+        return json.dumps({"decision": "deny", "reason": reason})
+    if caller == "copilot":
+        return json.dumps({"permissionDecision": "deny", "permissionDecisionReason": reason})
     return json.dumps(
         {
             "hookSpecificOutput": {
@@ -402,7 +410,8 @@ def respond(stdin: str, home: Path, has_robosled: bool) -> str:
 def main() -> int:
     try:
         home = Path(pwd.getpwuid(os.getuid()).pw_dir)
-        out = respond(sys.stdin.read(), home, shutil.which("robosled") is not None)
+        caller = "".join(sys.argv[1:2])
+        out = respond(sys.stdin.read(), home, shutil.which("robosled") is not None, caller)
         if out:
             sys.stdout.write(out)
     except Exception:  # noqa: BLE001

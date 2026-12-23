@@ -8,6 +8,12 @@ release could change anything, and this file says what it changed.
 
 ## Unreleased
 
+### Added
+
+- The hook script can answer Gemini CLI and Copilot CLI in the format each documents.
+  `docs/agent-setup.md` says how to register it by hand. It is not tested in either program, so
+  `robosled setup` does not install it.
+
 ### Changed
 
 - The `testhooks` feature, which is for this repository's tests, no longer builds from crates.io.

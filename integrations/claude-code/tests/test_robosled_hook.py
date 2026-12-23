@@ -1,4 +1,4 @@
-"""Tests of the agent hook (Claude Code and Codex): `python3 -m unittest` in integrations/claude-code.
+"""Tests of the agent hook: `python3 -m unittest` in integrations/claude-code.
 
 Each invariant test names, in its docstring, the mutation of `robosled_hook.py` that turns it red.
 """
@@ -10,6 +10,7 @@ import importlib.util
 import io
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -46,6 +47,29 @@ def payload(command: str, session: str = "s1", agent: str = "", tool: str = "Bas
         if agent:
             document.update(agent_id=agent, agent_type="worker")
     return json.dumps(document)
+
+
+def other_payload(agent: str, command: str) -> str:
+    """Stdin as the hook references of Gemini CLI (`BeforeTool`) and Copilot CLI (`PreToolUse`)
+    document it on 2026-12-23. No live run of either has confirmed it."""
+    gemini = agent == "gemini"
+    return json.dumps({
+        "session_id": "s1",
+        "hook_event_name": "BeforeTool" if gemini else "PreToolUse",
+        "tool_name": "run_shell_command" if gemini else "Bash",
+        "tool_input": {"command": command, "description": "Run the tests"},
+        "cwd": "/tmp",
+        "timestamp": "2026-12-23T10:00:00.000Z",
+    })
+
+
+def documented_hook(agent: str) -> tuple[str, dict]:
+    """The event and the hook group of `agent`'s configuration in docs/agent-setup.md."""
+    page = (HOOK.parents[3] / "docs" / "agent-setup.md").read_text(encoding="utf-8")
+    blocks = [b.split("```")[0] for b in page.split("```json\n")[1:]]
+    (block,) = [b for b in blocks if f'robosled_hook.py\\" {agent}' in b]
+    ((event, (group,)),) = json.loads(block)["hooks"].items()
+    return event, group
 
 
 def offered(command: str) -> str | None:
@@ -260,6 +284,57 @@ class Responding(unittest.TestCase):
         self.assertIsNone(self.respond(payload("go test ./...")))
         self.assertIsNone(self.respond("not json"))
         self.assertIsNone(self.respond(json.dumps({"tool_name": "Bash", "tool_input": {}})))
+
+
+class OtherAgents(unittest.TestCase):
+    """Gemini CLI and Copilot CLI, which name themselves in the hook's one argument."""
+
+    def test_each_is_refused_once_in_its_own_reply_format(self) -> None:
+        """Mutations: give either one Claude Code's nested reply; compare Gemini's tool name with
+        `Bash` -> red."""
+        for agent, verdict, why in [("gemini", "decision", "reason"),
+                                    ("copilot", "permissionDecision", "permissionDecisionReason")]:
+            with self.subTest(agent=agent):
+                home = Path(tempfile.mkdtemp())
+                reply = json.loads(hook.respond(other_payload(agent, "cargo test"), home, True, agent))
+                self.assertEqual(set(reply), {verdict, why})
+                self.assertEqual(reply[verdict], "deny")
+                self.assertIn("\nrobosled run --restart=yes -- cargo test\n", reply[why])
+                self.assertEqual(hook.respond(other_payload(agent, "cargo test"), home, True, agent), "")
+                self.assertEqual(hook.respond(other_payload(agent, "ls"), home, True, agent), "")
+
+    def test_the_documented_command_refuses_in_that_format(self) -> None:
+        """The configuration of docs/agent-setup.md, its command's arguments given to main.
+        Mutation: ignore the argument in main -> Gemini is never refused, Copilot gets the nested
+        reply."""
+        for agent, event, matcher, verdict in [
+                ("gemini", "BeforeTool", "run_shell_command", "decision"),
+                ("copilot", "PreToolUse", "Bash", "permissionDecision")]:
+            with self.subTest(agent=agent):
+                got, group = documented_hook(agent)
+                self.assertEqual((got, group["matcher"]), (event, matcher))
+                argv = shlex.split(group["hooks"][0]["command"].split(" || ")[0])[1:]
+                home = Path(tempfile.mkdtemp())
+                out = io.StringIO()
+                with mock.patch("pwd.getpwuid", return_value=SimpleNamespace(pw_dir=str(home))), \
+                        mock.patch("shutil.which", return_value="/usr/local/bin/robosled"), \
+                        mock.patch("sys.argv", argv), \
+                        mock.patch("sys.stdin", io.StringIO(other_payload(agent, "cargo test"))), \
+                        contextlib.redirect_stdout(out):
+                    self.assertEqual(hook.main(), 0)
+                self.assertEqual(json.loads(out.getvalue())[verdict], "deny")
+
+    def test_the_documented_command_passes_when_the_hook_cannot_run(self) -> None:
+        """Both agents deny the call when a hook's command fails. Mutation: drop `|| true` from the
+        page -> with no python3, or no script at the path, every shell command is denied."""
+        empty = tempfile.mkdtemp()
+        for agent in ("gemini", "copilot"):
+            command = documented_hook(agent)[1]["hooks"][0]["command"]
+            for path in (empty, os.environ.get("PATH", "")):
+                with self.subTest(agent=agent, path=path):
+                    result = subprocess.run(["/bin/sh", "-c", command], input="{}", text=True,
+                                            env={"PATH": path}, capture_output=True, check=False)
+                    self.assertEqual((result.returncode, result.stdout), (0, ""))
 
 
 class Process(unittest.TestCase):
