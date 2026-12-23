@@ -218,11 +218,16 @@ impl Corner {
         // Made empty under a fresh id, so that no session can read another's `verdict`.
         let runs = self.dir.join("run");
         fs::create_dir_all(&runs)?;
-        let path = runs.join(nonce());
-        fs::create_dir(&path)?;
-        let lock = open_lock(&path.join(".lock"))?;
-        try_lock_exclusive(lock.as_fd())?;
-        Ok(RunDir { path, _lock: lock })
+        loop {
+            let path = runs.join(nonce());
+            fs::create_dir(&path)?;
+            let at = path.join(".lock");
+            let lock = open_lock(&at)?;
+            // An eviction that locked it first removes the directory, or has: another is made.
+            if try_lock_exclusive(lock.as_fd())? && at.exists() {
+                return Ok(RunDir { path, _lock: lock });
+            }
+        }
     }
 }
 
@@ -609,6 +614,29 @@ mod tests {
         aged(&s.state().join("pool/repos/examplemac.lock"), now, DAY * 31);
         corner.evict(now).unwrap();
         assert!(ws.tmp.exists() && store.git_dir.exists());
+    }
+
+    /// A new run directory is its session's while others evict. Mutation: take the lock's result as
+    /// given, and an eviction between its making and its locking leaves a session without one.
+    #[test]
+    fn eviction_spares_a_new_run_dir() {
+        let s = Scratch::new("new-run");
+        let (dir, over) = (s.state(), std::sync::atomic::AtomicBool::new(false));
+        let relaxed = std::sync::atomic::Ordering::Relaxed;
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    while !over.load(relaxed) {
+                        let _ = Corner::new(&dir).evict(SystemTime::now());
+                    }
+                });
+            }
+            let made = (0..2000).map(|_| Corner::new(&dir).run_dir());
+            let lost = made.filter(|run| !run.as_ref().is_ok_and(|r| r.path.exists()));
+            let lost = lost.count();
+            over.store(true, relaxed);
+            assert_eq!(lost, 0);
+        });
     }
 
     /// A workspace that cannot be removed, its directory read-only, does not stop the sweep of a

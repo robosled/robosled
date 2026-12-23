@@ -10,6 +10,7 @@ use robosled_core::engine::errors::Refusal;
 use robosled_core::engine::grant::Grant;
 use robosled_core::engine::report::Snapshot;
 use robosled_core::engine::ticket::{Step, Ticket, Waiting};
+use robosled_core::engine::tunables::line_s;
 use robosled_core::memsample::Sampler;
 use robosled_core::spec::{MonoNs, Request, WallNs};
 use robosled_core::wire::names::TicketName;
@@ -22,8 +23,6 @@ use crate::cmd::pool::caller::Session;
 use crate::exit::Io;
 use crate::support::RealClock;
 
-/// How often a waiting run prints its line.
-const LINE_EVERY: Duration = Duration::from_secs(30);
 /// How long `--no-wait` tries to publish its ticket.
 const NO_WAIT_FOR: Duration = Duration::from_secs(1);
 /// The longest one try to enter the section to publish waits, so that a signal or the timeout
@@ -142,7 +141,7 @@ pub fn wait<'e>(
             let _ = io.err(&text);
             around.line(&w, snap.as_ref());
             around.register(events);
-            next_line = after(now, LINE_EVERY);
+            next_line = after(now, Duration::from_secs(line_s()));
         }
         // `due` counts from the clock the step last read, before it waited for the section.
         let due = ticket.due().saturating_sub(gap(RealClock.now().mono, read));

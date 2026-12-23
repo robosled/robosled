@@ -361,8 +361,9 @@ alpha = "alpha"       # a peer's name, and the destination ssh is given for it
 - `[telemetry]`: `enabled`, a boolean, default `false`. With `true` the machine samples are
   recorded too (section 23.6). A `telemetry` that is not a table, or an `enabled` that is not a
   boolean, reads as disabled and is not an error.
-- `[pool]` (section 25): `name`, a pool name (`[a-z0-9][a-z0-9.-]{0,62}`), default the host name
-  up to its first dot, lower-cased, every other character `-`, leading `-` dropped;
+- `[pool]` (section 25): `name`, a pool name (`[a-z0-9][a-z0-9.-]{0,62}` with no `..`, and no `.`
+  or `.lock` at the end), default the host name up to its first dot, lower-cased, every other
+  character `-`, leading `-` dropped;
   `[pool.hosts]`, each key a peer's pool name and its value the `ssh` destination, in the same
   grammar. No admission reads it: only a run that may be offered to a peer does, and one that is
   invalid is a line from that run, which then stays on its machine, never an invalid
@@ -400,7 +401,7 @@ prepare_key = ["package-lock.json"]
 Each key of `[needs]` is a label, matched exactly. An entry's `mem` is a size above
 0, and `no_restart` a boolean. `where` is `"anywhere"` (every host of `[pool.hosts]`), `"local"`
 (the default) or a list of those hosts' names, empty meaning `"local"`; `needs` a list of program
-names without `/`; `prepare` a command line that is not empty; `prepare_key` a list of paths inside
+names without `/`; `prepare` a command line that is not empty and under 128 KiB; `prepare_key` a list of paths inside
 the repository, relative to its top, with no `..`. A known key with another value makes the entry
 unreadable. A key the reader does not know is ignored. `mem` is the need of the command's own process tree on the
 host, a container command's included, which it makes an ordinary request (section 12.1); the memory
@@ -2335,7 +2336,7 @@ other line (a login shell's output), a marked line of another nonce, and a line 
 | `pool` | integer | 2 |
 | `nonce` | string | 32 lowercase hex from 16 random bytes, new for each session |
 | `caller` | string | the home's pool name (section 5.3) |
-| `repo` | string | the repository's id, a pool name: its directory name as the automatic label takes it, lower-cased, every character outside `[a-z0-9.-]` replaced by `-`, leading `.` and `-` dropped, at most 50 characters, then `-` and the first 12 hex of the oldest root commit of `HEAD`; the 12 hex alone when no name is left |
+| `repo` | string | the repository's id, a pool name: its directory name as the automatic label takes it, lower-cased, every character outside `[a-z0-9.-]` replaced by `-`, leading `.` and `-` dropped, at most 50 characters, `.` at its end dropped, `..` made `.-` and `.lock` at its end `-lock`, then `-` and the first 12 hex of the oldest root commit of `HEAD`; the 12 hex alone when no name is left |
 | `label` | string | the run's label |
 | `argv` | array of strings | the command |
 | `subdir` | string | the run's directory relative to the work tree's top; empty at the top |
@@ -2464,11 +2465,13 @@ line on stderr. Before it exits, when the label has `prepare` and a key the work
 lacks, it starts in a session of its own, which outlives the session and the home:
 
 ```
-robosled run --age=<age_ms> --restart=yes --timeout=30m --label <label>:prepare
+robosled run --arrival=<ns> --restart=yes --timeout=30m --label <label>:prepare
   --lock <workspace>.lock -- /bin/sh -c <stage wrapper> sh <key> <stamp> <prepare>
 ```
 
-Its `--lock` makes it skip when a `go` holds the workspace. The stage wrapper exits 0 when the
+`--arrival` is 15 s, the longest an offer may take to be answered, before the run's proxy's own, so
+that this and any later proxy of the run wait behind it (`--age=<age_ms>` when no proxy had
+queued); `<label>` is cut so that the whole is at most 128 bytes. Its `--lock` makes it skip when a `go` holds the workspace. The stage wrapper exits 0 when the
 workspace's tree has moved or its stamp has the key; otherwise it removes the stamp, runs `prepare`
 with `"${SHELL:-/bin/sh}" -c` and writes the key into the stamp after exit 0. The staged commit is
 a base at `go`; a run back in its queue forgets it.

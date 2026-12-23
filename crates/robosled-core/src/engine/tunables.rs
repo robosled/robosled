@@ -1,6 +1,6 @@
-//! The three values that were configuration and are constants now (PROTOCOL.md section 22).
-//! In a build with test hooks the readings `CalmS`, `PostKillS` and `TrimWindowS` replace them,
-//! as the suite's configuration file once did; these functions are the only readers of those
+//! The three values that were configuration and are constants now (PROTOCOL.md section 22), and
+//! two waits that a test would sit through. In a build with test hooks the readings `CalmS`,
+//! `PostKillS`, `TrimWindowS`, `LineS` and `BackoffS` replace them; these functions are the only readers of those
 //! readings, so every caller of a tunable gets the same value without passing it.
 
 use std::ops::RangeInclusive;
@@ -13,6 +13,10 @@ const CALM_S: u64 = 10;
 const POST_KILL_S: u64 = 15;
 /// The seconds of readings a trimmed hold's reservation looks back over.
 const TRIM_WINDOW_S: u64 = 60;
+/// The seconds between two of a waiting run's lines.
+const LINE_S: u64 = 30;
+/// The seconds a failed peer of the pool is first skipped for.
+const BACKOFF_S: u64 = 60;
 
 pub fn calm_s() -> u64 {
     tuned("CalmS", CALM_S, 0..=u64::MAX)
@@ -24,6 +28,14 @@ pub fn post_kill_s() -> u64 {
 
 pub fn trim_window_s() -> u64 {
     tuned("TrimWindowS", TRIM_WINDOW_S, 2..=3600)
+}
+
+pub fn line_s() -> u64 {
+    tuned("LineS", LINE_S, 1..=u64::MAX)
+}
+
+pub fn backoff_s() -> u64 {
+    tuned("BackoffS", BACKOFF_S, 1..=u64::MAX)
 }
 
 /// The reading `name` when it is set and inside `valid`, as the configuration accepted it, else
@@ -40,7 +52,14 @@ mod tests {
     /// With no reading set, each tunable is its constant. Mutation: a calm of 15 reddens.
     #[test]
     fn the_defaults_are_the_constants() {
-        assert_eq!([calm_s(), post_kill_s(), trim_window_s()], [10, 15, 60]);
+        let all = [
+            calm_s(),
+            post_kill_s(),
+            trim_window_s(),
+            line_s(),
+            backoff_s(),
+        ];
+        assert_eq!(all, [10, 15, 60, 30, 60]);
     }
 
     /// In a build with test hooks, the readings file sets each tunable, and a value the
