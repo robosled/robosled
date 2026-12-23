@@ -53,7 +53,8 @@ release could change anything, and this file says what it changed.
   back to its queue. Hosts and `where` lists follow the same rule.
 - A `prepare` of 128 KiB or more is refused when `needs.toml` is read: Linux could not start it.
 - A run whose label is over 119 bytes long gets its `prepare` run ahead of time on the other machine
-  too, and a run offered there a second time no longer waits ahead of its own `prepare`.
+  too. A run that had queued there and is offered to it again no longer waits ahead of its own
+  `prepare`; one whose first offer there was answered `ready` at once still can.
 - A run no longer crashes on a run time from another machine that is too long for the clock, and an
   offer no longer fails there when another session's cleanup removes its new run directory.
 
