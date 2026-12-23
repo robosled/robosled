@@ -13,11 +13,14 @@ use std::path::Path;
 use std::time::{Duration, Instant, SystemTime};
 
 use robosled_core::config;
+use robosled_core::spec::MAX_LABEL_BYTES;
+use robosled_core::store::Store;
 use robosled_sys::event::{Event, EventLoop};
 use robosled_sys::signal::SIGKILL;
 use robosled_sys::spawn::{Child, Exit, Group, Search, SpawnSpec, kill_group};
 use serde_json::{Value, json};
 
+use super::caller::OFFER_DEADLINE;
 use super::corner::{Corner, RunDir, Want, Workspace, class};
 use super::offer::answer_offer;
 use super::wire::{LINE_MAX, OfferRequest, POOL, PeerEvent, Verdict, end_mark, marked, valid_id};
@@ -68,6 +71,9 @@ pub fn run(io: &mut Io) -> ExitStatus {
     let Ok(paths) = config::paths() else {
         return say(io, &nonce, &withdrawn("state"));
     };
+    // Made here with the store's own mode: what makes `pool/` would give it the umask's, which
+    // every run on this machine refuses. Any other fault the proxy meets again, and names.
+    let _ = Store::open(&paths.state_dir);
     let corner = Corner::new(&paths.state_dir);
     if let Err(e) = corner.evict(SystemTime::now()) {
         let _ = io.err(&format!("robosled: pool-serve: eviction: {e}"));
@@ -242,15 +248,20 @@ fn stage(
     };
     let mut lock = dir.clone().into_os_string();
     lock.push(".lock");
-    // Ahead of the proxy, which waits for what it prepares; the home is no adversary here, its
-    // key login runs anything. The label last, as a word of its own: it may hold a space.
+    // Ahead of the proxy, which waits for what it prepares, and of any later proxy of the run: the
+    // home's age is as old as its request's way here, at most `OFFER_DEADLINE`, so another offer's
+    // proxy may arrive that much earlier. The home is no adversary here, its key login runs anything. The label last, as a word of its own: it may hold a space.
+    let way = u64::try_from(OFFER_DEADLINE.as_nanos()).unwrap_or(0);
     let at = match req.ahead_of {
-        Some(proxy) => format!("--arrival={}", proxy.saturating_sub(1)),
+        Some(proxy) => format!("--arrival={}", proxy.saturating_sub(way)),
         None => format!("--age={}", req.age_ms),
     };
     let head = format!("run {at} --restart=yes --timeout=30m --label");
     let mut args: Vec<OsString> = head.split(' ').map(OsString::from).collect();
-    let label = format!("{}:prepare", req.label);
+    let kept = req
+        .label
+        .floor_char_boundary(MAX_LABEL_BYTES - ":prepare".len());
+    let label = format!("{}:prepare", &req.label[..kept]);
     args.extend([label.into(), "--lock".into(), lock, "--".into()]);
     args.extend(["/bin/sh", "-c", STAGE_WRAPPER, "sh", key].map(OsString::from));
     args.extend([stamp.into_os_string(), prepare.into()]);

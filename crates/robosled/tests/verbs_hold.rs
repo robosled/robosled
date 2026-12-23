@@ -406,8 +406,7 @@ fn a_trim_writes_its_request_and_says_how_the_run_answered() {
                 4000,
                 &format!(r#"{trimmed},"target_mib":4000"#),
             ),
-            "robosled: u reserves 3.9 GiB now and at least 3.9 GiB from now on, more if it uses \
-             more (asked 3.9 GiB)",
+            "robosled: u reserves 3.9 GiB now and keeps the 3.9 GiB it asked for",
         ),
     ];
     for (args, request, lock, answer, want) in rows {
@@ -417,7 +416,7 @@ fn a_trim_writes_its_request_and_says_how_the_run_answered() {
     let (ends, lock) = held(&store, &body("v", start + 8, 4000, ""));
     let child = requested(&s, &["trim", &ends], (&ends, "{}"));
     drop(lock);
-    let want = "0 | robosled: v: asked, but the hold ended before its run answered | ";
+    let want = "0 | robosled: v: asked; the hold has ended | ";
     assert_eq!(output(child), want);
 
     let docker = format!(r#"{trimmed},"container":true"#);

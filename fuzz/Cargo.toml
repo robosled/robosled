@@ -1,0 +1,62 @@
+# Fuzz targets for the parsers of what another process, an older client or a person writes. Not part
+# of the workspace: no released crate depends on this one or on its dependencies.
+[package]
+name = "robosled-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4.13"
+lexopt = "0.3.2"
+robosled-core = { path = "../crates/robosled-core" }
+serde = "1.0.229"
+serde_json = "1.0.154"
+
+[[bin]]
+name = "names"
+path = "fuzz_targets/names.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "bodies"
+path = "fuzz_targets/bodies.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "watch"
+path = "fuzz_targets/watch.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "runlog"
+path = "fuzz_targets/runlog.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "toml"
+path = "fuzz_targets/toml.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "args"
+path = "fuzz_targets/args.rs"
+test = false
+doc = false
+bench = false

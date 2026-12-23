@@ -12,6 +12,7 @@ mod pool;
 
 use std::fs::File;
 use std::io::{Read, Write};
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -486,6 +487,20 @@ fn serve_rejects_bad_input() {
     assert!(!ran.exists());
 }
 
+/// The first offer to a machine where robosled never ran makes its state directory 0700, and the
+/// proxy waits or is admitted. Mutation: leave the directory to what makes `pool/`, and under a umask of 022
+/// it is 0755, which the proxy refuses: `withdrawn`, `strict`.
+#[test]
+fn first_offer_makes_the_state_directory() {
+    let h = Home::new("serve-fresh", "", "", false);
+    std::fs::remove_dir_all(h.s.state()).unwrap();
+    let s = open(&h, &offer(100, 0, &["true"]), b"");
+    until("the proxy's answer", || s.events().len() > 1);
+    let mode = std::fs::metadata(h.s.state()).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o700);
+    assert_ne!(s.events()[1]["ev"], "withdrawn");
+}
+
 /// `pool/` removed between two sessions: the second, with a whole pack, runs.
 #[test]
 fn serve_recreates_corner() {
@@ -592,6 +607,38 @@ fn stage_outlives_home_and_stamps() {
     stage(&h, &offer, &go(&h, &[("f", "x")]));
     until("the stamp", || stamps(&h) == [format!("{KEY}\n")]);
     assert_eq!(h.marker("prepared").1, 1);
+}
+
+/// A label of the longest kind is staged: its `prepare`'s label, `:prepare` added, is cut to fit at
+/// a character. Mutation: add it to the whole label, and `robosled run` refuses it.
+#[test]
+fn longest_label_is_staged() {
+    let h = Home::new("serve-stage-label", PEER, "", false);
+    let mut offer = prepared("true", KEY, &["true"]);
+    offer["label"] = json!(format!("{}{}", "a".repeat(119), "é".repeat(4)));
+    stage(&h, &offer, &go(&h, &[("f", "x")]));
+    until("the stamp", || stamps(&h) == [format!("{KEY}\n")]);
+}
+
+/// A run offered here again, its request a second faster on its way than the first, still waits
+/// behind the `prepare` staged for it at its first proxy's arrival. Mutation: queue the `prepare`
+/// just ahead of that arrival, and the second proxy is ahead of it.
+#[test]
+fn staged_prepare_stays_ahead_of_a_second_offer() {
+    let h = Home::new("serve-stage-ahead", PEER, "", true);
+    let begun = Instant::now();
+    let first = session(&h, 600_000);
+    let arrival = first.next("queued")["arrival"].clone();
+    drop(first);
+    until("the first proxy's end", || h.tickets().is_empty());
+    let mut offer = prepared("true", KEY, &["true"]);
+    (offer["mem_mib"], offer["ahead_of"]) = (json!(1500), arrival);
+    stage(&h, &offer, &go(&h, &[("f", "x")]));
+    until("the prepare's ticket", || h.tickets().len() == 1);
+    let age = 601_000 + u64::try_from(begun.elapsed().as_millis()).unwrap();
+    let again = session(&h, age);
+    again.next("queued");
+    assert_eq!(ticket(&h)["label"], "P:prepare");
 }
 
 /// A stage, then `go` of the same commit and key while a lower workspace of the class is free: one

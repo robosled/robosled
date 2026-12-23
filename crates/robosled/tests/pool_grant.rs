@@ -7,6 +7,7 @@
 #[path = "support/home.rs"]
 mod home;
 
+use std::os::unix::fs::DirBuilderExt;
 use std::time::{Duration, Instant};
 
 use home::{
@@ -136,5 +137,53 @@ fn forced_ready_skips_test() {
     let run = h.wait("t", &[]);
     until("a go", || h.gos() == 1);
     assert!(at.elapsed() < Duration::from_secs(5), "{:?}", at.elapsed());
+    assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
+}
+
+/// Twenty logged runs of `t` here, 200 s each: its typical run time is known.
+fn history(h: &Home) {
+    let log = h.s.state().join("log");
+    let made = std::fs::DirBuilder::new().mode(0o700).create(&log);
+    made.unwrap();
+    let line = r#"{"time_ns":1,"label":"t","waited_s":0,"ran_s":200,"mem_peak_kib":1,"mem_sustained_kib":1,"exit":0,"fail_open":""}"#;
+    std::fs::write(log.join("runs.jsonl"), format!("{line}\n").repeat(20)).unwrap();
+}
+
+/// A `ready` for a run whose wait here is known and short, 100 s, behind a run that waits for the
+/// hold's end: declined, with no stage there, since the run starts here. Mutation: stage on every
+/// `ready` the confirm test declines (`!confirm`), and one stage is sent.
+#[test]
+fn short_known_wait_stages_nothing() {
+    let room = "[memory]\nreserve = \"3096M\"\n";
+    let needs = format!("{ANYWHERE}prepare = \"true\"\n");
+    let mut h = Home::new("short-wait", &format!("{ALPHA}{room}"), &needs, false);
+    h.env.push(("ROBOSLED_TESTHOOK_HEADROOM_MIB", "4096"));
+    history(&h);
+    h.hold = Some(h.s.publish_hold_of(b"holder", 100).1);
+    h.set("alpha", "answer", &format!("{OFFER}\n{READY}"));
+    let head = h.wait("head", &["--age", "200000", "--mem", "1000M"]);
+    settled(&head, 1);
+    let run = h.wait("t", &[&OLD[..], &["--mem", "1M"]].concat());
+    settled(&run, 1);
+    assert!(h.ended("alpha", 0), "{}", run.stderr());
+    assert_eq!((h.stages("alpha"), h.sessions(None)), (0, 1));
+    h.hold = None;
+    assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
+    assert_eq!(h.gos(), 0);
+}
+
+/// A `ready` whose run time there is more than a clock can add is declined, and the run goes on
+/// waiting here. Mutation: add it to the clock unchecked, and the run panics.
+#[test]
+fn endless_run_time_there_is_declined() {
+    let mut h = Home::new("endless-d-s", ALPHA, ANYWHERE, true);
+    history(&h);
+    let ready = READY.replace("null", &i64::MAX.to_string());
+    h.set("alpha", "answer", &format!("{OFFER}\n{ready}"));
+    let run = h.wait("t", &OLD);
+    until("the decline", || h.ended("alpha", 0));
+    std::thread::sleep(SETTLE);
+    assert_eq!(run.exited(Duration::ZERO), None, "{}", run.stderr());
+    h.hold = None;
     assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
 }

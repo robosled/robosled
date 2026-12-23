@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use robosled_core::config::{Paths, file};
 use robosled_core::engine::report::Snapshot;
 use robosled_core::engine::ticket::Waiting;
+use robosled_core::engine::tunables::backoff_s;
 use robosled_core::needs::Where;
 use robosled_core::spec::{PoolName, WallNs};
 use robosled_core::wire::names::TicketName;
@@ -35,8 +36,10 @@ pub const OFFER_DEPTH: u32 = 8;
 pub const OFFER_DEADLINE: Duration = Duration::from_secs(15);
 /// The lease beat, an empty line, once the request is out.
 pub(super) const BEAT_EVERY: Duration = Duration::from_secs(5);
-/// A failed peer is skipped this long by the run, doubled after each further failure.
-const BACKOFF: Duration = Duration::from_secs(60);
+/// The most reads of one stream in a turn, 1 MiB in all: a peer that writes without end holds up
+/// neither the run's steps, beats and signals nor its memory.
+const TURN_READS: usize = 64;
+/// The longest the run skips a failed peer, after doubling from `backoff_s`.
 const BACKOFF_MAX: Duration = Duration::from_secs(600);
 /// What a line about `[pool]` starts with.
 const IN_CONFIG: &str = "robosled: [pool] in config.toml";
@@ -178,7 +181,8 @@ pub struct Kept {
 impl Kept {
     /// Skips the host `name` for 60 s, doubled after each further failure up to 10 min.
     pub fn back_off(&mut self, name: &str, now: Instant) {
-        let next = self.backoff.get(name).map_or(BACKOFF, |b| b.1);
+        let first = || Duration::from_secs(backoff_s());
+        let next = self.backoff.get(name).map_or_else(first, |b| b.1);
         let skip = (now + next, (next * 2).min(BACKOFF_MAX));
         self.backoff.insert(name.to_owned(), skip);
     }
@@ -276,11 +280,14 @@ impl Session {
     }
 }
 
-/// Reads `stream` until a read would wait, handing each chunk to `each`: true once it has ended,
-/// when it is closed.
+/// Reads `stream` until a read would wait, or `TURN_READS` times, handing each chunk to `each`:
+/// true once it has ended, when it is closed. The loop reports what is left as readable again.
 pub(super) fn drain(stream: &mut Option<PipeReader>, mut each: impl FnMut(&[u8])) -> bool {
     let mut buf = [0u8; 16 << 10];
-    while let Some(reader) = stream.as_mut() {
+    for _ in 0..TURN_READS {
+        let Some(reader) = stream.as_mut() else {
+            break;
+        };
         match reader.read(&mut buf) {
             Ok(n @ 1..) => each(buf.get(..n).unwrap_or_default()),
             Err(e) if e.kind() == ErrorKind::Interrupted => {}
@@ -288,7 +295,7 @@ pub(super) fn drain(stream: &mut Option<PipeReader>, mut each: impl FnMut(&[u8])
             Ok(_) | Err(_) => *stream = None,
         }
     }
-    true
+    stream.is_none()
 }
 
 impl Drop for Session {
@@ -658,8 +665,9 @@ impl Around for Pool<'_> {
         let mut session = self.sessions.remove(&host)?;
         let ask = self.ask(&session.ready.take()?)?;
         if !confirm(&ask) {
-            if let Some(due) = due(&ask) {
-                let at = Instant::now() + due.saturating_sub(ask.waited);
+            // A peer may name a run time past what the clock holds: the next line offers again.
+            let left = due(&ask).map(|due| due.saturating_sub(ask.waited));
+            if let Some(at) = left.and_then(|left| Instant::now().checked_add(left)) {
                 self.again.insert(host, at);
             }
             return None;
@@ -709,6 +717,20 @@ fn say<T>(line: &str) -> Option<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A stream that always has more is left after `TURN_READS` reads, still open, so the wait steps
+    /// on. Mutations: read until a read would wait; say at the bound that the stream has ended.
+    #[test]
+    fn endless_stream_is_left_open() {
+        let zero = std::fs::File::open("/dev/zero").unwrap();
+        let mut stream = Some(PipeReader::from(std::os::fd::OwnedFd::from(zero)));
+        let mut reads = 0;
+        let ended = drain(&mut stream, |_| {
+            reads += 1;
+            assert!(reads <= TURN_READS);
+        });
+        assert_eq!((ended, reads, stream.is_some()), (false, TURN_READS, true));
+    }
 
     /// The confirm test's rows, `d` = `d_there − d_here`, unknown on either side 0: a peer ships in
     /// 1 s when prepared or with no `prepare`, else in 120 s; with `W_here` unknown the run must

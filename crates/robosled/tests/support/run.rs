@@ -109,6 +109,11 @@ impl Scratch {
     /// Publishes a hold of 1 MiB labelled `label`, as another client's grant owned by this test
     /// process until the lock goes: its name and its lock.
     pub fn publish_hold(&self, label: &[u8]) -> (HoldName, HoldLock) {
+        self.publish_hold_of(label, 0)
+    }
+
+    /// [`Scratch::publish_hold`] with the label's typical run time, in seconds; 0 is unknown.
+    pub fn publish_hold_of(&self, label: &[u8], typical_s: u64) -> (HoldName, HoldLock) {
         let store = self.store();
         let (now, pid) = (store.now_ns(), std::process::id());
         let name = HoldName::new(
@@ -120,7 +125,7 @@ impl Scratch {
         .unwrap();
         let label = serde_json::to_string(&String::from_utf8_lossy(label)).unwrap();
         let body = format!(
-            r#"{{"label":{label},"pid":{pid},"start_ns":{0},"arrival_ns":{0},"need_mib":1,"stops":0,"footprint_mib":0,"d_user_ns":0,"d_sys_ns":0,"d_page_wait_ns":0,"normal_share":0,"sampled_ns":0,"victim":false,"learned":false,"child_exited":false}}"#,
+            r#"{{"label":{label},"pid":{pid},"start_ns":{0},"arrival_ns":{0},"need_mib":1,"typical_s":{typical_s},"stops":0,"footprint_mib":0,"d_user_ns":0,"d_sys_ns":0,"d_page_wait_ns":0,"normal_share":0,"sampled_ns":0,"victim":false,"learned":false,"child_exited":false}}"#,
             now.0
         );
         let body = Hold::decode(body.as_bytes(), &name).ok().unwrap();

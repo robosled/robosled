@@ -107,7 +107,8 @@ impl Label {
 }
 
 /// The name of a machine of the pool, as `--from` gives it and a ticket or a hold carries it:
-/// `[a-z0-9][a-z0-9.-]{0,62}`, so it is never an option, a path or a hidden file.
+/// `[a-z0-9][a-z0-9.-]{0,62}`, so it is never an option, a path or a hidden file, and with no `..`,
+/// `.` at its end or `.lock` there, which git refuses in the ref that a caller's name is part of.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PoolName(String);
 
@@ -115,21 +116,24 @@ impl PoolName {
     pub fn new(s: &str) -> Option<PoolName> {
         let ok = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit();
         let first = s.bytes().next().is_some_and(ok);
-        (first && s.len() <= 63 && s.bytes().all(|b| ok(b) || b == b'.' || b == b'-'))
-            .then(|| PoolName(s.into()))
+        let no_ref = s.contains("..") || s.ends_with('.') || s.ends_with(".lock");
+        let chars = s.bytes().all(|b| ok(b) || b == b'.' || b == b'-');
+        (first && s.len() <= 63 && chars && !no_ref).then(|| PoolName(s.into()))
     }
 
     /// `s` made a pool name: lower-cased, every character outside `[a-z0-9.-]` replaced by `-`,
-    /// leading `.` and `-` dropped, at most `max` characters; `None` when nothing is left.
+    /// leading `.` and `-` dropped, at most `max` characters, `.` at its end
+    /// dropped, `..` made `.-` and `.lock` at its end `-lock`; `None` when nothing is left.
     pub fn lossy(s: &str, max: usize) -> Option<PoolName> {
         let keep = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-';
         let s = s.to_ascii_lowercase().replace(|c| !keep(c), "-");
-        PoolName::new(
-            &s.trim_start_matches(['.', '-'])
-                .chars()
-                .take(max)
-                .collect::<String>(),
-        )
+        let s = s.trim_start_matches(['.', '-']).chars().take(max);
+        let s = s.collect::<String>();
+        let s = s.trim_end_matches('.').replace("..", ".-");
+        PoolName::new(&match s.strip_suffix(".lock") {
+            Some(name) => format!("{name}-lock"),
+            None => s,
+        })
     }
 
     pub fn as_str(&self) -> &str {
@@ -274,6 +278,27 @@ pub fn need_text(size: Mib) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What git refuses in a ref is no pool name, and the sanitiser gives none: a name it would
+    /// refuse is changed, not dropped. Mutation: sanitise the characters alone, and the last three
+    /// rows give no name.
+    #[test]
+    fn pool_names_are_ref_components() {
+        for bad in ["a..b", "mac.", "x.lock", ""] {
+            assert_eq!(PoolName::new(bad), None, "{bad}");
+        }
+        let rows = [
+            ("My_App.js", "my-app.js"),
+            ("x.lockfile", "x.lockfile"),
+            ("a...b", "a.-.b"),
+            ("Mac..", "mac"),
+            ("x.lock", "x-lock"),
+        ];
+        for (from, want) in rows {
+            assert_eq!(PoolName::lossy(from, 63), PoolName::new(want), "{from}");
+        }
+        assert_eq!(PoolName::lossy("ab.cd", 3), PoolName::new("ab"));
+    }
 
     #[test]
     fn mib_checked_add_at_the_bound() {

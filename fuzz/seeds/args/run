@@ -1,0 +1,10 @@
+run
+--restart=yes
+--mem
+2G
+--label=x
+--timeout=90s
+--on-timeout=fail
+--where=auto
+--
+true

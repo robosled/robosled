@@ -175,7 +175,7 @@ jobs:
       - name: go vet
         run: go vet -tags robosled_testhooks ./...
       - name: Hygiene
-        run: go test ./internal/repocheck/
+        run: go test -count=1 ./internal/repocheck/ # Go would cache the result across file changes
       - name: install.sh, against a fake release
         run: |
           shellcheck install.sh scripts/test-install.sh
@@ -184,32 +184,11 @@ jobs:
         run: |
           python3 -I scripts/licenses.py > "$RUNNER_TEMP/third-party-licenses"
           diff -u THIRD_PARTY_LICENSES.md "$RUNNER_TEMP/third-party-licenses"
-      # The installer URLs name the published tag the marketplace ref names, not the crate version:
-      # a bump merges before its tag exists, and main must not point at a 404 in between.
-      - name: The plugin's version is the crate version; the installer URLs name the marketplace ref
-        run: |
-          python3 -I -c '
-          import json, re, subprocess, tomllib
-          crate = tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"]
-          plugin = json.load(open("integrations/claude-code/.claude-plugin/plugin.json")).get("version")
-          if plugin != crate:
-              raise SystemExit(f"::error::plugin.json says version {plugin}, Cargo.toml says {crate}")
-          ref = json.load(open(".claude-plugin/marketplace.json"))["plugins"][0]["source"]["ref"]
-          url = re.compile(r"raw\.githubusercontent\.com/robosled/robosled/([^/\s]+)/install\.sh")
-          bad = []
-          for f in subprocess.run(["git", "ls-files"], capture_output=True, text=True, check=True).stdout.split():
-              if f == "CHANGELOG.md" or f.startswith(".github/"):
-                  continue
-              for n, line in enumerate(open(f, errors="replace"), 1):
-                  bad += [f"{f}:{n} names {t}" for t in url.findall(line) if t != ref]
-          if bad:
-              raise SystemExit(f"::error::installer URLs must name the marketplace ref {ref}: " + "; ".join(bad))
-          '
 
   # The Rust workspace: formatting, lints, tests with and without the test hooks (PROTOCOL.md's
   # contract inventory against the store's layout among them), the release build (on Linux also
   # the static musl build), no hook in a release, a run of the binary a release ships, and the
-  # dependency report.
+  # sources and licenses of the dependencies.
   # One job per runner, for the reason the conformance jobs give.
   rust-macos:
     name: rust / macos-latest
@@ -246,6 +225,11 @@ jobs:
           cargo clippy --workspace --all-targets --locked -- -D warnings
           cargo clippy --workspace --all-targets --locked --features testhooks -- -D warnings
 
+      - name: The fuzz targets compile
+        # weekly.yml runs them, on nightly; a change that breaks one shows here.
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        run: RUSTFLAGS="--cfg fuzzing" cargo check --locked --manifest-path fuzz/Cargo.toml
+
       - name: cargo test
         run: |
           cargo test --workspace --locked
@@ -277,6 +261,13 @@ jobs:
             fi
             echo "$bin: no test hooks"
           done
+          # Nor can a build from crates.io have one: the packaged crate refuses the feature.
+          out="$(cargo package --locked -p robosled-sys --features testhooks 2>&1)" || true
+          if ! grep '^error: .*tests/spawn.rs' <<<"$out"; then
+            echo "$out"
+            echo "::error::the packaged robosled-sys does not refuse testhooks for want of tests/spawn.rs"
+            exit 1
+          fi
 
       - name: The release binary runs
         env:
@@ -307,12 +298,6 @@ jobs:
 
       - name: cargo deny check (sources, licences, bans)
         run: cargo-deny check bans licenses sources
-
-      - name: cargo deny check (advisories, a report)
-        # A new advisory or a newly unmaintained crate is news, not a broken build: it must not turn
-        # main red or hold a release with no change of ours.
-        continue-on-error: true
-        run: cargo-deny check advisories
 
   rust-ubuntu:
     name: rust / ubuntu-24.04

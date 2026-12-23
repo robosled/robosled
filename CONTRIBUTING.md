@@ -69,18 +69,18 @@ cargo test --workspace --locked
 cargo test --workspace --locked --features testhooks
 cargo build --release --locked      # on Linux also --target <arch>-unknown-linux-musl
 cargo-deny check bans licenses sources
-cargo-deny check advisories         # a report: it does not fail the job
 ```
 
-and between the build and `cargo-deny` checks that the release binary holds no test hook and runs
-its `version`, `doctor` and `run --restart=yes --mem 64M -- true`. `cargo-deny` is pinned, with its
+and between the build and `cargo-deny` checks that the release binary holds no test hook, that the
+packaged `robosled-sys` does not compile with `--features testhooks`, and that the binary runs its
+`version`, `doctor` and `run --restart=yes --mem 64M -- true`. `cargo-deny` is pinned, with its
 checksum, in the workflow. `conformance / <os>`, on the same three systems, runs
 `go vet -tags robosled_testhooks ./conformance/...`, the suite against the hook build (below) and
 the Claude Code hook's `python3 -m unittest` in `integrations/claude-code`. `repository checks`
-runs `go vet -tags robosled_testhooks ./...`, `go test ./internal/repocheck/` (no local path, no
-Markdown name that resolves to nothing) and compares `THIRD_PARTY_LICENSES.md` with
-`scripts/licenses.py`'s output. The Go parts need a Go toolchain. On a pull request, a job named
-`changes` first skips the Rust and conformance jobs when only documents, records or issue templates
+runs `go vet -tags robosled_testhooks ./...`, `go test -count=1 ./internal/repocheck/` (no local path,
+no Markdown name that resolves to nothing, the plugin's version is the crate's, the installer URLs name
+the marketplace's tag) and compares `THIRD_PARTY_LICENSES.md` with `scripts/licenses.py`'s output.
+The Go parts need a Go toolchain. On a pull request, a job named `changes` first skips the Rust and conformance jobs when only documents, records or issue templates
 changed; every other event runs all of them.
 
 - **Test hooks.** Pause points for deterministic traces, a clock offset, machine readings and the
@@ -104,6 +104,19 @@ changed; every other event runs all of them.
   whose hook is one Python file (Python 3.9 or newer, standard library only), so that it runs on
   the `python3` macOS ships. It never decides anything about the budget: it only offers a command
   back with `robosled run` in front of it.
+
+- **Fuzzing.** [`fuzz/`](fuzz) holds `cargo fuzz` targets for the parsers of what another process, an
+  older client or a person writes. They need a nightly toolchain and cargo-fuzz, and
+  [`weekly.yml`](.github/workflows/weekly.yml) runs them once a week, with the check for new
+  advisories. To run one:
+
+  ```sh
+  mkdir -p fuzz/corpus/bodies
+  cargo +nightly fuzz run bodies fuzz/corpus/bodies fuzz/seeds/bodies -- -max_total_time=60
+  ```
+
+  An input that fails becomes a case of a unit test beside the parser. An entry point into a private
+  parser is a function under `#[cfg(fuzzing)]`, which only cargo-fuzz sets.
 
 ### State directories in tests
 
@@ -134,9 +147,15 @@ its own, verifies both, and only then publishes the GitHub release. Then, in the
 environment and for a tag without a pre-release part, it publishes one wheel per archive, holding
 that archive's binary (`scripts/wheel.py`), to PyPI, and the three crates to crates.io, both with
 trusted publishing. The crates pin each other's exact version, so a version bump changes
-`Cargo.toml` in three places, and `integrations/claude-code/.claude-plugin/plugin.json` in a
-fourth: CI fails when the plugin's `version` is not the crate version. The first release after v1.0.1 is the first on the registries.
-A manual run of the workflow is a dry run: it does all of that but publish.
+`Cargo.toml` in three places, `integrations/claude-code/.claude-plugin/plugin.json` in a fourth, and
+two lock files: `Cargo.lock`, which any cargo build without `--locked` updates, and `fuzz/Cargo.lock`,
+with `cargo update --manifest-path fuzz/Cargo.toml robosled-core robosled-sys`. CI fails when any of
+them is left behind. A manual run of the workflow is a dry run: it does all of that but publish.
+
+Before pushing a tag, check that the PyPI project and each of the three crates have a trusted publisher
+for `release.yml` and the `release` environment: the workflow has no registry token to fall back on.
+If a release stops partway, use **Re-run failed jobs**, never **Re-run all jobs**: the registry jobs skip
+what is already published, but the job that creates the GitHub release fails when it exists.
 
 The Claude Code plugin is served from the tag that `.claude-plugin/marketplace.json` names in its
 entry's `ref`, not from `main`. Once the release is published, move that `ref` to the new tag in a
@@ -145,22 +164,29 @@ fetch and the plugin cannot be installed. Claude Code reads the plugin's `versio
 `plugin.json` at the tag the `ref` names and offers an update only when that string changes; as it
 is the crate version, moving the `ref` offers the new release. Do not set `version` in the entry
 as well: Claude Code ignores it when `plugin.json` has one. The same pull request moves the
-installer URLs in `README.md`, `skills/robosled/SKILL.md` and the header of `install.sh` to the
-new tag: CI fails while any of them names
-another tag than the `ref`. They name a published tag, never `main`, so what an agent pipes to
-`sh` cannot change under a listing; and never the tag a bump is about to create, which does not
-exist until the bump is merged.
+installer URLs in `README.md`, `skills/robosled/SKILL.md`, `site/index.html` and the header of
+`install.sh` to the new tag: CI fails while any of them names another tag than the `ref`. They name a
+published tag, never `main`, so what an agent pipes to `sh` cannot change under a listing; and never
+the tag a bump is about to create, which does not exist until the bump is merged.
+
+So the documents at a tag pipe the previous release's `install.sh`, which installs the newest release.
+A release that renames the archives, `checksums.txt` or `.github/workflows/release.yml` breaks that
+older script: keep the old names working for one more release.
 
 The Anthropic plugin directory reads neither the tag nor `main`: it follows the `directory`
 branch, which holds a skill-only plugin (`.claude-plugin/plugin.json`, `.claude-plugin/icon.png`,
 `skills/robosled/SKILL.md`, `README.md`, `LICENSE`), because the directory takes only Markdown,
 text, JSON, YAML and images from an organization that is not Verified, and the full plugin's hook
-is Python. Once the release is published, copy the skill from the tag and set the branch's
-`version` to the new one, since a directory install is offered an update only when it changes:
+is Python. The branch's skill differs from `main`'s on purpose: its step 2 and its description send
+the user to the install instructions and run no installer. Once the release is published, bring over
+what changed in the skill since the release the branch holds (vA.B.C, its `version`), keep the branch's
+wording where the two conflict, and set `version` to the new one, since a directory install is offered
+an update only when it changes:
 
 ```sh
 git switch directory
-git checkout vX.Y.Z -- skills/robosled LICENSE
+git diff vA.B.C vX.Y.Z -- skills/robosled LICENSE | git apply --3way
+git grep -n install.sh -- skills     # must find nothing
 # set "version": "X.Y.Z" in .claude-plugin/plugin.json
 claude plugin validate --profile directory --strict .
 git commit -am "chore: skill-only plugin for the Anthropic directory, from vX.Y.Z"
@@ -172,6 +198,5 @@ The directory scans the new commit within about 6 hours, or at once with **Check
 commits** on the plugin's page; if a passing version does not go live by itself, select
 **Publish** there.
 
-The quick install in [`README.md`](README.md) names the version in its URL, and the formula in
-`robosled/homebrew-tap` names the archives and their checksums: both move to the new release once
-it is published.
+The formula in `robosled/homebrew-tap` names the archives and their checksums: it moves to the new
+release once it is published.

@@ -122,6 +122,13 @@ impl Needs {
         if let Some(value) = table.get("prepare") {
             let line = value.as_str().filter(|s| !s.is_empty());
             let line = line.ok_or_else(|| bad("prepare", "want a command line".into()))?;
+            // Linux takes no longer word, its NUL included, and `sh -c` gets `prepare` as one.
+            if line.len() >= 128 << 10 {
+                return Err(bad(
+                    "prepare",
+                    "is 128 KiB or longer: put it in a script".into(),
+                ));
+            }
             entry.prepare = Some(line.to_owned());
         }
         if let Some(value) = table.get("prepare_key") {
@@ -353,6 +360,7 @@ where = []
             r#"needs = ["bin/node"]"#,
             "prepare = 1",
             r#"prepare = """#,
+            &format!("prepare = \"{}\"", "x".repeat(128 << 10)),
             r#"prepare_key = "x""#,
             r#"prepare_key = ["/etc/x"]"#,
             r#"prepare_key = ["a/../../x"]"#,

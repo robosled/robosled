@@ -1,0 +1,10 @@
+[needs.a]
+mem = "2.5G"
+no_restart = true
+where = ["mac-mini"]
+needs = ["node"]
+prepare = "npm ci"
+prepare_key = ["package-lock.json"]
+[needs.b]
+mem = 3
+where = "anywhere"

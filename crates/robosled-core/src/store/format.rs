@@ -40,7 +40,7 @@ impl Store {
 
     /// Writes `FORMAT` naming the format this client implements, replacing it. Inside the
     /// section only, when it is absent.
-    pub fn write_format(&self) -> Result<(), StateError> {
+    pub(crate) fn write_format(&self) -> Result<(), StateError> {
         let body = Format { n: FORMAT }.encode();
         self.replace(Entry::Format, OsStr::new(""), &body)
     }

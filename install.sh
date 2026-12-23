@@ -18,8 +18,8 @@
 #   move a v* tag (the repository's tag ruleset), and this script installs only a tag matching
 #   v[0-9]*, so a run on any other tag does not match either. Out of scope: whoever can change this
 #   script itself where it is fetched from (the docs name a release tag, which only an admin can
-#   move), or a network path that can serve a different one; no check inside the script stops
-#   them, and blocking GitHub's API needs that same path.
+#   move and whose name no branch can take), or a network path that can serve a different one; no
+#   check inside the script stops them, and blocking GitHub's API needs that same path.
 #   Provenance shows where an archive was built, not that it is the newest: a token that can edit
 #   releases can mark an older release latest, and that release still verifies. --version pins one.
 #   The anchor holds only with gh 2.102.0 or newer: older ones have no attestation command (before
@@ -69,11 +69,16 @@ main() {
 		esac
 	done
 
-	case "$(uname -s) $(uname -m)" in
+	machine=$(uname -m)
+	# A Rosetta shell on Apple silicon says x86_64; the arm64 binary runs there.
+	if [ "$(uname -s) $machine" = "Darwin x86_64" ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]; then
+		machine=arm64
+	fi
+	case "$(uname -s) $machine" in
 	"Darwin arm64") system=darwin_arm64 ;;
 	"Linux x86_64") system=linux_amd64 ;;
 	"Linux aarch64" | "Linux arm64") system=linux_arm64 ;;
-	*) die "no release for $(uname -s) $(uname -m); there are releases for Darwin arm64, Linux x86_64 and Linux aarch64" ;;
+	*) die "no release for $(uname -s) $machine; there are releases for Darwin arm64, Linux x86_64 and Linux aarch64" ;;
 	esac
 
 	if [ -z "$version" ]; then
@@ -125,7 +130,7 @@ main() {
 		provenance="warning: provenance could not be checked: GitHub's API did not answer"
 	else
 		cat "$tmp/gh.out" >&2
-		die "$archive has no provenance from $repo's release workflow at tag $version; nothing installed"
+		die "gh could not verify that $repo's release workflow built $archive from tag $version (its error is above); nothing installed"
 	fi
 
 	tar -xzf "$tmp/$archive" -C "$tmp" robosled
