@@ -210,6 +210,8 @@ fn getent_home(g: &Getent, uid: u32, timeout: Duration) -> Result<PathBuf, Strin
     out.set_read_timeout(Some(READ_WAIT))
         .map_err(|e| e.to_string())?;
     let env: Vec<(OsString, OsString)> = std::env::vars_os().collect();
+    #[cfg(test)]
+    let spawning = crate::store::spawning();
     let child = Child::spawn(&SpawnSpec {
         program: &g.program,
         args: &["passwd".into(), uid.to_string().into()],
@@ -219,6 +221,8 @@ fn getent_home(g: &Getent, uid: u32, timeout: Duration) -> Result<PathBuf, Strin
         close_others: true,
         search: Search::Fixed(g.dirs),
     });
+    #[cfg(test)]
+    drop(spawning);
     drop(theirs);
     let child = match child {
         Ok(child) => child,
@@ -332,7 +336,7 @@ mod tests {
         let write = r#"printf '%s' "$1" > "$2" && chmod 755 "$2""#;
         let mut sh = Command::new("/bin/sh");
         sh.args(["-c", write, "sh", &format!("#!/bin/sh\n{body}\n")]);
-        assert!(sh.arg(&path).status().unwrap().success());
+        assert!(crate::store::spawn(sh.arg(&path)).wait().unwrap().success());
         path
     }
 

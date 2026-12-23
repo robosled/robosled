@@ -10,7 +10,8 @@ use std::os::fd::AsFd;
 use std::os::unix::ffi::OsStrExt;
 use std::time::Duration;
 
-use robosled_sys::fs::{OpenHow, try_lock_exclusive};
+use crate::store::try_lock;
+use robosled_sys::fs::OpenHow;
 use serde::{Deserialize, Serialize};
 
 use crate::config::{self, Config, Machine, Mode};
@@ -606,7 +607,7 @@ fn sent(st: &Store) -> Vec<SentRun> {
     let away = std::fs::read_dir(st.path().join("pool/away"));
     let run = |e: std::fs::DirEntry| {
         let file = std::fs::File::open(e.path()).ok()?;
-        if try_lock_exclusive(file.as_fd()).unwrap_or(true) {
+        if try_lock(file.as_fd()).unwrap_or(true) {
             return None;
         }
         let mut body = Vec::new();
@@ -646,7 +647,7 @@ fn starts(st: &Store) -> Result<Vec<StartRequest>, StateError> {
 fn section_info(st: &Store) -> Result<SectionInfo, StateError> {
     let path = st.path().join(Entry::AdmitLock.row().name);
     let held = match st.open_entry(Entry::AdmitLock, OsStr::new(""), OpenHow::READ) {
-        Ok(o) => !try_lock_exclusive(o.file.as_fd()).map_err(|e| Op::Flock.at(&path, e))?,
+        Ok(o) => !try_lock(o.file.as_fd()).map_err(|e| Op::Flock.at(&path, e))?,
         Err(Stray::State(e)) => return Err(e),
         Err(_) => false,
     };
@@ -665,7 +666,7 @@ mod tests {
     use crate::engine::reserve::tests::{TOTAL, hold, torn};
     use crate::engine::tests::paths_in;
     use crate::store::policy::tests::{Scratch, ok};
-    use crate::store::section::tests::{WAIT, alone, entered};
+    use crate::store::section::tests::{WAIT, entered};
 
     const S: i64 = 1_000_000_000;
     const NOW: WallNs = WallNs(1_000_000 * S);
@@ -795,9 +796,6 @@ mod tests {
     /// hold (1).
     #[test]
     fn a_snapshot_orders_holds_by_name_and_tickets_by_queue() {
-        if !alone("engine::report::tests::a_snapshot_orders_holds_by_name_and_tickets_by_queue") {
-            return;
-        }
         let s = Scratch::new();
         let Ok(e) = Engine::with_paths(paths_in(&s)) else {
             panic!("the engine did not open");

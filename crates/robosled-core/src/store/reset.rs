@@ -143,7 +143,7 @@ mod tests {
     use super::*;
     use crate::store::policy::tests::{Scratch, ok, open};
     use crate::store::publish::tests::{names, ticket};
-    use crate::store::section::tests::{alone, entered, hold};
+    use crate::store::section::tests::{entered, hold};
     use crate::store::side::tests::{hold_name, id};
     use std::os::unix::fs::MetadataExt;
 
@@ -252,9 +252,6 @@ mod tests {
     /// for a live hold.
     #[test]
     fn a_reset_with_anything_live_removes_nothing() {
-        if !alone("store::reset::tests::a_reset_with_anything_live_removes_nothing") {
-            return;
-        }
         let s = Scratch::new();
         let store = open(&s);
         let sec = entered(store.enter(Duration::ZERO));

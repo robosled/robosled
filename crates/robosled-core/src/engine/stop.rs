@@ -87,6 +87,7 @@ mod tests {
 
     impl Sleeper {
         fn start() -> Sleeper {
+            let _spawning = crate::store::spawning();
             let child = Child::spawn(&SpawnSpec {
                 program: OsStr::new("/bin/sleep"),
                 args: &["60".into()],

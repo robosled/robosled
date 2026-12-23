@@ -132,7 +132,7 @@ pub(crate) mod tests {
     use crate::engine::ticket::tests::{at, engine, step};
     use crate::spec::{Mib, Request};
     use crate::store::policy::tests::{Scratch, ok};
-    use crate::store::section::tests::{WAIT, alone, entered};
+    use crate::store::section::tests::{WAIT, entered};
     use crate::wire::files::Format;
 
     /// A ticket of 1 MiB labelled `label`, arriving `ms` into the test.
@@ -168,9 +168,6 @@ pub(crate) mod tests {
     /// by its pid alone, and the row of another seq publishes.
     #[test]
     fn a_cancel_names_one_ticket_by_its_id_or_its_label() {
-        if !alone("engine::cancel::tests::a_cancel_names_one_ticket_by_its_id_or_its_label") {
-            return;
-        }
         let s = Scratch::new();
         let e = engine(&s, "");
         let mut a = labelled(&e, "a", 0);
@@ -269,9 +266,6 @@ pub(crate) mod tests {
     /// format, having written nothing. Mutation: read a held section as a state error.
     #[test]
     fn every_verb_refuses_a_held_section_and_another_format() {
-        if !alone("engine::cancel::tests::every_verb_refuses_a_held_section_and_another_format") {
-            return;
-        }
         let s = Scratch::new();
         let e = engine(&s, "");
         let _t = labelled(&e, "a", 0);

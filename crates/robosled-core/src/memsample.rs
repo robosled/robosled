@@ -1227,12 +1227,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn a_small_tree_is_walked_and_reads_as_the_table_gives_it() {
-        let sh = |script: &str| {
-            Command::new("/bin/sh")
-                .args(["-c", script])
-                .spawn()
-                .unwrap()
-        };
+        let sh = |script: &str| crate::store::spawn(Command::new("/bin/sh").args(["-c", script]));
         let spin = "i=0; while [ $i -lt 30000 ]; do i=$((i+1)); done";
         let mut child = sh(&format!("/bin/sh -c '{spin}' & exec sleep 60"));
         let r = listed(child.id());
@@ -1264,7 +1259,7 @@ mod tests {
         }
         let large = walked(&r, SMALL_TREE);
         for pid in &s.last.0 {
-            let _ = Command::new("kill").arg(pid.to_string()).status();
+            let _ = crate::store::spawn(Command::new("kill").arg(pid.to_string())).wait();
         }
         child.wait().unwrap();
         assert_eq!(large, None);
@@ -1299,7 +1294,7 @@ mod tests {
             )
             .unwrap(),
         );
-        let mut child = Command::new("true").spawn().unwrap();
+        let mut child = crate::store::spawn(&mut Command::new("true"));
         child.wait().unwrap();
         let gone = ProcRoot {
             pid: Pid::new(child.id().into()).unwrap(),
@@ -1313,7 +1308,7 @@ mod tests {
     // A live childless root reads 0 and is alive with its start, not with an earlier one.
     #[test]
     fn a_childless_child_reads_zero() {
-        let mut child = Command::new("sleep").arg("60").spawn().unwrap();
+        let mut child = crate::store::spawn(Command::new("sleep").arg("60"));
         let r = listed(child.id());
         let mut s = Sampler::new();
         let got = s.footprints(&[ProcRoot { ..r }]);

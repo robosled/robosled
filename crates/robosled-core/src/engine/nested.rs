@@ -123,7 +123,7 @@ mod tests {
 
     use super::*;
     use crate::store::policy::tests::{Scratch, open};
-    use crate::store::section::tests::{alone, entered, hold};
+    use crate::store::section::tests::{entered, hold};
 
     fn me() -> Option<Pid> {
         Pid::new(std::process::id().into())
@@ -154,21 +154,18 @@ mod tests {
         if std::env::var_os(DENIED).is_none() {
             let profile =
                 r#"(version 1)(allow default)(deny sysctl-read (sysctl-name-prefix "kern.proc."))"#;
-            let status = std::process::Command::new("/usr/bin/sandbox-exec")
+            let mut sandbox = std::process::Command::new("/usr/bin/sandbox-exec");
+            sandbox
                 .args(["-p", profile])
                 .arg(std::env::current_exe().unwrap())
                 .args(["--exact", name])
-                .env(DENIED, "1")
-                .status()
-                .unwrap();
+                .env(DENIED, "1");
+            let status = crate::store::spawn(&mut sandbox).wait().unwrap();
             assert!(status.success(), "{name} failed in a sandbox");
             return;
         }
         let mut s = Sampler::new();
-        let mut child = std::process::Command::new("sleep")
-            .arg("30")
-            .spawn()
-            .unwrap();
+        let mut child = crate::store::spawn(std::process::Command::new("sleep").arg("30"));
         let pid = Pid::new(child.id().into()).unwrap();
         let denied = s.below(pid.get(), me().unwrap().get());
         let trusted = is_ancestor(&mut s, pid, me());
@@ -208,14 +205,10 @@ mod tests {
     }
 
     /// Rules 1 and 2 of section 18, with stale holds: a run passes through only a live hold of an
-    /// ancestor, saying why it does not, and an unbudgeted parent wins over any hold. In a process of its own, so that no
-    /// other test's spawn holds a probe's lock. Mutations: skip the probe, and "dead" passes
+    /// ancestor, saying why it does not, and an unbudgeted parent wins over any hold. Mutations: skip the probe, and "dead" passes
     /// through; skip the ancestry, and no pid is asked about.
     #[test]
     fn rules_1_and_2_with_a_stale_hold() {
-        if !alone("engine::nested::tests::rules_1_and_2_with_a_stale_hold") {
-            return;
-        }
         let s = Scratch::new();
         let store = open(&s);
         let parent = Pid::new(std::os::unix::process::parent_id().into()).unwrap();

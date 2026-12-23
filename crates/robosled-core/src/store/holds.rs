@@ -10,7 +10,8 @@ use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use robosled_sys::fs::{Dir, OpenHow, stat_fd, try_lock_exclusive};
+use crate::store::try_lock;
+use robosled_sys::fs::{Dir, OpenHow, stat_fd};
 
 use crate::errors::{Op, StateError};
 use crate::hooks::point;
@@ -51,7 +52,7 @@ pub(crate) fn probe(f: &File, path: &Path) -> Result<bool, StateError> {
 
 /// `probe`, with the path built only for an error.
 pub(crate) fn probe_named(f: &File, path: impl FnOnce() -> PathBuf) -> Result<bool, StateError> {
-    let dead = try_lock_exclusive(f.as_fd()).map_err(|e| Op::Flock.at(&path(), e))?;
+    let dead = try_lock(f.as_fd()).map_err(|e| Op::Flock.at(&path(), e))?;
     if dead {
         // A test pauses here, holding the lock, to stop the process in the middle of a probe.
         point("probe.locked");
@@ -121,7 +122,7 @@ impl Store {
         let path = || self.path.join(e.row().name).join(name);
         for t in 1..=tries {
             let o = self.open_in(d, e, name, OpenHow::READ)?;
-            let dead = try_lock_exclusive(o.file.as_fd());
+            let dead = try_lock(o.file.as_fd());
             if dead.map_err(|err| Stray::State(Op::Flock.at(&path(), err)))? {
                 point("remove.before-unlink");
                 let unlinked = d.unlink(name);
@@ -220,7 +221,7 @@ mod tests {
     use crate::spec::Mib;
     use crate::store::policy::tests::{Scratch, ok, open, state_error};
     use crate::store::publish::tests::{locked, names};
-    use crate::store::section::tests::{alone, entered, hold};
+    use crate::store::section::tests::{entered, hold};
     use std::os::fd::AsFd;
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
     use std::path::PathBuf;
@@ -236,9 +237,6 @@ mod tests {
     /// probe takes the lock as live.
     #[test]
     fn live_and_dead_holds() {
-        if !alone("store::holds::tests::live_and_dead_holds") {
-            return;
-        }
         let s = Scratch::new();
         let store = open(&s);
         let sec = entered(store.enter(Duration::ZERO));
@@ -418,9 +416,6 @@ mod tests {
     /// already gone is no error. Mutation: unlink without probing.
     #[test]
     fn a_release_removes_only_a_dead_hold() {
-        if !alone("store::holds::tests::a_release_removes_only_a_dead_hold") {
-            return;
-        }
         let s = Scratch::new();
         let store = open(&s);
         let sec = entered(store.enter(Duration::ZERO));

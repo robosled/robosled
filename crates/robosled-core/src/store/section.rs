@@ -9,7 +9,8 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::FileExt;
 use std::time::{Duration, Instant};
 
-use robosled_sys::fs::{OpenHow, try_lock_exclusive};
+use crate::store::try_lock;
+use robosled_sys::fs::OpenHow;
 
 use crate::errors::{Op, StateError};
 use crate::hooks::point;
@@ -107,7 +108,7 @@ impl Store {
         let deadline = Instant::now().checked_add(bound);
         let (mut backoff, mut busy) = (FIRST_BACKOFF, false);
         loop {
-            let taken = try_lock_exclusive(lock.as_fd());
+            let taken = try_lock(lock.as_fd());
             if taken.map_err(|e| Busy::State(Op::Flock.at(&path, e)))? {
                 return Ok(lock);
             }
@@ -221,39 +222,14 @@ pub(crate) mod tests {
     pub(crate) const WAIT: Duration = Duration::from_secs(5);
 
     /// A child process, killed when a failing test leaves it running.
+    #[cfg(feature = "testhooks")]
     pub(crate) struct Killed(pub(crate) std::process::Child);
 
+    #[cfg(feature = "testhooks")]
     impl Drop for Killed {
         fn drop(&mut self) {
             let _ = self.0.kill();
             let _ = self.0.wait();
-        }
-    }
-
-    const ALONE: &str = "ROBOSLED_STORE_ALONE";
-
-    /// Whether to run the test `name` here. In the process this starts for it, yes; elsewhere it
-    /// starts that process, which runs `name` with no other test beside it, waits for it with a
-    /// deadline, and says no. A concurrent test's spawn copies every open description into its
-    /// child until the child execs, so beside other tests a lock just closed can look held.
-    pub(crate) fn alone(name: &str) -> bool {
-        if std::env::var_os(ALONE).is_some() {
-            return true;
-        }
-        let child = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", name])
-            .env(ALONE, "1")
-            .spawn()
-            .unwrap();
-        let mut child = Killed(child);
-        let deadline = Instant::now() + Duration::from_secs(60);
-        loop {
-            if let Some(status) = child.0.try_wait().unwrap() {
-                assert!(status.success(), "{name} failed in a process of its own");
-                return false;
-            }
-            assert!(Instant::now() < deadline, "{name} still runs after 60 s");
-            std::thread::sleep(Duration::from_millis(10));
         }
     }
 
@@ -330,9 +306,6 @@ pub(crate) mod tests {
     /// `FORMAT`.
     #[test]
     fn every_entry_reads_format() {
-        if !alone("store::section::tests::every_entry_reads_format") {
-            return;
-        }
         let s = Scratch::new();
         let store = open(&s);
         let (format, lock) = (s.state().join("FORMAT"), s.state().join("admit.lock"));
@@ -397,9 +370,6 @@ pub(crate) mod tests {
     /// remove a ticket without probing it.
     #[test]
     fn remove_leaves_strays_and_locked_entries() {
-        if !alone("store::section::tests::remove_leaves_strays_and_locked_entries") {
-            return;
-        }
         let s = Scratch::new();
         let store = open(&s);
         let sec = entered(store.enter(Duration::ZERO));
@@ -476,16 +446,15 @@ pub(crate) mod tests {
         let mine = entered(store.enter(Duration::ZERO));
         let hooks = s.0.join("hooks");
         std::fs::create_dir(&hooks).unwrap();
-        let child = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "store::section::tests::helper", "--nocapture"])
+        let mut cmd = std::process::Command::new(std::env::current_exe().unwrap());
+        cmd.args(["--exact", "store::section::tests::helper", "--nocapture"])
             .env(HELPER, s.state())
             .env("ROBOSLED_TESTHOOK_DIR", &hooks)
             .env(
                 "ROBOSLED_TESTHOOK_PAUSE",
                 "admit.before-enter,section.busy,section.entered",
-            )
-            .spawn()
-            .unwrap();
+            );
+        let child = crate::store::spawn(&mut cmd);
         let mut child = Killed(child);
         let pid = child.0.id();
         let lock = s.state().join("admit.lock");
