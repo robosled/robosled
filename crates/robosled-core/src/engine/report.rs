@@ -534,6 +534,8 @@ impl Engine {
             (live.iter())
                 .any(|h| h.name == j.name && h.body.as_ref().is_some_and(|b| measured(b, now.wall)))
         };
+        let sample = watch.holds.iter().filter(|j| fresh && running(j));
+        let sample: Vec<_> = sample.cloned().collect();
         let watch_view = WatchView {
             level: d.level,
             excess: d.excess,
@@ -543,11 +545,9 @@ impl Engine {
             configured: cfg.as_ref().ok().and_then(|c| c.configured),
             enforce_round_live: !d.observed && live.iter().any(listed),
             next_victim: (fresh && full)
-                .then(|| stop_preview(d, &watch.holds, &live, Mib(1), HostNs(host_now)))
+                .then(|| stop_preview(d, &sample, &live, Mib(1), HostNs(host_now)))
                 .and_then(|stop| stop.into_iter().next()),
-            learning: (watch.holds.iter())
-                .filter(|h| fresh && !h.learned && running(h))
-                .count(),
+            learning: sample.iter().filter(|j| !j.learned).count(),
         };
         Ok(Snapshot {
             format,
@@ -915,10 +915,12 @@ mod tests {
 
     /// `learning` counts the running holds that have no normal share: of a fresh sample's
     /// learning jobs, only one whose hold is still live and running now. A run that ended after
-    /// the sample and one whose command has exited are no running hold. Mutations: count every
-    /// learning job of the sample, and the count is 3; drop the running check, and it is 2.
+    /// the sample and one whose command has exited are no running hold, nor the next victim, though
+    /// both are newer than the one named. Mutations: count every learning job of the sample, and
+    /// the count is 4; take only the live ones, and it is 3; preview the round over the whole
+    /// sample, and the exited one is named.
     #[test]
-    fn learning_counts_only_the_running_holds_of_the_sample() {
+    fn the_watch_view_reads_only_the_running_holds_of_the_sample() {
         let s = Scratch::new();
         let Ok(e) = Engine::with_paths(paths_in(&s)) else {
             panic!("the engine did not open");
@@ -927,7 +929,7 @@ mod tests {
         let sec = entered(st.enter(WAIT));
         let own = Pid::new(i64::from(std::process::id())).unwrap();
         let mut published = Vec::new();
-        for (dt, exited) in [(0, false), (1, false), (2, true)] {
+        for (dt, exited) in [(0, false), (1, false), (2, false), (3, true)] {
             let b = body(|b| {
                 (b.pid, b.start_ns, b.sampled_ns) = (own, WallNs(now.0 + dt), now);
                 (b.learned, b.child_exited) = (false, exited);
@@ -960,15 +962,16 @@ mod tests {
         };
         ok(sec.write_watch(&w));
         drop(sec);
-        drop(published.remove(1).1); // this run has ended since the sample
+        drop(published.remove(2).1); // this run has ended since the sample
         let clock = || Clock {
             wall: st.now_ns(),
             mono: crate::spec::MonoNs(0),
             host: HostNs(0),
         };
         let snap = ok(e.snapshot(Some(&mut Sampler::new()), clock));
-        assert_eq!((snap.live.len(), snap.watch.fresh), (2, true));
-        assert_eq!(snap.watch.learning, 1);
+        assert_eq!((snap.live.len(), snap.watch.fresh), (3, true));
+        assert_eq!(snap.watch.learning, 2);
+        assert_eq!(snap.watch.next_victim.as_ref(), Some(&published[1].0));
         // Without a sampler the live holds are not read, so the oldest, which a round spares,
         // is unknown: no victim is named. Mutation: name one all the same.
         let bare = ok(e.snapshot(None, clock));

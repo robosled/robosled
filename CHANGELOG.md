@@ -23,6 +23,13 @@ release could change anything, and this file says what it changed.
 - A waited run whose hold was removed under it no longer ends with what its label's next run reserves:
   the run log has no line of it.
 
+### Fixed
+
+- A labelled run no longer hangs when `needs.toml` is a FIFO: like any file there that is not a
+  regular one, it is named in a notice and ignored.
+- `robosled status` no longer names a job that has just ended as the watchdog's next victim.
+- A label with a backslash is escaped once, not twice, in a message about its needs entry.
+
 ## v1.0.3 (2026-12-23)
 
 ### Added
