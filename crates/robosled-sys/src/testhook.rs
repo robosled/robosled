@@ -1,3 +1,8 @@
+// The hooks are for this repository's tests. The published crate holds no tests/, so there the
+// `testhooks` feature does not build.
+#[cfg(feature = "testhooks")]
+const _: &[u8] = include_bytes!("../tests/spawn.rs");
+
 #[cfg(feature = "testhooks")]
 static CALLBACK: std::sync::OnceLock<fn(&'static str)> = std::sync::OnceLock::new();
 

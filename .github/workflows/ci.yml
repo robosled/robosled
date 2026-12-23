@@ -87,10 +87,10 @@ jobs:
   # What stays of the Go tree is the conformance suite, which runs against the Rust binary built
   # with its test hooks; and the Claude Code hook's tests, on both systems. One job per runner, not a
   # matrix: a skipped matrix job reports its unexpanded name, which would never satisfy a required
-  # check.
+  # check. The macOS jobs keep the name the branch rules require, whatever image they run on.
   conformance-macos:
     name: conformance / macos-latest
-    runs-on: macos-latest
+    runs-on: macos-26
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.conformance != 'false' }}
     timeout-minutes: 40
@@ -213,7 +213,7 @@ jobs:
   # One job per runner, for the reason the conformance jobs give.
   rust-macos:
     name: rust / macos-latest
-    runs-on: macos-latest
+    runs-on: macos-26
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
     timeout-minutes: 30
