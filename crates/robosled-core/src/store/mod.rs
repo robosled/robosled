@@ -69,18 +69,24 @@ pub(crate) fn spawning() -> impl Drop {
     Spawning(Some(file), path, held)
 }
 
-/// Linux lets the parent go on just before the child closes its copies, so a spawn that has
-/// returned is no sign of it: the file's lock, let go of here, is, once it can be taken again.
+/// A spawn that has returned is no sign that the child has let go of its copies; that this file can
+/// be locked again is. Linux lets go of the others right after it, measured within 0.2 ms.
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 impl Drop for Spawning {
     fn drop(&mut self) {
+        use std::time::{Duration, Instant};
         self.0 = None;
         let again = std::fs::File::open(&self.1).unwrap();
+        // Gone at once: the next spawn makes a file of its own, whatever comes of this one.
+        let _ = std::fs::remove_file(&self.1);
+        let deadline = Instant::now() + Duration::from_secs(10);
         while again.try_lock().is_err() {
+            let late = Instant::now() > deadline;
+            assert!(!late, "a spawned process keeps its copies after 10 s");
             std::thread::yield_now();
         }
-        let _ = std::fs::remove_file(&self.1);
+        std::thread::sleep(Duration::from_millis(1));
     }
 }
 
