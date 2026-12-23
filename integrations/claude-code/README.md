@@ -37,7 +37,9 @@ like any command you type: the hook only refuses, it never approves anything.
    claude plugin install robosled@robosled
    ```
 
-   The marketplace entry serves the plugin from the release tag it names, not from `main`.
+   The marketplace entry serves the plugin from the release tag it names, not from `main`. It needs
+   Claude Code 2.1.69 or newer. Add the marketplace as shown, without a tag: the entry in a tagged
+   copy still names the release before it.
 
 There is nothing to configure: robosled learns how much memory each command needs from its past
 runs.

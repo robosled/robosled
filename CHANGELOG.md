@@ -17,6 +17,14 @@ release could change anything, and this file says what it changed.
 ### Changed
 
 - The `testhooks` feature, which is for this repository's tests, no longer builds from crates.io.
+- `install.sh` says that gh could not verify the archive, and points at gh's error, where it said that
+  the archive had no provenance.
+
+### Fixed
+
+- `install.sh` installs the Apple silicon release from a shell that runs under Rosetta, which it
+  refused as an Intel Mac.
+- The README's images and links work on the PyPI project page.
 
 ## v1.0.2 (2026-12-17)
 

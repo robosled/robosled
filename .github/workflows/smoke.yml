@@ -70,7 +70,10 @@ jobs:
           v[0-9]*) set -- --version "$REF" ;;
           *) set -- ;;
           esac
-          curl -fsSL https://raw.githubusercontent.com/robosled/robosled/main/install.sh |
+          # The script a user pipes: the documents at REF name the tag REF's marketplace entry names.
+          raw=https://raw.githubusercontent.com/robosled/robosled
+          tag=$(curl -fsSL "$raw/$REF/.claude-plugin/marketplace.json" | jq -er '.plugins[0].source.ref')
+          curl -fsSL "$raw/$tag/install.sh" |
             sh -s -- "$@" --to "$RUNNER_TEMP/bin" 2>&1 | tee "$RUNNER_TEMP/install.txt"
           # The runner's gh holds a token, so the provenance must have been checked.
           if grep -q 'provenance not checked' "$RUNNER_TEMP/install.txt"; then exit 1; fi

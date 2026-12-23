@@ -5,7 +5,7 @@ install the binary the release attested.
 Usage: python3 -I scripts/wheel.py OUT_DIR robosled_<version>_<system>.tar.gz...
 
 The wheel puts `robosled` in the environment's scripts directory and carries the archive's README
-as the project description and its two license files. The Linux binaries are static musl builds,
+as the project description, its relative links made absolute, and its two license files. The Linux binaries are static musl builds,
 so one wheel serves glibc and musl systems. Python standard library only.
 """
 
@@ -40,6 +40,16 @@ def digest(data):
     return base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode()
 
 
+def absolute_links(readme, version):
+    """The README with each repository-relative link target on GitHub, at the version's tag."""
+
+    def absolute(match):
+        view = "raw" if match[1].endswith((b".svg", b".gif", b".png")) else "blob"
+        return f"](https://github.com/robosled/robosled/{view}/v{version}/".encode() + match[1] + b")"
+
+    return re.sub(rb"\]\((?!#|[a-z]+:)([^()\s]+)\)", absolute, readme)
+
+
 def wheel(archive, out_dir):
     match = re.fullmatch(r"robosled_(\d+\.\d+\.\d+)_(\w+)\.tar\.gz", os.path.basename(archive))
     if not match or match[2] not in PLATFORMS:
@@ -55,14 +65,14 @@ def wheel(archive, out_dir):
             f"Version: {version}\nSummary: {SUMMARY}\nLicense-Expression: MIT\n",
             "".join(f"License-File: {name}\n" for name in LICENSES),
             "".join(f"Classifier: {name}\n" for name in CLASSIFIERS),
-            "Keywords: coding-agents,memory,oom,swap,test-runner,build-tools,job-queue\n",
+            "Keywords: coding-agents,memory-management,oom,swap,test-runner,build-tools,job-queue\n",
             "Project-URL: Homepage, https://robosled.dev\n",
             "Project-URL: Source, https://github.com/robosled/robosled\n",
             "Project-URL: Changelog, https://github.com/robosled/robosled/blob/main/CHANGELOG.md\n",
             "Project-URL: Issues, https://github.com/robosled/robosled/issues\n",
             "Description-Content-Type: text/markdown\n\n",
         ]
-    ).encode() + member["README.md"]
+    ).encode() + absolute_links(member["README.md"], version)
     tag = f"py3-none-{PLATFORMS[system]}"
     tags = "".join(f"Tag: py3-none-{p}\n" for p in PLATFORMS[system].split("."))
     wheel_file = f"Wheel-Version: 1.0\nGenerator: robosled\nRoot-Is-Purelib: false\n{tags}"

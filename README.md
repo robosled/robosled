@@ -289,7 +289,9 @@ mkdir -p ~/.local/bin && mv robosled ~/.local/bin/
 Or build it from a checkout with the Rust toolchain that `rust-toolchain.toml` names:
 `cargo install --locked --path crates/robosled`.
 The PyPI package `robosled` holds the release archives' binaries, and the crates.io crate `robosled`
-builds the same source with `cargo install --locked robosled`.
+builds the same source with `cargo install --locked robosled`. That build is not the archives' binary: it
+uses cargo's default release profile, without their integer overflow checks and link-time optimization,
+and on Linux it normally links the system's glibc instead of being static.
 
 `brew install robosled/tap/robosled` installs the same archives, with completions. There is no build
 for Intel Macs; Windows runs it in WSL2. The binaries are not signed

@@ -25,8 +25,8 @@ for t in sh cat awk cut mkdir cp chmod mv rm mktemp tar gzip sha256sum shasum; d
 	p=$(command -v "$t") && ln -s "$p" "$tools/$t"
 done
 
-# The fake release: a stub binary in linux_amd64's archive and its checksums.txt, under $tag and
-# under two tags install.sh must refuse, each with a matching checksum.
+# The fake release: a stub binary in linux_amd64's and darwin_arm64's archives and their
+# checksums.txt, under $tag and under two tags install.sh must refuse, with matching checksums.
 release=$work/release
 mkdir -p "$work/stage"
 # shellcheck disable=SC2016 # the stub's own script
@@ -36,9 +36,10 @@ for r in "$tag" x1.0.0 nightly; do
 	mkdir -p "$release/download/$r"
 	(
 		cd "$release/download/$r"
-		archive=robosled_${r#v}_linux_amd64.tar.gz
-		tar -czf "$archive" -C "$work/stage" robosled
-		if command -v sha256sum >/dev/null 2>&1; then sha256sum "$archive"; else shasum -a 256 "$archive"; fi >checksums.txt
+		for system in linux_amd64 darwin_arm64; do
+			tar -czf "robosled_${r#v}_$system.tar.gz" -C "$work/stage" robosled
+		done
+		if command -v sha256sum >/dev/null 2>&1; then sha256sum -- *.gz; else shasum -a 256 -- *.gz; fi >checksums.txt
 	)
 done
 
@@ -47,6 +48,10 @@ mkdir -p "$shims"
 cat >"$shims/uname" <<'EOF'
 #!/bin/sh
 case $1 in -s) echo "${FAKE_UNAME_S:-Linux}" ;; -m) echo "${FAKE_UNAME_M:-x86_64}" ;; *) exit 2 ;; esac
+EOF
+cat >"$shims/sysctl" <<'EOF'
+#!/bin/sh
+[ "$*" = "-n hw.optional.arm64" ] && [ -n "${FAKE_ARM64-}" ] && echo "$FAKE_ARM64"
 EOF
 cat >"$shims/curl" <<'EOF'
 #!/bin/sh
@@ -138,7 +143,7 @@ test_failed_attestation_installs_nothing() {
 	run_install FAKE_GH_VERIFY=fail sh "$install_sh" --version "$tag" --to "$t/bin"
 	[ "$status" != 0 ] || fail "exit 0 with a failed attestation"
 	nothing_installed || fail "installed despite a failed attestation"
-	says "verification failed" || fail "gh's error is not shown"
+	says "gh shim: verification failed" || fail "gh's error is not shown"
 }
 
 test_attestation_binds_repo_workflow_and_tag() {
@@ -193,6 +198,29 @@ test_unsupported_platform_refused() {
 	says "Darwin arm64, Linux x86_64 and Linux aarch64" || fail "the supported list is not printed"
 }
 
+# An x86_64 shell under Rosetta gets the arm64 release; an Intel Mac has none.
+test_rosetta_shell_installs_arm64() {
+	run_install FAKE_UNAME_S=Darwin FAKE_ARM64=1 sh "$install_sh" --version "$tag" --to "$t/bin"
+	[ "$status" = 0 ] || fail "exit $status under Rosetta"
+	installed || fail "not installed under Rosetta"
+	says "robosled_${tag#v}_darwin_arm64.tar.gz" || fail "not the arm64 archive"
+	rm -rf "${t:?}/bin"
+	run_install FAKE_UNAME_S=Darwin sh "$install_sh" --version "$tag" --to "$t/bin"
+	[ "$status" != 0 ] || fail "an Intel Mac accepted"
+	nothing_installed || fail "installed on an Intel Mac"
+}
+
+test_shasum_checks_without_sha256sum() {
+	all_tools=$tools
+	cp -R "$tools" "$t/tools"
+	rm -f "$t/tools/sha256sum"
+	tools=$t/tools
+	run_install sh "$install_sh" --version "$tag" --to "$t/bin"
+	tools=$all_tools
+	[ "$status" = 0 ] || fail "exit $status with shasum only"
+	installed || fail "not installed with shasum only"
+}
+
 # gh 2.45 (Ubuntu 24.04's) has no `attestation`; up to 2.101 it folds --source-ref's case and
 # matches --signer-workflow by prefix. Neither is asked; both install as without gh.
 test_old_gh_installs_and_says_unchecked() {
@@ -243,7 +271,8 @@ all="installs_into_to_dir bad_checksum_installs_nothing failed_attestation_insta
 attestation_binds_repo_workflow_and_tag no_gh_installs_and_says_unchecked
 logged_out_gh_installs_and_says_unchecked old_gh_installs_and_says_unchecked
 unreachable_github_installs_with_warning non_v_tag_refused
-unsupported_platform_refused missing_bin_dir_is_created_and_named reinstall_replaces_atomically"
+unsupported_platform_refused rosetta_shell_installs_arm64 shasum_checks_without_sha256sum
+missing_bin_dir_is_created_and_named reinstall_replaces_atomically"
 # shellcheck disable=SC2086 # one test name per word
 [ $# -gt 0 ] || set -- $all
 red=0
