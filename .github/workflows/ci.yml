@@ -262,7 +262,12 @@ jobs:
             echo "$bin: no test hooks"
           done
           # Nor can a build from crates.io have one: the packaged crate refuses the feature.
-          grep "couldn't read .*tests/spawn.rs" <<<"$(cargo package --locked -p robosled-sys --features testhooks 2>&1)"
+          out="$(cargo package --locked -p robosled-sys --features testhooks 2>&1)" || true
+          if ! grep '^error: .*tests/spawn.rs' <<<"$out"; then
+            echo "$out"
+            echo "::error::the packaged robosled-sys does not refuse testhooks for want of tests/spawn.rs"
+            exit 1
+          fi
 
       - name: The release binary runs
         env:

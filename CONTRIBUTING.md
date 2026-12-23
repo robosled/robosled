@@ -71,15 +71,16 @@ cargo build --release --locked      # on Linux also --target <arch>-unknown-linu
 cargo-deny check bans licenses sources
 ```
 
-and between the build and `cargo-deny` checks that the release binary holds no test hook and runs
-its `version`, `doctor` and `run --restart=yes --mem 64M -- true`. `cargo-deny` is pinned, with its
+and between the build and `cargo-deny` checks that the release binary holds no test hook, that the
+packaged `robosled-sys` does not compile with `--features testhooks`, and that the binary runs its
+`version`, `doctor` and `run --restart=yes --mem 64M -- true`. `cargo-deny` is pinned, with its
 checksum, in the workflow. `conformance / <os>`, on the same three systems, runs
 `go vet -tags robosled_testhooks ./conformance/...`, the suite against the hook build (below) and
 the Claude Code hook's `python3 -m unittest` in `integrations/claude-code`. `repository checks`
 runs `go vet -tags robosled_testhooks ./...`, `go test -count=1 ./internal/repocheck/` (no local path,
 no Markdown name that resolves to nothing, the plugin's version is the crate's, the installer URLs name
-the marketplace's tag) and compares `THIRD_PARTY_LICENSES.md` with `scripts/licenses.py`'s output. The Go parts need a Go toolchain. On a pull request, a job named
-`changes` first skips the Rust and conformance jobs when only documents, records or issue templates
+the marketplace's tag) and compares `THIRD_PARTY_LICENSES.md` with `scripts/licenses.py`'s output.
+The Go parts need a Go toolchain. On a pull request, a job named `changes` first skips the Rust and conformance jobs when only documents, records or issue templates
 changed; every other event runs all of them.
 
 - **Test hooks.** Pause points for deterministic traces, a clock offset, machine readings and the

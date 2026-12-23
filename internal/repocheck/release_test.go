@@ -10,7 +10,7 @@ import (
 
 // installerURL is a GitHub URL of this repository's install.sh; it captures the ref the URL names.
 var installerURL = regexp.MustCompile(
-	`(?i)(?:raw\.githubusercontent\.com/robosled/robosled|github\.com/robosled/robosled/(?:raw|blob))/(\S+?)/install\.sh`)
+	`(?i)(?:raw\.github(?:usercontent)?\.com/robosled/robosled|github\.com/robosled/robosled/(?:raw|blob))/(\S+?)/install\.sh`)
 
 // installerRefs returns the refs the installer URLs in s name: a tag bare, a branch spelled
 // refs/heads/... whole.
@@ -25,14 +25,15 @@ func installerRefs(s string) []string {
 func TestInstallerURLMatcher(t *testing.T) {
 	const raw, web = "https://raw.githubusercontent.com/robosled/robosled/", "https://github.com/robosled/robosled/"
 	for url, want := range map[string]string{
-		raw + "v1.0.2":                "v1.0.2",
-		raw + "refs/tags/v1.0.2":      "v1.0.2",
-		raw + "main":                  "main",
-		raw + "refs/heads/main":       "refs/heads/main",
-		raw + "feature/x":             "feature/x",
-		web + "raw/main":              "main",
-		web + "raw/refs/heads/v1.0.2": "refs/heads/v1.0.2",
-		web + "blob/main":             "main",
+		raw + "v1.0.2":           "v1.0.2",
+		raw + "refs/tags/v1.0.2": "v1.0.2",
+		raw + "main":             "main",
+		raw + "refs/heads/main":  "refs/heads/main",
+		raw + "feature/x":        "feature/x",
+		web + "raw/main":         "main",
+		"https://raw.github.com/robosled/robosled/main": "main",
+		web + "raw/refs/heads/v1.0.2":                   "refs/heads/v1.0.2",
+		web + "blob/main":                               "main",
 	} {
 		if got := installerRefs("curl -fsSL " + url + "/install.sh | sh"); len(got) != 1 || got[0] != want {
 			t.Errorf("%s/install.sh names %q, want %q", url, got, want)
