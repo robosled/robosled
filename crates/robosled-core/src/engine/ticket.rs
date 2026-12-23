@@ -746,7 +746,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::engine::decide::How;
     use crate::engine::tests::paths_in;
-    use crate::memsample::HostSample;
+    use crate::memsample::{HostSample, Roomy};
     use crate::spec::{HostNs, Label, Mib};
     use crate::store::layout::Entry;
     use crate::store::policy::tests::{Scratch, ok};
@@ -1007,6 +1007,7 @@ pub(crate) mod tests {
     /// writes `watch.json`; record no start, and the ordinary row reddens.
     #[test]
     fn a_forced_start_records_no_start_for_spacing_and_an_ordinary_one_does() {
+        let _roomy = Roomy::new();
         for forced in [true, false] {
             let s = Scratch::new();
             let e = engine(&s, "[memory]\nreserve = 0\n");
@@ -1374,6 +1375,7 @@ pub(crate) mod tests {
     /// second row lists it and decodes two tickets, and the third refuses.
     #[test]
     fn the_attempt_skips_the_reads_its_steps_do_not_take() {
+        let _roomy = Roomy::new();
         use std::os::unix::fs::PermissionsExt;
         let (container, cancelled) = (Ok(Some(How::Container)), Err(Refusal::Cancelled.text()));
         let rows = [
@@ -1435,6 +1437,7 @@ pub(crate) mod tests {
     /// steps 1c to 4 before the cancel request, and the cancelled row waits.
     #[test]
     fn the_attempt_decides_as_when_it_read_the_queue_first() {
+        let _roomy = Roomy::new();
         use WaitReason::{BehindHead, Quiet, RoomShort};
         let (wait, big) = (|r| Decision::Wait(r, None), 1 << 30);
         let rows = [
