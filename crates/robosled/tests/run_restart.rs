@@ -18,6 +18,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use robosled_core::spec::{Label, Mib};
+use robosled_core::store::side::hold_id;
 use robosled_core::store::watch::WatchState;
 use robosled_core::wire::bodies::{Hold, Ticket};
 use serde_json::Value;
@@ -283,6 +284,50 @@ fn a_run_stopped_once_returns_at_its_first_arrival_and_finishes() {
     assert_eq!(got, ["floor", "watchdog_floor"], "{events:#?}");
     assert_eq!(events.last().unwrap()["record"]["exit"], 0);
     assert_eq!(of("admitted")["headroom_mib"], 4096, "{events:#?}");
+}
+
+/// A run whose need was learned comes back with the p90 of its label's peaks, here 400 MiB, though
+/// it was granted the sustained figure, 1 MiB, and its command uses a few. Mutation: read `need_of`
+/// for the floor, and it comes back with what its command had used.
+#[test]
+fn a_learned_run_stopped_comes_back_with_its_labels_peak() {
+    let s = scratch("learned-stop");
+    std::fs::create_dir(s.state().join("log")).unwrap();
+    let line = r#"{"time_ns":1700000000000000000,"label":"L","waited_s":0,"ran_s":1,"mem_peak_kib":409600,"mem_sustained_kib":1,"exit":0,"fail_open":""}"#;
+    std::fs::write(s.state().join("log/runs.jsonl"), format!("{line}\n")).unwrap();
+    s.readings(&calm(0));
+    let a = s.start("A", "100M", &[]);
+    s.ticked("A", 0);
+    let l = s.start("L", "", &[]);
+    s.ticked("L", 0);
+    s.readings(&floor(1024));
+    until("L's stop", || l.stderr().contains("memory stop 1 of 3: "));
+    s.readings(&calm(2048));
+    s.ticked("L", 1);
+    assert_eq!((l.finish(), a.finish()), (0, 0), "{}", l.stderr());
+    let events = s.events("L");
+    let asked = events.iter().filter(|e| e["e"] == "enqueue");
+    let asked: Vec<_> = asked.map(|e| e["need_mib"].as_u64()).collect();
+    assert_eq!(asked, [Some(1), Some(400)], "{events:#?}");
+}
+
+/// The trim's event has the tree's footprint, and no such key when that tick could not list the
+/// processes. Mutation: write the hold's own 0.
+#[test]
+fn a_trim_event_has_only_a_footprint_that_was_read() {
+    let s = scratch("trim-event");
+    for (label, failing) in [("read", 0), ("unread", 1_000_000)] {
+        s.readings(&format!("{}FailListing {failing}\n", calm(0)));
+        let run = s.start(label, "100M", &[]);
+        s.ticked(label, 0);
+        let id = hold_id(&s.hold_of(label).unwrap().0).unwrap().format();
+        let trimmed = s.command().args(["trim", &id]).status().unwrap();
+        assert!(trimmed.success(), "{label}");
+        assert_eq!(run.finish(), 0, "{}", run.stderr());
+        let events = s.events(label);
+        let trim = events.iter().find(|e| e["e"] == "trim").unwrap();
+        assert_eq!(trim.get("footprint_mib").is_some(), failing == 0, "{trim}");
+    }
 }
 
 /// B stopped a third time gives up: two restart notices, each saying the stop is no failure of

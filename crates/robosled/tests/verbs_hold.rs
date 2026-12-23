@@ -235,6 +235,26 @@ fn status_names_the_configured_mode() {
     assert!(json.contains(r#""mode_source": "override""#), "{json}");
 }
 
+/// The file an older version kept its mode in decides nothing, and a reset removes it with
+/// `settings`. Mutations: read the mode from it when `settings` is missing; leave it out of the
+/// reset's leftovers.
+#[test]
+fn a_leftover_watch_mode_is_not_read_and_a_reset_removes_it() {
+    let s = Scratch::new("leftover");
+    drop(s.store());
+    let old = s.state().join("watch-mode");
+    std::fs::write(&old, "observe\n").unwrap();
+    let json = robosled(&s.state(), &["status", "--json"]);
+    let mode = [r#""mode": "enforce""#, r#""mode_source": "config""#];
+    assert!(mode.iter().all(|m| json.contains(m)), "{json}");
+    assert!(robosled(&s.state(), &["watch", "observe"]).starts_with("0 | "));
+    let settings = s.state().join("settings");
+    assert!(old.exists() && settings.exists());
+    let reset = robosled(&s.state(), &["doctor", "--reset"]);
+    assert!(reset.starts_with("0 | "), "{reset}");
+    assert!(!old.exists() && !settings.exists(), "{reset}");
+}
+
 /// On a machine where nothing has run each command refuses with its own line and creates
 /// nothing; with the section held past its bound each refuses naming its holder and changes
 /// nothing; on another format each refuses with the notice. Mutation: the mark command's word
