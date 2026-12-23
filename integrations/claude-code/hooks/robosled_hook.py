@@ -25,6 +25,7 @@ it is not sure:
 - the command cannot be split with certainty (`$(`, backticks, heredocs, subshells, `{` or `}`
   even quoted, `[[`, unbalanced quotes, line continuations, `#` comments), or no segment
   matches a shape (a command that already starts with `robosled` matches none);
+- Codex only reviews a recorded call (`review_only`), which runs nothing;
 - the same command was refused before for the same session and agent: from then on it passes
   every time that session and agent send it, outside robosled, for as long as the record is
   kept (below), so a user who asks for a bare run gets one;
@@ -357,6 +358,8 @@ def respond(stdin: str, home: Path, has_robosled: bool, caller: str = "") -> str
         payload = json.loads(stdin)
         shell = "run_shell_command" if caller == "gemini" else "Bash"
         if payload.get("tool_name") != shell or not has_robosled:
+            return ""
+        if payload.get("review_only") is True:
             return ""
         command = payload["tool_input"]["command"]
         session, agent = payload.get("session_id") or "", payload.get("agent_id") or ""
