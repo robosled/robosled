@@ -12,6 +12,7 @@ mod pool;
 
 use std::fs::File;
 use std::io::{Read, Write};
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -484,6 +485,20 @@ fn serve_rejects_bad_input() {
         assert_eq!(s.verdict(), "refused", "{bad}");
     }
     assert!(!ran.exists());
+}
+
+/// The first offer to a machine where robosled never ran makes its state directory 0700, and the
+/// proxy waits or is admitted. Mutation: leave the directory to what makes `pool/`, and under a umask of 022
+/// it is 0755, which the proxy refuses: `withdrawn`, `strict`.
+#[test]
+fn first_offer_makes_the_state_directory() {
+    let h = Home::new("serve-fresh", "", "", false);
+    std::fs::remove_dir_all(h.s.state()).unwrap();
+    let s = open(&h, &offer(100, 0, &["true"]), b"");
+    until("the proxy's answer", || s.events().len() > 1);
+    let mode = std::fs::metadata(h.s.state()).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o700);
+    assert_ne!(s.events()[1]["ev"], "withdrawn");
 }
 
 /// `pool/` removed between two sessions: the second, with a whole pack, runs.

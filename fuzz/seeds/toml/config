@@ -1,0 +1,6 @@
+[memory]
+reserve = "2G"
+[watch]
+mode = "observe"
+[telemetry]
+enabled = true

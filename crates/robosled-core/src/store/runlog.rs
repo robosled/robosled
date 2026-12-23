@@ -348,6 +348,21 @@ impl Section<'_> {
     }
 }
 
+/// A line that decodes is found under its label, unless that is empty, and its record is written as a line that decodes
+/// to the same record, but for a fail-open reason cut to fit.
+#[cfg(fuzzing)]
+pub fn fuzz(line: &[u8]) {
+    let Some(r) = decode(line) else { return };
+    if !r.label.as_bytes().is_empty() {
+        assert_eq!(decode_of(line, &r.label).as_ref(), Some(&r));
+    }
+    let written = r.line().expect("a record that was read fits a line");
+    let mut again = decode(&written).expect("a written line decodes");
+    assert!(r.fail_open.starts_with(&again.fail_open));
+    again.fail_open.clone_from(&r.fail_open);
+    assert_eq!(again, r);
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::indexing_slicing)]
 mod tests {

@@ -17,11 +17,33 @@ release could change anything, and this file says what it changed.
 ### Changed
 
 - The `testhooks` feature, which is for this repository's tests, no longer builds from crates.io.
+- `install.sh` says that gh could not verify the archive, and points at gh's error, where it said that
+  the archive had no provenance.
+- `robosled stats` says "keeps its need" for a label whose runs never release memory early: one
+  pinned in `needs.toml`, or one that ran container work.
+- `robosled trim` no longer says that a run did not answer when its hold has just ended, nor that a
+  hold kept at the need it asked for reserves "more if it uses more".
 
 ### Fixed
 
 - The hook no longer refuses a call that Codex only reviews: that used up the one refusal, and the
   real call after it ran unguarded.
+- A run sent to another machine of the pool now leaves untracked secret-looking files on this one in
+  any letter case (`KEY.PEM`), and an untracked `.env*` directory (`.envs/`), and names them. Before,
+  they travelled without a word. Sending a run now needs git 2.25 or newer on this machine.
+- A run in a git directory that a repository carries among its files is no longer offered to the
+  pool, and git no longer reads that directory's configuration for it (git 2.38 or newer).
+- The first offer to a machine where Robosled had never run made its state directory with the umask's
+  mode, so that machine declined every offer and its own runs went unbudgeted. It is now made 0700.
+  A directory already made so needs `chmod 700`.
+- A peer that writes without end no longer holds up a waiting or sent run, which could then not be
+  interrupted, nor grows its memory.
+- `install.sh` installs the Apple silicon release from a shell that runs under Rosetta, which it
+  refused as an Intel Mac.
+- The README's images and links work on the PyPI project page.
+- After a tick that could not list the command's processes, the next one counted all the CPU time
+  they had ever spent as its own: the watchdog weighed the run too high once, and the run's CPU time
+  was recorded too high.
 
 ## v1.0.2 (2026-12-17)
 

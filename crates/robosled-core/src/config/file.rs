@@ -249,6 +249,11 @@ fn parse(data: &[u8]) -> Result<Config, String> {
     Ok(c)
 }
 
+#[cfg(fuzzing)]
+pub fn fuzz(data: &[u8]) {
+    let _ = parse(data);
+}
+
 /// `[pool]`: this machine's name in the pool and the hosts a run may be offered to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pool {

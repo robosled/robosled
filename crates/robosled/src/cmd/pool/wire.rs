@@ -6,7 +6,7 @@ use std::io::Read;
 use serde::{Deserialize, Serialize};
 
 pub const POOL: u32 = 2;
-/// The longest line before `go`, the offer's included.
+/// The longest line before `go`, the offer's included, and the longest end mark after it.
 pub const LINE_MAX: usize = 1 << 20;
 const MARK: &[u8] = b"\x1erobosled-pool ";
 
@@ -185,7 +185,8 @@ impl StreamFilter {
         }
     }
 
-    /// The bytes to pass on, and the mark without its newlines once its line is complete.
+    /// The bytes to pass on, and the mark without its newlines once its line is complete;
+    /// an empty mark, which is no verdict, for one longer than `LINE_MAX`.
     pub fn feed(&mut self, bytes: &[u8]) -> (Vec<u8>, Option<Vec<u8>>) {
         let mut out = Vec::new();
         if self.done {
@@ -193,6 +194,10 @@ impl StreamFilter {
         }
         for &b in bytes {
             if self.held.len() >= self.head.len() {
+                if self.held.len() == LINE_MAX {
+                    (self.held, self.done) = (Vec::new(), true);
+                    return (out, Some(Vec::new()));
+                }
                 if b == b'\n' {
                     self.done = true;
                     return (out, Some(self.held.split_off(1)));
@@ -291,6 +296,22 @@ mod tests {
             out.extend(filter.finish());
             assert_eq!((out, mark), (cut, None));
         }
+    }
+
+    /// A mark whose line has no end is given up at `LINE_MAX` as an empty one, no verdict, and
+    /// what follows is not kept. Mutations: hold it until its newline, and it grows with the
+    /// stream; give it up as it is, and its zeros are an exit status of 0.
+    #[test]
+    fn an_endless_mark_is_given_up() {
+        let mut filter = StreamFilter::new(N);
+        let head = Verdict::Exit(0).trailer(N);
+        let (_, none) = filter.feed(head.trim_ascii_end());
+        assert_eq!(none, None);
+        let marks: Vec<_> = (0..64)
+            .filter_map(|_| filter.feed(&[b'0'; LINE_MAX / 16]).1)
+            .collect();
+        assert_eq!(marks, [b""]);
+        assert!(filter.finish().is_empty());
     }
 
     /// Before `go` only this nonce's marked lines count: a login shell's line, another nonce's

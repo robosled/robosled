@@ -472,11 +472,10 @@ fn running(h: &LiveHold, now: WallNs) -> Option<RunningHold> {
 
 /// The time the processes of the listing `tree` spent since `prev`, which becomes its processes,
 /// and whether it holds a process new to the tree. A new process, or one whose pid was reused,
-/// counts its whole time. A listing that was not read has no time, counts as new and empties
-/// `prev`: the next good one counts each process's whole time.
+/// counts its whole time. A listing that was not read has no time, counts as new and keeps `prev`:
+/// the next good one counts the time since the last good one.
 fn deltas(prev: &mut Vec<(Pid, TreeTimes)>, tree: &Reading<Tree>) -> (TreeTimes, bool) {
     let Reading::Measured(Tree { times: cur, .. }) = tree else {
-        prev.clear();
         return (NO_TIME, true);
     };
     let (mut d, mut fresh) = (NO_TIME, false);
@@ -662,7 +661,9 @@ mod tests {
         let reused = [(p(7), t(S, 0, None))];
         assert_eq!(deltas(&mut prev, &read(&reused)), (t(S, 0, None), true));
         assert_eq!(deltas(&mut prev, &Reading::Failed), (NO_TIME, true));
+        // Mutation: forget the last listing at a failed one, and the next tick counts the 1 s the
+        // process had already spent.
         let after = [(p(7), t(2 * S, 0, None))];
-        assert_eq!(deltas(&mut prev, &read(&after)), (t(2 * S, 0, None), true));
+        assert_eq!(deltas(&mut prev, &read(&after)), (t(S, 0, None), false));
     }
 }

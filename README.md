@@ -289,7 +289,9 @@ mkdir -p ~/.local/bin && mv robosled ~/.local/bin/
 Or build it from a checkout with the Rust toolchain that `rust-toolchain.toml` names:
 `cargo install --locked --path crates/robosled`.
 The PyPI package `robosled` holds the release archives' binaries, and the crates.io crate `robosled`
-builds the same source with `cargo install --locked robosled`.
+builds the same source with `cargo install --locked robosled`. That build is not the archives' binary: it
+uses cargo's default release profile, without their integer overflow checks and link-time optimization,
+and on Linux it normally links the system's glibc instead of being static.
 
 `brew install robosled/tap/robosled` installs the same archives, with completions. There is no build
 for Intel Macs; Windows runs it in WSL2. The binaries are not signed
@@ -411,17 +413,19 @@ its own host name: a host named as the machine reading it is left out.
 Each other machine needs Robosled, `git` and key login without a prompt. `needs` are looked up on
 its **login** `PATH` (`$SHELL -l`), so a `node` that nvm sets up in `~/.zshrc` must be set up in
 `~/.zprofile` (or `~/.profile`) there. A run is offered only from the first 8 places of its queue,
-from a git work tree with a commit (not shallow, no submodules or LFS), and never with `--no-wait`,
-after a memory stop, or for a command named `docker`, `docker-compose` or `podman`.
+from a git work tree with a commit (not shallow, no submodules or LFS) by git 2.25 or newer, and
+never with `--no-wait`, after a memory stop, or for a command named `docker`, `docker-compose`
+or `podman`.
 
 **What travels:** the repository's objects, the whole history at its first send and only what
 changed after; the working tree as it is, committed or not, as a commit on `HEAD`; the command
 line, its label, `--mem`, what is left of `--timeout`, `needs` and `prepare`. **What does not:**
 ignored files, untracked secret-looking files (`.env*`, `.npmrc`, `.netrc`, `*.pem`, `*.key`,
-`id_*`, `*.p12`), which it names (`robosled: left on this machine: .env.local`), and the
-environment: the command runs with the other machine's login environment, in a workspace of its own
-there. Ignored files the command makes there, a `node_modules`, stay in that workspace for the next
-run. A secret once committed travels with the history.
+`id_*`, `*.p12`, in any letter case) and `.env*` directories, which it names
+(`robosled: left on this machine: .env.local`), and the environment: the
+command runs with the other machine's login environment, in a workspace of its own there. Ignored
+files the command makes there, a `node_modules`, stay in that workspace for the next run. A secret once
+committed travels with the history.
 
 A sent run says `robosled: sent to alpha (waited 2m00s here)`, then passes on the command's output
 and exit status. A pack over 50 MB adds its size to that line, since an unignored build directory

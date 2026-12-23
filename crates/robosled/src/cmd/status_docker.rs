@@ -6,12 +6,13 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use crate::text::escaped;
 use robosled_core::docker::{self, Container, NoReading, Off, Reading};
 use robosled_core::memsample::{self, DockerVm, DockerVmState, Sampler};
 use robosled_core::spec::{Mib, Untrusted, format_mib};
 use robosled_core::wire::escape::escape_human;
 use serde::{Serialize, Serializer};
+
+use crate::text::escaped;
 
 /// The whole reading: one deadline for every call.
 const READ_BUDGET: Duration = Duration::from_secs(2);

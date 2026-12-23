@@ -15,7 +15,7 @@ The checks `CONTRIBUTING.md` lists under "Test", in the order CI runs them:
 - [ ] `cargo-deny check bans licenses sources` is clean
 - [ ] `go vet -tags robosled_testhooks ./...` is clean, and the conformance suite passes against the hook build: `cargo build --locked -p robosled --features testhooks`, then `ROBOSLED_BIN="$PWD/target/debug/robosled" go test -tags robosled_testhooks -short ./conformance/`
 - [ ] `python3 -m unittest` passes in `integrations/claude-code`
-- [ ] `go test ./internal/repocheck/` passes and `THIRD_PARTY_LICENSES.md` matches `python3 scripts/licenses.py`
+- [ ] `go test -count=1 ./internal/repocheck/` passes and `THIRD_PARTY_LICENSES.md` matches `python3 scripts/licenses.py`
 - [ ] On-disk format or `PROTOCOL.md` changes are called out above
 - [ ] No new dependency (or a maintainer approved it)
 - [ ] User-visible changes have an entry in the unreleased section of `CHANGELOG.md`

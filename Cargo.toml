@@ -25,6 +25,8 @@ lexopt = "0.3.2"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
+# Set by cargo-fuzz: the entry points of fuzz/ into private parsers.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }

@@ -51,8 +51,7 @@ pub fn run(TrimOpts { hold, to }: TrimOpts, io: &mut Io) -> ExitStatus {
     let h = match await_hold(&engine, &hold, ANSWER_WAIT, done) {
         Awaited::Done(h) => h,
         Awaited::Gone => {
-            let line =
-                format!("robosled: {name}: asked, but the hold ended before its run answered");
+            let line = format!("robosled: {name}: asked; the hold has ended");
             return said(io, &line);
         }
         Awaited::GaveUp => {
@@ -66,6 +65,9 @@ pub fn run(TrimOpts { hold, to }: TrimOpts, io: &mut Io) -> ExitStatus {
     let name = label_text(h.label.as_bytes());
     let (reserved, asked) = format_pair(h.reserved, h.asked);
     let line = match h.target {
+        Some(target) if target == h.asked => {
+            format!("robosled: {name} reserves {reserved} now and keeps the {asked} it asked for")
+        }
         Some(target) => format!(
             "robosled: {name} reserves {reserved} now and at least {} from now on, more if it \
              uses more (asked {asked})",
