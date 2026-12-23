@@ -1,0 +1,5 @@
+ login
+robosled-pool 0123456789abcdef0123456789abcdef {"ev":"offer","missing":["go"],"bases":["0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"],"prepared":true}
+robosled-pool 0123456789abcdef0123456789abcdef {"ev":"queued","exp_s":5,"arrival":7}
+robosled-pool 0123456789abcdef0123456789abcdef {"ev":"ready","d_s":null,"prepared":false,"forced":true}
+robosled-pool 0123456789abcdef0123456789abcdef {"ev":"withdrawn","why":"invalid"}
