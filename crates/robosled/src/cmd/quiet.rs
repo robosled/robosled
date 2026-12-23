@@ -31,7 +31,7 @@ fn marked(Mark { id, off }: Mark, kind: MarkKind, io: &mut Io) -> ExitStatus {
         (MarkKind::NoStop, true) => "no-stop --off",
     };
     let verb = |e: &Engine, now, bound| e.mark(Target(id), kind, !off, now, bound);
-    let outcome = match request(io, command, verb) {
+    let outcome = match request(io, command, "so nothing is waiting or running", verb) {
         Ok((_, outcome)) => outcome,
         Err(status) => return status,
     };

@@ -1,7 +1,7 @@
 //! `robosled move`.
 
 use crate::cli::MoveOpts;
-use crate::cmd::cancel::request;
+use crate::cmd::cancel::{NO_TICKET, request};
 use crate::exit::{ExitStatus, Io};
 use crate::support::said;
 
@@ -10,7 +10,7 @@ use crate::support::said;
 /// waiting is refused, and nothing is moved.
 pub fn run(opts: MoveOpts, io: &mut Io) -> ExitStatus {
     let MoveOpts { ticket, place } = opts;
-    match request(io, "move", |e, now, bound| {
+    match request(io, "move", NO_TICKET, |e, now, bound| {
         e.move_ticket(ticket, place, now, bound)
     }) {
         Ok((_, m)) => said(io, &format!("robosled: moved ticket {}", m.id.format())),

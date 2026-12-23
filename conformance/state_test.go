@@ -27,7 +27,9 @@ import (
 // under test and follows PROTOCOL.md, not an implementation: the traces check what the binary
 // did through it, so a defect of the binary's reading cannot hide behind the same defect here.
 // It covers what the traces read, nothing more: it never orders the queue by an override (no
-// trace moves a ticket) and never reads the configuration.
+// trace moves a ticket) and never reads the configuration. It is stricter than section 7.2 in one
+// place: a live hold whose body never decodes, or disagrees with its name, is an error here, where a
+// client counts it at the cold start need. A trace about such a hold reads the directory itself.
 
 // The layout (PROTOCOL.md section 4.4) and the test hooks' files.
 const (
@@ -286,7 +288,8 @@ func readHold(path string) (h wire.Hold, dead bool, err error) {
 // reserves is what a live hold reserves at nowNS (section 12.1): its need_mib while its run
 // measures it, and the larger of need_mib and asked_mib otherwise.
 func reserves(h wire.Hold, nowNS int64) int64 {
-	if !h.ChildExited && h.SampledNS != 0 && nowNS-h.SampledNS <= int64(measuredNS) {
+	age := nowNS - h.SampledNS
+	if !h.ChildExited && h.SampledNS > 0 && age >= 0 && age <= int64(measuredNS) {
 		return h.NeedMiB
 	}
 	return max(h.NeedMiB, h.AskedMiB)

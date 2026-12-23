@@ -64,6 +64,21 @@ fn admits_follows_the_reserve() {
     assert_eq!(admits(&s), Some(10000 - 4096 - 1024));
 }
 
+// Beside a live hold, the attempt itself admits a need of `admits` and holds back one MiB more on
+// the same snapshot. Mutations: give one MiB more or less, or the room a container request reads.
+#[test]
+fn the_attempt_admits_what_admits_says_and_no_more() {
+    let at = |tickets| snap(capped(4096), tickets, vec![holding(1024, 0, 0)], 0);
+    let most = u64::try_from(admits(&at(vec![])).unwrap()).unwrap();
+    let decided = |need| {
+        let me = &mut observer(1, need, 0);
+        step(&at(vec![ticket(1, need, 1)]), me, History::default()).0
+    };
+    assert_eq!(decided(most), Decision::Admit(How::Turn, None));
+    let short = Decision::Wait(WaitReason::RoomShort, None);
+    assert_eq!(decided(most + 1), short);
+}
+
 // A room below 0 admits nothing, with a hold live or not; an unread headroom says nothing.
 #[test]
 fn admits_never_negative() {

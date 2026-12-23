@@ -32,6 +32,8 @@ release could change anything, and this file says what it changed.
 
 - The hook no longer refuses a call that Codex only reviews: that used up the one refusal, and the
   real call after it ran unguarded.
+- `robosled quiet` and `robosled no-stop` on a machine where nothing has run no longer speak only of
+  waiting tickets: a running job can be marked too.
 - A run sent to another machine of the pool now leaves untracked secret-looking files on this one in
   any letter case (`KEY.PEM`), and an untracked `.env*` directory (`.envs/`), and names them. Before,
   they travelled without a word. Sending a run now needs git 2.25 or newer on this machine.

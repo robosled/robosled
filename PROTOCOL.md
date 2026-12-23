@@ -270,7 +270,8 @@ Directory listings are bounded: a directory holds at most 65 536 entries. A read
 more than 65 537 entries of one directory, and a directory with more than 65 536 is a state error.
 Publishing into a directory that already holds 65 536 entries is a state error. Entries that do not
 match the grammar of their directory (section 7.1) are ignored and counted (`status` reports the
-count); they are never removed except by reconciliation's rules (section 10.4).
+count, which leaves out `quiet/` and `nostop/`); they are never removed except by reconciliation's
+rules (section 10.4).
 
 The directory is not a cache: liveness is decided by locks. Deleting or resetting `$S` while any
 client is live loses the reservations of its holds and is not supported. The CLI's `doctor
@@ -660,8 +661,8 @@ reader brings one to the present by adding the sample's age, `host_now = sample.
 − sampled_ns)`.
 
 > **Implementation note.** The CLI leaves `sample.host.psi_some_us`, `vm_volume_free_mib` and
-> `mem_available_mib` out where the platform does not report them, and writes no
-> `sample.jobs[].label`, `sample.jobs[].need_mib` or `sample.live`, which no client needs.
+> `mem_available_mib` out where the platform does not report them, writes `sample.live` only while a
+> hold is live, and writes no `sample.jobs[].label` or `sample.jobs[].need_mib`, which no client needs.
 
 ### 7.12 Order override
 
@@ -1558,11 +1559,16 @@ process's physical footprint; on Linux each process's `RssAnon` plus `VmSwap` fr
 `/proc/<pid>/status`, with the largest `RssShmem` among them added once, since shared memory is held
 once. A process that exits between the listing and its reading is skipped. On macOS a sampler may
 instead walk the command's descendants by parent, checking each parent link and the command's start
-time, and counting a descendant that has exited and is not reaped, as the listing does. A walk with a
-denied branch gives no sample: the system-wide listing gives it, or, where that is denied too, the
-sample is unavailable. This walk measures the command only and does not replace a system-wide
-listing for liveness, signalling or a nested run's ancestry (section 18). `mem_peak_kib` is the
-largest sum, or the rusage's `ru_maxrss` when no reading succeeded or that is larger.
+time. A denied branch makes that sample unavailable. This walk measures the command only and does
+not replace a system-wide listing for liveness, signalling or a nested run's ancestry (section 18).
+`mem_peak_kib` is the largest sum, or the rusage's `ru_maxrss` when no reading succeeded or that is
+larger.
+
+> **Implementation note.** On macOS the CLI walks a tree of up to 16 processes and lists the whole
+> table for a larger one, or when the walk cannot measure the tree: after a denied branch the sample
+> comes from the table, without the process it may not read. Where a sandbox denies the listing, it
+> walks a tree of any size. Its walk also counts a descendant that has exited and is not reaped, as
+> the listing does.
 
 The key `mem_sustained_kib` is OPTIONAL too, under the same rule. A writer that ticks (section 23.1)
 takes, at each watch tick of the shared period, that tick's sum; over every 5 consecutive ticks

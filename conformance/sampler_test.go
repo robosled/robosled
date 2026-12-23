@@ -562,3 +562,24 @@ func holdNamed(t *testing.T, e Env, label string) string {
 	}
 	return h.Name
 }
+
+// The reader takes a hold as measured as a client does (section 12.4): sampled, not in the future,
+// and at most 6 s ago. Mutation: drop the lower bound, and the sample ahead of now counts.
+func TestReservesTakesOnlyAFreshSample(t *testing.T) {
+	const now = int64(time.Hour)
+	for _, c := range []struct {
+		name    string
+		sampled int64
+		want    int64
+	}{
+		{"now", now, 600},
+		{"6 s ago", now - int64(measuredNS), 600},
+		{"over 6 s ago", now - int64(measuredNS) - 1, 4000},
+		{"ahead of now", now + 1, 4000},
+		{"never", 0, 4000},
+	} {
+		if got := reserves(wire.Hold{NeedMiB: 600, AskedMiB: 4000, SampledNS: c.sampled}, now); got != c.want {
+			t.Errorf("%s: reserves %d MiB, want %d", c.name, got, c.want)
+		}
+	}
+}

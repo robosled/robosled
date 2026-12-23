@@ -80,7 +80,9 @@ The full rules are in
   mode keeps them from other users.
 - The state directory itself has no permission bit for group or others: one that has any is a
   state error, and `robosled doctor` names the `chmod go=` that closes it. This keeps another user
-  from reading the run log and the local record and from holding its locks.
+  from reading the run log and the local record and from holding its locks. Only the mode bits are
+  checked. On macOS they do not show access control lists: an entry that lets another user in,
+  inherited from the parent directory for example, is not noticed there.
 - Every existing path of the layout must be of the expected type, owned by the real user id, not a
   symlink, and not group- or world-writable; anything else is a state error. robosled then fails
   open (runs the command unbudgeted and says so) or, with `--strict`, refuses. `telemetry/` is the

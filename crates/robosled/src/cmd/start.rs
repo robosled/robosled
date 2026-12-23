@@ -4,7 +4,7 @@ use robosled_core::engine::cancel::TicketRef;
 use robosled_core::memsample::Sampler;
 use robosled_core::spec::format_mib;
 
-use crate::cmd::cancel::request;
+use crate::cmd::cancel::{NO_TICKET, request};
 use crate::exit::{ExitStatus, Io};
 use crate::support::{ANSWER_WAIT, RealClock, await_ticket_gone, said};
 use crate::text::label_text;
@@ -18,7 +18,9 @@ pub fn run(target: TicketRef, io: &mut Io) -> ExitStatus {
         let said = io.err("robosled: start takes a ticket id");
         return said.err().unwrap_or(ExitStatus::Usage);
     };
-    let engine = match request(io, "start", |e, now, bound| e.start_now(&id, now, bound)) {
+    let engine = match request(io, "start", NO_TICKET, |e, now, bound| {
+        e.start_now(&id, now, bound)
+    }) {
         Ok((engine, _)) => engine,
         Err(status) => return status,
     };
