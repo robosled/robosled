@@ -230,12 +230,10 @@ fn caller_stopped_loses_run() {
     assert!(run.stderr().contains(line), "{}", run.stderr());
 }
 
-/// Past the 60 s a refused peer is backed off for, and the bound.
-const BACKED_OFF: Duration = Duration::from_secs(90);
-
 /// A run sent once to seed the peer's store, then a second one whose `go` names that base after
 /// the peer lost its store while the proxy waited there behind a hold, with a run `later`
-/// published here meanwhile: the second run, its stdout and that later run.
+/// published here meanwhile: the second run, its stdout and that later run. From the refusal on,
+/// the peer is backed off for 4 s, not 60, and a waiting line comes every 2 s, not 30.
 fn refused_once(name: &str) -> (Home, Scratch, home::Run, home::Run) {
     let (h, peer) = sent(name, ANYWHERE, "");
     assert_eq!(h.wait("t", &OLD).exited(BOUND), Some(0));
@@ -247,6 +245,7 @@ fn refused_once(name: &str) -> (Home, Scratch, home::Run, home::Run) {
     std::fs::rename(&repos, repos.with_extension("lost")).unwrap();
     let later = h.wait("later", &[]);
     until("the later run's line", || lines(&later) == 1);
+    h.s.readings("BackoffS 4\nLineS 2\n");
     drop(held);
     (h, peer, run, later)
 }
@@ -257,7 +256,7 @@ fn refused_once(name: &str) -> (Home, Scratch, home::Run, home::Run) {
 #[test]
 fn refused_requeues_at_first_arrival() {
     let (h, _peer, run, _later) = refused_once("send-refused");
-    assert_eq!(run.exited(BACKED_OFF), Some(0), "{}", run.stderr());
+    assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
     let err = run.stderr();
     let second = err.lines().filter(|l| l.starts_with(LINE)).nth(1).unwrap();
     assert!(second.contains(": position 1 "), "{err}");
@@ -270,7 +269,7 @@ fn refused_requeues_at_first_arrival() {
 #[test]
 fn checkout_failure_requeues() {
     let (h, _peer, run, _later) = refused_once("send-checkout");
-    assert_eq!(run.exited(BACKED_OFF), Some(0), "{}", run.stderr());
+    assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
     let err = run.stderr();
     assert!(err.contains("robosled: alpha did not take the run; back in the queue here"));
     assert_eq!((stdout(&run).as_str(), gos(&h)), ("ran\n", 3));
