@@ -1,8 +1,8 @@
 //! The machine's memory and a process tree's: the host readings of a machine sample (PROTOCOL.md
 //! section 23.2), the footprint and times of a command's tree (sections 20 and 23.1), whether a
 //! process is still the one a hold names, container work, and Docker's VM process. A tree is
-//! measured from one listing of the process table, and a process counts only with the start time
-//! its root carries.
+//! measured from one listing of the process table or, on macOS while it is small, from a walk down
+//! from its root, which is no snapshot; its root counts only with the start time it carries.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
@@ -120,12 +120,13 @@ impl Sampler {
         self.table.refresh()
     }
 
-    /// The footprint and times of `root` and every process below it, from one listing and one
-    /// read of each process. A process that cannot be read (it exited after the listing) is
-    /// skipped. The tree is kept for [`Sampler::container_client`].
+    /// The footprint and times of `root` and every process below it, from one listing, or on
+    /// macOS a walk, and one read of each process. A process that cannot be read (it exited after
+    /// the listing) is skipped. The tree is kept for [`Sampler::container_client`].
     ///
-    /// On macOS a tree whose last listing was small is walked instead, at a fraction of the cost of
-    /// the whole table; anything but a measured tree is then left to the table.
+    /// The walk is for a tree that was small at the last reading, at a fraction of the cost of the
+    /// whole table: one kernel pass per process, so a child forked behind it is seen at the next
+    /// reading. Anything but a measured tree is then left to the table.
     pub fn tree(&mut self, root: ProcRoot) -> Reading<Tree> {
         #[cfg(target_os = "macos")]
         if self.last.0.len() <= SMALL_TREE
@@ -164,7 +165,7 @@ impl Sampler {
     }
 
     /// Whether `pid` is below `root` on one listing of the whole process table. A denied listing
-    /// fails: the walk [`Sampler::tree`] falls back to sees only `root`'s side of a broken link.
+    /// fails: the walk [`Sampler::tree`] may take instead sees only `root`'s side of a broken link.
     pub fn below(&mut self, root: i32, pid: i32) -> Result<bool, ListingFailed> {
         let procs = self.list()?;
         Ok(root != pid && descendants(root, &children(procs)).contains(&pid))
@@ -1268,6 +1269,28 @@ mod tests {
         }
         child.wait().unwrap();
         assert_eq!(large, None);
+    }
+
+    /// A small tree is walked without listing the table, and what the walk does not measure, here a
+    /// root that is gone, is left to the table. Mutations: never walk, and the first reading lists
+    /// the table; take any reading of the walk, and the second lists nothing.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_walk_stands_in_for_the_table_only_when_it_measures() {
+        let mut child = Command::new("sleep").arg("60").spawn().unwrap();
+        let r = listed(child.id());
+        let mut s = Sampler::new();
+        crate::store::counted();
+        let live = matches!(s.tree(ProcRoot { ..r }), Reading::Measured(_));
+        let walked = crate::store::counted()[4];
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!((live, s.tree(r)), (true, Reading::Exited));
+        assert_eq!(
+            (walked, crate::store::counted()[4]),
+            (0, 1),
+            "table listings"
+        );
     }
 
     // A tick's tree and its container checks read one listing of the process table. Mutation:

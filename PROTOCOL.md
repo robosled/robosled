@@ -1558,11 +1558,14 @@ process's physical footprint; on Linux each process's `RssAnon` plus `VmSwap` fr
 `/proc/<pid>/status`, with the largest `RssShmem` among them added once, since shared memory is held
 once. A process that exits between the listing and its reading is skipped. On macOS a sampler may
 instead walk the command's descendants by parent, checking each parent link and the command's start
-time, and counting a descendant that has exited and is not reaped, as the listing does. A walk with a
-denied branch gives no sample: the system-wide listing gives it, or, where that is denied too, the
-sample is unavailable. This walk measures the command only and does not replace a system-wide
-listing for liveness, signalling or a nested run's ancestry (section 18). `mem_peak_kib` is the
-largest sum, or the rusage's `ru_maxrss` when no reading succeeded or that is larger.
+time. A denied branch makes that sample unavailable. This walk measures the command only and does
+not replace a system-wide listing for liveness, signalling or a nested run's ancestry (section 18).
+`mem_peak_kib` is the largest sum, or the rusage's `ru_maxrss` when no reading succeeded or that is
+larger.
+
+> **Implementation note.** On macOS the CLI walks a tree of up to 16 processes and lists the whole
+> table for a larger one, or when the walk cannot measure the tree. Its walk also counts a descendant
+> that has exited and is not reaped, as the listing does.
 
 The key `mem_sustained_kib` is OPTIONAL too, under the same rule. A writer that ticks (section 23.1)
 takes, at each watch tick of the shared period, that tick's sum; over every 5 consecutive ticks
