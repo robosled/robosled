@@ -37,7 +37,9 @@ like any command you type: the hook only refuses, it never approves anything.
    claude plugin install robosled@robosled
    ```
 
-   The marketplace entry serves the plugin from the release tag it names, not from `main`.
+   The marketplace entry serves the plugin from the release tag it names, not from `main`. It needs
+   Claude Code 2.1.69 or newer. Add the marketplace as shown, without a tag: the entry in a tagged
+   copy still names the release before it.
 
 There is nothing to configure: robosled learns how much memory each command needs from its past
 runs.
@@ -103,6 +105,18 @@ for a shape that is not one of the defaults says so:
   ]
 }
 ```
+
+## Your permission rules
+
+A wrapped command does not match a rule written for the bare one: before matching, Claude Code strips
+only [a fixed list of wrappers](https://code.claude.com/docs/en/permissions#process-wrappers), and
+`robosled run` is not on it.
+
+- **Allow** the wrapped command itself, such as `Bash(robosled run --restart=yes -- go test *)`.
+  Never allow `Bash(robosled run *)`: it approves any command put after it.
+- **Deny and ask** rules need two more for the wrapped form, without and with arguments: next to
+  `Bash(git push *)`, add `Bash(robosled run * git push)` and `Bash(robosled run * git push *)`. Like
+  any Bash rule, they stop the usual spelling, not every one: they are no security boundary.
 
 ## What it does not do
 

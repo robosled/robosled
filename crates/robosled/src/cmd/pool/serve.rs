@@ -13,6 +13,7 @@ use std::path::Path;
 use std::time::{Duration, Instant, SystemTime};
 
 use robosled_core::config;
+use robosled_core::store::Store;
 use robosled_sys::event::{Event, EventLoop};
 use robosled_sys::signal::SIGKILL;
 use robosled_sys::spawn::{Child, Exit, Group, Search, SpawnSpec, kill_group};
@@ -68,6 +69,9 @@ pub fn run(io: &mut Io) -> ExitStatus {
     let Ok(paths) = config::paths() else {
         return say(io, &nonce, &withdrawn("state"));
     };
+    // Made here with the store's own mode: what makes `pool/` would give it the umask's, which
+    // every run on this machine refuses. Any other fault the proxy meets again, and names.
+    let _ = Store::open(&paths.state_dir);
     let corner = Corner::new(&paths.state_dir);
     if let Err(e) = corner.evict(SystemTime::now()) {
         let _ = io.err(&format!("robosled: pool-serve: eviction: {e}"));

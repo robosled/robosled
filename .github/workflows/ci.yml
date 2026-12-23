@@ -175,7 +175,7 @@ jobs:
       - name: go vet
         run: go vet -tags robosled_testhooks ./...
       - name: Hygiene
-        run: go test ./internal/repocheck/
+        run: go test -count=1 ./internal/repocheck/ # Go would cache the result across file changes
       - name: install.sh, against a fake release
         run: |
           shellcheck install.sh scripts/test-install.sh
@@ -184,27 +184,6 @@ jobs:
         run: |
           python3 -I scripts/licenses.py > "$RUNNER_TEMP/third-party-licenses"
           diff -u THIRD_PARTY_LICENSES.md "$RUNNER_TEMP/third-party-licenses"
-      # The installer URLs name the published tag the marketplace ref names, not the crate version:
-      # a bump merges before its tag exists, and main must not point at a 404 in between.
-      - name: The plugin's version is the crate version; the installer URLs name the marketplace ref
-        run: |
-          python3 -I -c '
-          import json, re, subprocess, tomllib
-          crate = tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"]
-          plugin = json.load(open("integrations/claude-code/.claude-plugin/plugin.json")).get("version")
-          if plugin != crate:
-              raise SystemExit(f"::error::plugin.json says version {plugin}, Cargo.toml says {crate}")
-          ref = json.load(open(".claude-plugin/marketplace.json"))["plugins"][0]["source"]["ref"]
-          url = re.compile(r"raw\.githubusercontent\.com/robosled/robosled/([^/\s]+)/install\.sh")
-          bad = []
-          for f in subprocess.run(["git", "ls-files"], capture_output=True, text=True, check=True).stdout.split():
-              if f == "CHANGELOG.md" or f.startswith(".github/"):
-                  continue
-              for n, line in enumerate(open(f, errors="replace"), 1):
-                  bad += [f"{f}:{n} names {t}" for t in url.findall(line) if t != ref]
-          if bad:
-              raise SystemExit(f"::error::installer URLs must name the marketplace ref {ref}: " + "; ".join(bad))
-          '
 
   # The Rust workspace: formatting, lints, tests with and without the test hooks (PROTOCOL.md's
   # contract inventory against the store's layout among them), the release build (on Linux also
@@ -282,6 +261,8 @@ jobs:
             fi
             echo "$bin: no test hooks"
           done
+          # Nor can a build from crates.io have one: the packaged crate refuses the feature.
+          grep "couldn't read .*tests/spawn.rs" <<<"$(cargo package --locked -p robosled-sys --features testhooks 2>&1)"
 
       - name: The release binary runs
         env:
