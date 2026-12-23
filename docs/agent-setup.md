@@ -68,6 +68,8 @@ For Gemini CLI, merge this into `~/.gemini/settings.json`; to remove it, delete 
 }
 ```
 
+Gemini CLI skips this hook, without a message, in a folder you have not trusted.
+
 For Copilot CLI, save this as `~/.copilot/hooks/robosled.json` (`$COPILOT_HOME/hooks/` when that is
 set); to remove it, delete the file:
 
@@ -94,6 +96,11 @@ set); to remove it, delete the file:
 Keep `|| true`: both programs can deny a shell command when its hook fails, so without it a missing
 `python3` or a moved clone could block every one. For the same reason, do not install the Claude Code
 plugin in Copilot CLI: its command has no such guard.
+
+To check the hook, ask the agent to run `cargo test` in an empty folder (one you trust, for Gemini CLI).
+A working hook refuses it with a message that starts with `robosled:`. If the command runs instead, the
+hook does not work: remove it, and please open an issue. The hook refuses a command once per session, so
+check again in a new one.
 
 ## The skill
 
