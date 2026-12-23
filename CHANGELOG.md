@@ -22,6 +22,8 @@ release could change anything, and this file says what it changed.
 
 - The hook no longer refuses a call that Codex only reviews: that used up the one refusal, and the
   real call after it ran unguarded.
+- `robosled quiet` and `robosled no-stop` on a machine where nothing has run no longer speak only of
+  waiting tickets: a running job can be marked too.
 
 ## v1.0.2 (2026-12-17)
 

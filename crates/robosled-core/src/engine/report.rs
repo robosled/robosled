@@ -541,7 +541,7 @@ impl Engine {
             mode: cfg.as_ref().map_or(Mode::default(), |c| c.mode),
             configured: cfg.as_ref().ok().and_then(|c| c.configured),
             enforce_round_live: !d.observed && live.iter().any(listed),
-            next_victim: fresh
+            next_victim: (fresh && full)
                 .then(|| stop_preview(d, &watch.holds, &live, Mib(1), HostNs(host_now)))
                 .and_then(|stop| stop.into_iter().next()),
             learning: (watch.holds.iter())
@@ -716,6 +716,14 @@ mod tests {
         for (name, n, victim, exited, alive, want) in [
             ("a live victim", 4000, true, false, Some(true), true),
             ("pid 1", 1, true, false, Some(true), false),
+            (
+                "pid 2, the least a run can have",
+                2,
+                true,
+                false,
+                Some(true),
+                true,
+            ),
             ("no victim", 4000, false, false, Some(true), false),
             ("command exited", 4000, true, true, Some(true), false),
             ("owner gone", 4000, true, false, Some(false), false),
@@ -945,6 +953,10 @@ mod tests {
         };
         let w = crate::store::watch::WatchState {
             sampled_ns: now,
+            detector: crate::watch::Detector {
+                level: Level::Floor,
+                ..Default::default()
+            },
             holds: published.iter().map(|(n, _)| job(n)).collect(),
             ..Default::default()
         };
@@ -959,6 +971,10 @@ mod tests {
         let snap = ok(e.snapshot(Some(&mut Sampler::new()), clock));
         assert_eq!((snap.live.len(), snap.watch.fresh), (2, true));
         assert_eq!(snap.watch.learning, 1);
+        // Without a sampler the live holds are not read, so the oldest, which a round spares,
+        // is unknown: no victim is named. Mutation: name one all the same.
+        let bare = ok(e.snapshot(None, clock));
+        assert_eq!((bare.watch.fresh, bare.watch.next_victim), (true, None));
     }
 
     /// A listing of N tickets opens `queue/` once, not N + 1 times. Mutation: read each ticket

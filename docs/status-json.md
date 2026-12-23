@@ -166,7 +166,7 @@ The watchdog, from the newest shared sample.
 | `no_stop` | bool | marked with `robosled no-stop`: no stop round lists it |
 | `footprint_mib` | int | what its run last measured |
 | `stops` | int | how many times it was stopped |
-| `owner_exited` | bool | the owner exited while a descendant that inherited the hold's descriptor keeps the reservation; false also when the process table could not be read; true for a `pid` of 0 or 1, never a run's |
+| `owner_exited` | bool | the owner exited while a descendant that inherited the hold's descriptor keeps the reservation, or the `pid` is 0 or 1, never a run's; always false when the process table could not be read |
 | `container` | bool | present and true for container work, whose containers' memory is not measured |
 | `no_cpu_s` | int | present once its tree has used next to no CPU for 30 minutes: for how long, in s |
 | `typical_s` | int | the label's typical run time; 0 when unknown |

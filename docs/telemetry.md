@@ -120,7 +120,7 @@ Written once the ticket is published; an enqueue that fails writes nothing.
 |---|---|
 | `ticket` | the ticket's name in `queue/` |
 | `need_mib` | what it asks for |
-| `need_source` | where the need came from: `flag`, `pin`, `learned`, `cold`, `container`, `restart_peak` |
+| `need_source` | where the need came from: `flag`, `pin`, `learned`, `cold`, `container`, `restart_peak` (a stopped run's return: the largest of the peak it reached, the need it had and, when that was learned, its label's need by peaks alone) |
 | `real_memory` | a container request, judged against the real free memory |
 | `typical_s` | the label's typical run time, 0 unknown |
 | `oversized` | the need is above what the machine has beyond what admission keeps free |

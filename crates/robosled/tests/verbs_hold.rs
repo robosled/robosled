@@ -248,13 +248,13 @@ fn each_command_refuses_a_fresh_machine_a_held_section_and_another_format() {
         (
             "quiet",
             vec!["quiet", id],
-            "so no ticket is waiting",
+            "so nothing is waiting or running",
             "nothing was changed",
         ),
         (
             "no-stop --off",
             vec!["no-stop", id, "--off"],
-            "so no ticket is waiting",
+            "so nothing is waiting or running",
             "nothing was changed",
         ),
         (

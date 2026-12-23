@@ -270,7 +270,8 @@ Directory listings are bounded: a directory holds at most 65 536 entries. A read
 more than 65 537 entries of one directory, and a directory with more than 65 536 is a state error.
 Publishing into a directory that already holds 65 536 entries is a state error. Entries that do not
 match the grammar of their directory (section 7.1) are ignored and counted (`status` reports the
-count); they are never removed except by reconciliation's rules (section 10.4).
+count, which leaves out `quiet/` and `nostop/`); they are never removed except by reconciliation's
+rules (section 10.4).
 
 The directory is not a cache: liveness is decided by locks. Deleting or resetting `$S` while any
 client is live loses the reservations of its holds and is not supported. The CLI's `doctor
@@ -659,8 +660,8 @@ reader brings one to the present by adding the sample's age, `host_now = sample.
 − sampled_ns)`.
 
 > **Implementation note.** The CLI leaves `sample.host.psi_some_us`, `vm_volume_free_mib` and
-> `mem_available_mib` out where the platform does not report them, and writes no
-> `sample.jobs[].label`, `sample.jobs[].need_mib` or `sample.live`, which no client needs.
+> `mem_available_mib` out where the platform does not report them, writes `sample.live` only while a
+> hold is live, and writes no `sample.jobs[].label` or `sample.jobs[].need_mib`, which no client needs.
 
 ### 7.12 Order override
 
