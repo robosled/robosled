@@ -18,6 +18,11 @@ release could change anything, and this file says what it changed.
 
 - The `testhooks` feature, which is for this repository's tests, no longer builds from crates.io.
 
+### Fixed
+
+- The hook no longer refuses a call that Codex only reviews: that used up the one refusal, and the
+  real call after it ran unguarded.
+
 ## v1.0.2 (2026-12-17)
 
 ### Added

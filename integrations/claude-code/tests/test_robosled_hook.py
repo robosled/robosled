@@ -206,6 +206,14 @@ class Responding(unittest.TestCase):
         self.assertIn("\nrobosled run --restart=yes -- cargo test\n", decision["permissionDecisionReason"])
         self.assertIsNone(self.respond(payload("cargo test", codex=True)))
 
+    def test_a_codex_review_of_a_recorded_call_is_no_refusal(self) -> None:
+        """Codex marks a review of a recorded call, which runs nothing, with `review_only`. Mutation:
+        ignore the field -> the review is refused and the real call after it passes unrefused."""
+        real = payload("cargo test", codex=True)
+        review = json.dumps({**json.loads(real), "review_only": True})
+        self.assertIsNone(self.respond(review))
+        self.assertIsNotNone(self.respond(real))
+
     def test_the_refusal_says_when_to_choose_no(self) -> None:
         """Mutation: drop the `--restart=no` advice from the reason -> red."""
         reason = self.reason("go test ./...")
