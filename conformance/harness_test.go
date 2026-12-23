@@ -686,15 +686,16 @@ func (p *Proc) hookPath(point, suffix string) string {
 	return filepath.Join(p.env.HookDir, fmt.Sprintf("%d.%s.%s", p.pid, point, suffix))
 }
 
-// paused reports that p waits at point and has not been released: the .reached file exists
-// and the .go file does not (Point removes .reached before .go, so this never matches an
-// occurrence that is already released).
+// paused reports that p waits at point and has not been released: the .go file does not exist
+// and the .reached file does. It looks in that order: p removes .reached before .go, so once .go
+// is gone a .reached is a later occurrence's. The other way round, p can remove both between the
+// two looks, and a release written for the occurrence it has left lets the next one pass unseen.
 func (p *Proc) paused(point string) bool {
-	if _, err := os.Stat(p.hookPath(point, "reached")); err != nil {
+	if _, err := os.Stat(p.hookPath(point, "go")); !errors.Is(err, os.ErrNotExist) {
 		return false
 	}
-	_, err := os.Stat(p.hookPath(point, "go"))
-	return errors.Is(err, os.ErrNotExist)
+	_, err := os.Stat(p.hookPath(point, "reached"))
+	return err == nil
 }
 
 // WaitReached waits until p is paused at point.
