@@ -101,6 +101,7 @@ jobs:
         env:
           CODEX_HOME: ${{ runner.temp }}/codex
         run: |
+          mkdir -p "$CODEX_HOME" # Codex refuses one that does not exist.
           codex plugin marketplace add robosled/robosled
           codex plugin add robosled@robosled
           codex plugin list --json | tee "$RUNNER_TEMP/codex.json"
