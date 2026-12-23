@@ -716,6 +716,20 @@ fn say<T>(line: &str) -> Option<T> {
 mod tests {
     use super::*;
 
+    /// A stream that always has more is left after `TURN_READS` reads, still open, so the wait steps
+    /// on. Mutations: read until a read would wait; say at the bound that the stream has ended.
+    #[test]
+    fn endless_stream_is_left_open() {
+        let zero = std::fs::File::open("/dev/zero").unwrap();
+        let mut stream = Some(PipeReader::from(std::os::fd::OwnedFd::from(zero)));
+        let mut reads = 0;
+        let ended = drain(&mut stream, |_| {
+            reads += 1;
+            assert!(reads <= TURN_READS);
+        });
+        assert_eq!((ended, reads, stream.is_some()), (false, TURN_READS, true));
+    }
+
     /// The confirm test's rows, `d` = `d_there − d_here`, unknown on either side 0: a peer ships in
     /// 1 s when prepared or with no `prepare`, else in 120 s; with `W_here` unknown the run must
     /// have waited 60 s; a forced start passes. Mutations: drop the 60 s floor (the 30 s row

@@ -22,7 +22,7 @@ const SSH: &str = "#!/bin/sh\nd=$(dirname \"$0\")\ncat > \"$d/stdin\"\nexit \"$(
 /// The names a snapshot leaves on this machine, at the top and deeper, in git's order.
 const SECRETS: &str = ".ENV.Prod .env .env.local .envs/prod/db .netrc .npmrc KEY.PEM a/.env.prod \
                        a/.netrc a/b/.npmrc a/b/id_ed25519.pub a/b/x.pem a/x.key a/x.p12 id_rsa \
-                       keys.pem/a/inner x.key x.pem";
+                       x.key x.pem";
 
 /// A home whose `ssh` is the stand-in.
 fn home(name: &str) -> Home {
@@ -139,9 +139,9 @@ fn snapshot_leaves_index_and_head() {
     assert_eq!(files(&r, &s.commit), ".gitignore\na\nd/new");
 }
 
-/// Each secret-looking name, at the top and deeper, in any case, what is in a directory of such a
-/// name, and an ignored one stay here, and a name that only looks alike travels. Mutations: drop the
-/// excludes; drop `icase`; drop the directories' patterns.
+/// Each secret-looking name, at the top and deeper, in any case, what is in an `.env*` directory,
+/// and an ignored one stay here, and a name that only looks alike travels. Mutations: drop the
+/// excludes; drop `icase`; drop the directories' pattern.
 #[test]
 fn secret_names_left_out_and_named() {
     let h = home("secrets");
@@ -166,42 +166,22 @@ fn secret_names_left_out_and_named() {
     assert_eq!(tree, ".gitignore\na/key.pem.txt\na/monkey.js\nenv.txt");
 }
 
-/// An edit of a tracked file in a directory of a secret-looking name travels: a peer never runs a
-/// stale source. Mutation: exclude the wider
-/// names from the `add`, and `id_map/a` arrives as it was committed.
+/// The wider names keep back only what is untracked: an edit of a tracked `ID_Table.java` travels,
+/// and so does all of `id_map/`, a new file too, so a peer never runs a stale or partial source.
+/// Mutations: `icase` in the `add`'s own excludes; the names' patterns for directories.
 #[test]
-fn tracked_edit_in_a_secret_named_directory_travels() {
-    let h = home("tracked-dir");
+fn source_with_a_secret_looking_name_travels() {
+    let h = home("alike-source");
     let r = h.repo();
-    write(&r, &[("id_map/a", "1"), ("id_map/gone", "")]);
+    write(&r, &[("ID_Table.java", "1"), ("id_map/a", "1")]);
     commit(&r);
-    write(&r, &[("id_map/a", "2")]);
-    std::fs::remove_file(r.join("id_map/gone")).unwrap();
+    let now = [("ID_Table.java", "2"), ("id_map/a", "2"), ("id_map/b", "2")];
+    write(&r, &now);
     let (code, err, shipped) = stage(&h, &r, &[]);
     assert_eq!(code, 0, "{err}");
     let commit = shipped.unwrap().commit;
-    assert_eq!(git(&r, &["show", &format!("{commit}:id_map/a")]), "2");
-    assert_eq!(files(&r, &commit), "id_map/a");
-}
-
-/// An edit of a tracked secret-looking file stays here in any case: the index's content travels.
-/// Mutation: exclude tracked ones without `icase`, and the edit of `KEY.PEM` travels.
-#[test]
-fn tracked_secret_edit_stays() {
-    let h = home("tracked-secret");
-    let r = h.repo();
-    write(&r, &[("KEY.PEM", "1"), ("id_a", "1")]);
-    commit(&r);
-    write(&r, &[("KEY.PEM", "2"), ("id_a", "2")]);
-    let (code, err, shipped) = stage(&h, &r, &[]);
-    assert_eq!(code, 0, "{err}");
-    let commit = shipped.unwrap().commit;
-    for name in ["KEY.PEM", "id_a"] {
-        assert_eq!(
-            git(&r, &["show", &format!("{commit}:{name}")]),
-            "1",
-            "{name}"
-        );
+    for (name, body) in now {
+        assert_eq!(git(&r, &["show", &format!("{commit}:{name}")]), body);
     }
 }
 

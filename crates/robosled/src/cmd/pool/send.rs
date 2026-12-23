@@ -31,8 +31,8 @@ use crate::text::{duration_text, escaped};
 const GIT_DEADLINE: Duration = Duration::from_secs(2);
 /// The longest one `git` building a snapshot or a pack may take.
 const BUILD_DEADLINE: Duration = Duration::from_secs(600);
-/// The secret-looking names a snapshot leaves out, at any depth and in any case, with what is
-/// untracked in a directory of such a name.
+/// The secret-looking names a snapshot leaves out, at any depth: tracked ones as spelt here, untracked
+/// ones in any case, with what is untracked in an `.env*` directory.
 const SECRETS: [&str; 7] = [
     ".env*", ".npmrc", ".netrc", "*.pem", "*.key", "id_*", "*.p12",
 ];
@@ -54,7 +54,7 @@ const IDENTITY: [(&str, &str); 6] = [
 ];
 
 /// The caller's working tree as a commit on top of its `HEAD`, the directory's prefix in it, and
-/// the untracked files it left here.
+/// the untracked files and `.env*` directories it left here.
 pub struct Snapshot {
     pub commit: String,
     pub left_out: Vec<String>,
@@ -141,24 +141,29 @@ pub fn snapshot(dir: &Path, corner: &Path) -> Result<Snapshot, NotSendable> {
     let env = [("GIT_INDEX_FILE", index.as_os_str())];
     // Secret-name filter: warns, never refuses; adversary, an honest unignored secret file;
     // anchor, this temporary index; a committed secret passes it.
-    let names = SECRETS.map(|n| [format!("**/{n}"), format!("**/{n}/**")]);
-    let names = names.concat().into_iter();
-    let names: Vec<_> = names.map(|n| format!(":(top,glob,icase){n}")).collect();
-    let others = "ls-files -z --others --exclude-standard --full-name --";
-    let others = others.split(' ').chain(names.iter().map(String::as_str));
-    let built = git(dir, &others.collect::<Vec<_>>(), &env, end).and_then(|left_out| {
-        // Those files one by one, not the wider names: an edit of a tracked file in `id_map/`,
-        // left out, would run stale there. On stdin, as they may be more than argv holds.
-        let tracked = SECRETS.map(|name| format!(":(top,exclude,glob,icase)**/{name}\0"));
-        let files = left_out.split_terminator('\0');
-        let files = files.map(|file| format!(":(top,exclude,literal){file}\0"));
-        let paths = format!(":/\0{}{}", tracked.concat(), files.collect::<String>());
+    let others = |paths: &[&str]| {
+        let list = "ls-files -z --others --exclude-standard --full-name --no-empty-directory";
+        let list: Vec<_> = list.split(' ').collect();
+        git(dir, &[&list, paths].concat(), &env, end)
+    };
+    let built = (|| {
+        let names = SECRETS.map(|name| format!(":(top,glob,icase)**/{name}"));
+        let not_within = ["--", ":(top,exclude,glob,icase)**/.env*/**"];
+        let mut left_out = others(&[&not_within[..], &names.each_ref().map(|n| &**n)].concat())?;
+        // A directory with nothing tracked once, not its files: `.env/` may be a virtualenv.
+        left_out += &others(&["--directory", "--", ":(top,glob,icase)**/.env*/**"])?;
+        // Tracked names as they are spelt, untracked ones as listed, on stdin: a wider pattern would
+        // keep the edit of a tracked `ID_Table.java` here, and it would run stale there.
+        let tracked = SECRETS.map(|name| format!(":(top,exclude,glob)**/{name}\0"));
+        let untracked = left_out.split_terminator('\0');
+        let untracked = untracked.map(|path| format!(":(top,exclude,literal){path}\0"));
+        let paths = format!(":/\0{}{}", tracked.concat(), untracked.collect::<String>());
         let add = ["add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"];
         let io = (Input::Bytes(paths.as_bytes()), Output::Captured);
         let left = end.saturating_duration_since(Instant::now());
         git_in(dir, &add, &env, io, left).ok()?;
         Some((left_out, git(dir, &["write-tree"], &env, end)?))
-    });
+    })();
     let _ = fs::remove_file(&index);
     let (left_out, tree) = built.ok_or(failed)?;
     let identity = IDENTITY.map(|(name, value)| (name, OsStr::new(value)));
@@ -499,7 +504,7 @@ fn relay(
         }
     }
     let verdict = trailer.and_then(|t| Verdict::parse_trailer(&t, &s.nonce));
-    Ok(verdict.filter(|_| end.is_some_and(|mark| !mark.is_empty())))
+    Ok(verdict.filter(|_| end.is_some()))
 }
 
 /// `corner/out/`, made when absent, every file in it older than an hour removed first.

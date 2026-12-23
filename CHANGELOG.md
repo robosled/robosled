@@ -17,8 +17,8 @@ release could change anything, and this file says what it changed.
 ### Fixed
 
 - A run sent to another machine of the pool now leaves untracked secret-looking files on this one in
-  any letter case (`KEY.PEM`), and those in a directory with such a name (`.envs/prod/db`), and names
-  them. Before, they travelled without a word.
+  any letter case (`KEY.PEM`), and an untracked `.env*` directory (`.envs/`), and names them. Before,
+  they travelled without a word. Sending a run now needs git 2.25 or newer on this machine.
 - A run in a git directory that a repository carries among its files is no longer offered to the
   pool, and git no longer reads that directory's configuration for it (git 2.38 or newer).
 - The first offer to a machine where Robosled had never run made its state directory with the umask's
