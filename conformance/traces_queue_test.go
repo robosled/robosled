@@ -777,6 +777,8 @@ func TestOversizeRunsAlone(t *testing.T) {
 	e.WaitHold("X", startWait)
 	o := e.Run("O", "--mem", "2048M")
 	e.WaitTicket("O")
+	// Its ticket is there before its first waiting line, which O never prints once X is gone.
+	e.Eventually(startWait, "O says it waits", func() bool { return strings.Contains(o.Stderr(), "waiting for") })
 	noHold(t, e, "O", "O ran beside X")
 	e.ReleaseChild("X")
 	x.ExitCode(0)
