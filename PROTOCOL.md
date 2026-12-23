@@ -1555,12 +1555,13 @@ know, and a reader treats an absent key as unknown. A writer that samples reads 
 of the command and every descendant every 1 s while the command runs, and sums it: on macOS each
 process's physical footprint; on Linux each process's `RssAnon` plus `VmSwap` from
 `/proc/<pid>/status`, with the largest `RssShmem` among them added once, since shared memory is held
-once. A process that exits between the listing and its reading is skipped. On macOS, if the
-system-wide listing is denied, a sampler may instead walk the command's descendants by parent,
-checking each parent link and the command's start time. A denied branch makes that sample
-unavailable. This walk measures the command only and does not replace a system-wide listing for
-liveness, signalling or a nested run's ancestry (section 18). `mem_peak_kib` is the largest sum, or
-the rusage's `ru_maxrss` when no reading succeeded or that is larger.
+once. A process that exits between the listing and its reading is skipped. On macOS a sampler may
+instead walk the command's descendants by parent, checking each parent link and the command's start
+time, and counting a descendant that has exited and is not reaped, as the listing does. A walk with a
+denied branch gives no sample: the system-wide listing gives it, or, where that is denied too, the
+sample is unavailable. This walk measures the command only and does not replace a system-wide
+listing for liveness, signalling or a nested run's ancestry (section 18). `mem_peak_kib` is the
+largest sum, or the rusage's `ru_maxrss` when no reading succeeded or that is larger.
 
 The key `mem_sustained_kib` is OPTIONAL too, under the same rule. A writer that ticks (section 23.1)
 takes, at each watch tick of the shared period, that tick's sum; over every 5 consecutive ticks

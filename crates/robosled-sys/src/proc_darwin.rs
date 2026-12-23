@@ -124,8 +124,10 @@ impl ProcTable {
 
 /// A sandbox may deny KERN_PROC_ALL but allow reads of a command and its children.
 /// Walk parent links, not process groups: a worker can create a group of its own.
-/// A denied read fails the listing. Only a child that is gone or left this parent is skipped.
-pub fn command_tree(root: i32) -> io::Result<Vec<ProcEntry>> {
+/// A denied read fails the listing, and so does a tree of more than `most` processes: each one
+/// costs a pass of the kernel over its process list. Only a child that is gone or left this parent
+/// is skipped; one that exited and is not reaped is listed, as the whole table lists it.
+pub fn command_tree(root: i32, most: usize) -> io::Result<Vec<ProcEntry>> {
     let mut entries = Vec::from_iter(walked(root)?);
     let mut seen = std::collections::HashSet::from([root]);
     let mut children = vec![0; 32];
@@ -138,6 +140,9 @@ pub fn command_tree(root: i32) -> io::Result<Vec<ProcEntry>> {
                 && let Some(row) = walked(child)?
                 && row.ppid == pid
             {
+                if entries.len() >= most {
+                    return Err(invalid("a larger tree"));
+                }
                 entries.push(row);
             }
         }
@@ -145,9 +150,9 @@ pub fn command_tree(root: i32) -> io::Result<Vec<ProcEntry>> {
     Ok(entries)
 }
 
-/// pid's entry from its BSD info; `None` when it is gone.
+/// pid's entry from its BSD info; `None` when it is gone and reaped.
 fn walked(pid: i32) -> io::Result<Option<ProcEntry>> {
-    let raw = match bsdinfo(pid) {
+    let raw = match bsdinfo(pid, OR_ZOMBIE) {
         Err(e) if e.raw_os_error() == Some(libc::ESRCH) => return Ok(None),
         raw => raw?,
     };
@@ -244,7 +249,7 @@ fn libproc(call: impl FnOnce() -> c_int) -> io::Result<usize> {
 
 /// `proc_pidinfo` of `flavor` into `buf`; an empty `buf` is passed as a null pointer, which asks
 /// for the size the answer needs.
-fn pidinfo<T: Plain>(pid: i32, flavor: c_int, buf: &mut [T]) -> io::Result<usize> {
+fn pidinfo<T: Plain>(pid: i32, flavor: c_int, arg: u64, buf: &mut [T]) -> io::Result<usize> {
     let size = c_int::try_from(size_of_val(buf)).map_err(|_| invalid("proc_pidinfo buffer"))?;
     let p = if buf.is_empty() {
         ptr::null_mut()
@@ -253,7 +258,7 @@ fn pidinfo<T: Plain>(pid: i32, flavor: c_int, buf: &mut [T]) -> io::Result<usize
     };
     // SAFETY: p is null (a size query) or buf's live, exclusively borrowed memory of size bytes,
     // the most the kernel writes, and every bit pattern is a valid T (Plain).
-    libproc(|| unsafe { libc::proc_pidinfo(pid, flavor, 0, p, size) })
+    libproc(|| unsafe { libc::proc_pidinfo(pid, flavor, arg, p, size) })
 }
 
 /// `proc_pid_rusage` of flavor 4 or 6 into `buf`.
@@ -357,11 +362,16 @@ const _: () =
 // SAFETY: a #[repr(C)] struct of integers and byte arrays only.
 unsafe impl Plain for ProcBsdinfo {}
 
+/// `PROC_PIDTBSDINFO`'s argument: a live process alone, or also one that exited and is not reaped.
+#[cfg(test)]
+const LIVE: u64 = 0;
+const OR_ZOMBIE: u64 = 1;
+
 /// pid's `struct proc_bsdinfo`, read whole through `proc_pidinfo(PROC_PIDTBSDINFO)`; a shorter
 /// answer is an error.
-fn bsdinfo(pid: i32) -> io::Result<ProcBsdinfo> {
+fn bsdinfo(pid: i32, which: u64) -> io::Result<ProcBsdinfo> {
     let mut info = [ProcBsdinfo::default()];
-    if pidinfo(pid, libc::PROC_PIDTBSDINFO, &mut info)? != size_of::<ProcBsdinfo>() {
+    if pidinfo(pid, libc::PROC_PIDTBSDINFO, which, &mut info)? != size_of::<ProcBsdinfo>() {
         return Err(invalid("short BSD info answer"));
     }
     let [info] = info;
@@ -410,7 +420,7 @@ pub fn proc_coalition(pid: i32) -> io::Result<Option<u64>> {
         coalition_id: [0; 2],
         _reserved: [0; 3],
     }];
-    if pidinfo(pid, PROC_PIDCOALITIONINFO, &mut info)? != size_of::<CoalitionInfo>() {
+    if pidinfo(pid, PROC_PIDCOALITIONINFO, 0, &mut info)? != size_of::<CoalitionInfo>() {
         return Err(invalid("short coalition answer"));
     }
     let [
@@ -458,7 +468,7 @@ pub fn holds_unix_socket_to(pid: i32, basename: &[u8]) -> io::Result<bool> {
     const PROC_PIDFDSOCKETINFO: c_int = 3;
     const SOCKINFO_UN: i32 = 3;
     const FDINFO_SIZE: usize = size_of::<libc::proc_fdinfo>();
-    let need = pidinfo::<libc::proc_fdinfo>(pid, PROC_PIDLISTFDS, &mut [])?;
+    let need = pidinfo::<libc::proc_fdinfo>(pid, PROC_PIDLISTFDS, 0, &mut [])?;
     let mut fds = vec![
         libc::proc_fdinfo {
             proc_fd: 0,
@@ -466,7 +476,7 @@ pub fn holds_unix_socket_to(pid: i32, basename: &[u8]) -> io::Result<bool> {
         };
         need / FDINFO_SIZE
     ];
-    let got = pidinfo(pid, PROC_PIDLISTFDS, &mut fds)? / FDINFO_SIZE;
+    let got = pidinfo(pid, PROC_PIDLISTFDS, 0, &mut fds)? / FDINFO_SIZE;
     let mut s = SocketFdInfo {
         _a: [0; 256],
         soi_kind: 0,
@@ -570,7 +580,7 @@ mod tests {
             .expect("worker pid");
         let worker: i32 = line.trim().parse().expect("worker pid");
         let me = std::process::id().cast_signed();
-        let entries = command_tree(me);
+        let entries = command_tree(me, usize::MAX);
         drop(child.stdin.take());
         child.wait().expect("wait");
         let entries = entries.expect("listing");
@@ -580,6 +590,48 @@ mod tests {
                 .any(|e| e.pid == worker && e.ppid == pid(&child))
         );
         assert!(entries.iter().any(|e| e.pid == pid(&child) && e.ppid == me));
+    }
+
+    /// A sleep that never reaps its exited child: the walk gives the rows the whole table gives,
+    /// the exited child's among them, whose CPU time still counts; and a tree larger than asked for
+    /// is an error. Mutations: read BSD info without zombies (argument 0), and the child is missing;
+    /// drop the size check, and the walk of 2 under a limit of 1 succeeds.
+    #[test]
+    fn the_walk_gives_the_tables_rows_an_unreaped_child_included() {
+        let mut child = Command::new("/bin/sh")
+            .args(["-c", "/usr/bin/true & exec sleep 30"])
+            .spawn()
+            .expect("spawn shell");
+        let root = pid(&child);
+        let row = |e: &ProcEntry| (e.pid, e.ppid, e.uid, e.start_ns, e.name, e.name_len);
+        let mut table = ProcTable::new();
+        let mut got = (Vec::new(), Vec::new());
+        for _ in 0..200 {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            let all = table.refresh().expect("listing");
+            let of = all.iter().filter(|e| e.pid == root || e.ppid == root);
+            let mut listed: Vec<_> = of.map(row).collect();
+            let walk = command_tree(root, 2).expect("walk");
+            let mut walked: Vec<_> = walk.iter().map(row).collect();
+            listed.sort_unstable();
+            walked.sort_unstable();
+            got = (walked, listed);
+            // The child has exited once it has no BSD info but its zombie's.
+            let gone = |e: &ProcEntry| e.ppid == root && bsdinfo(e.pid, LIVE).is_err();
+            if all.iter().any(gone) {
+                break;
+            }
+        }
+        let over = command_tree(root, 1);
+        child.kill().expect("kill");
+        child.wait().expect("wait");
+        assert_eq!(got.1.len(), 2, "sleep and its exited child: {:?}", got.1);
+        assert_eq!(got.0, got.1);
+        assert!(
+            over.is_err(),
+            "a limit of 1 gave {} rows",
+            over.unwrap().len()
+        );
     }
 
     const CHILD_ENV: &str = "ROBOSLED_SYS_TEST_TOUCH_64_MIB";

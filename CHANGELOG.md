@@ -17,6 +17,10 @@ release could change anything, and this file says what it changed.
 ### Changed
 
 - The `testhooks` feature, which is for this repository's tests, no longer builds from crates.io.
+- On macOS a run reads a command of up to 16 processes without listing every process of the machine.
+  On an idle MacBook Air that halved Robosled's own CPU time per run and took about 0.9 MiB off its
+  memory. `PROTOCOL.md` section 20 now allows this walk everywhere, not only where a sandbox denies
+  the listing; what a run measures does not change.
 
 ## v1.0.2 (2026-12-17)
 
