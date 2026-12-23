@@ -61,9 +61,18 @@ pub enum Reading<T> {
     Exited,
 }
 
+/// The most processes of a command's tree that macOS walks from the root instead of listing the
+/// whole table. Walking 16 cost under half of a listing among 970 processes, and each further one
+/// adds to it.
+pub const SMALL_TREE: usize = 16;
+
 /// The process table could not be listed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ListingFailed;
+
+/// A listing's tree, with its processes by ascending pid and whether one of them runs a container
+/// program.
+type Listed = (Reading<Tree>, (Vec<i32>, bool));
 
 /// Lists the process table into a buffer it keeps. In a test build the reading `FailListing`
 /// makes the next N listings fail: the sampler counts the listings it failed and fails another
@@ -97,8 +106,13 @@ impl Sampler {
         self.listing().map_err(|_| ListingFailed)
     }
 
+    /// Whether the next listing is to fail, as `FailListing` says.
+    fn injected(&self) -> bool {
+        (self.fail_listing)().is_some_and(|n| self.failed < n)
+    }
+
     fn listing(&mut self) -> std::io::Result<&[ProcEntry]> {
-        if (self.fail_listing)().is_some_and(|n| self.failed < n) {
+        if self.injected() {
             self.failed += 1;
             return Err(std::io::Error::other("injected listing failure"));
         }
@@ -109,22 +123,23 @@ impl Sampler {
     /// The footprint and times of `root` and every process below it, from one listing and one
     /// read of each process. A process that cannot be read (it exited after the listing) is
     /// skipped. The tree is kept for [`Sampler::container_client`].
+    ///
+    /// On macOS a tree whose last listing was small is walked instead, at a fraction of the cost of
+    /// the whole table; anything but a measured tree is then left to the table.
     pub fn tree(&mut self, root: ProcRoot) -> Reading<Tree> {
+        #[cfg(target_os = "macos")]
+        if self.last.0.len() <= SMALL_TREE
+            && !self.injected()
+            && let Some((tree @ Reading::Measured(_), last)) = walked(&root, SMALL_TREE)
+        {
+            self.last = last;
+            return tree;
+        }
         let (tree, last) = match self.listing() {
             Ok(procs) => tree_in(procs, &root, |pid| proc::proc_usage(pid).ok()),
             #[cfg(target_os = "macos")]
             Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
-                let Ok(procs) = proc::command_tree(root.pid.get()) else {
-                    self.last = (Vec::new(), false);
-                    return Reading::Failed;
-                };
-                let mut denied = false;
-                let (tree, last) = tree_in(&procs, &root, |pid| {
-                    let usage = proc::proc_usage(pid);
-                    denied |= matches!(&usage, Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied);
-                    usage.ok()
-                });
-                (if denied { Reading::Failed } else { tree }, last)
+                walked(&root, usize::MAX).unwrap_or((Reading::Failed, (Vec::new(), false)))
             }
             Err(_) => (Reading::Failed, (Vec::new(), false)),
         };
@@ -176,6 +191,20 @@ impl Sampler {
     }
 }
 
+/// [`tree_in`] of the processes walked from `root`, at most `most`; `Failed` when one of them may
+/// not be read, `None` when the walk failed or found more.
+#[cfg(target_os = "macos")]
+fn walked(root: &ProcRoot, most: usize) -> Option<Listed> {
+    let procs = proc::command_tree(root.pid.get(), most).ok()?;
+    let mut denied = false;
+    let (tree, last) = tree_in(&procs, root, |pid| {
+        let usage = proc::proc_usage(pid);
+        denied |= matches!(&usage, Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied);
+        usage.ok()
+    });
+    Some((if denied { Reading::Failed } else { tree }, last))
+}
+
 fn name(p: &ProcEntry) -> &[u8] {
     p.name.get(..usize::from(p.name_len)).unwrap_or_default()
 }
@@ -221,7 +250,7 @@ fn tree_in(
     procs: &[ProcEntry],
     root: &ProcRoot,
     read: impl FnMut(i32) -> Option<ProcUsage>,
-) -> (Reading<Tree>, (Vec<i32>, bool)) {
+) -> Listed {
     if !alive_in(procs, root) {
         return (Reading::Exited, (Vec::new(), false));
     }
@@ -1191,12 +1220,64 @@ mod tests {
         );
     }
 
+    /// A small tree is walked and reads what the whole table gives, the CPU time of an exited child
+    /// its parent has not reaped included; one of more than `SMALL_TREE` processes is left to the
+    /// table. Mutations: walk without zombies, and the child's time is missing; walk any size, and
+    /// the larger tree is not left.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_small_tree_is_walked_and_reads_as_the_table_gives_it() {
+        let sh = |script: &str| {
+            Command::new("/bin/sh")
+                .args(["-c", script])
+                .spawn()
+                .unwrap()
+        };
+        let spin = "i=0; while [ $i -lt 30000 ]; do i=$((i+1)); done";
+        let mut child = sh(&format!("/bin/sh -c '{spin}' & exec sleep 60"));
+        let r = listed(child.id());
+        let mut s = Sampler::new();
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        let (stepped, tabled) = loop {
+            let stepped = walked(&r, SMALL_TREE);
+            let tabled = tree_in(s.list().unwrap(), &r, |pid| proc::proc_usage(pid).ok());
+            // An exited process keeps its times and no footprint.
+            let exited = |t: &Tree| t.times.iter().any(|(p, u)| *p != r.pid && u.user_ns > 0);
+            let done = matches!(&tabled.0, Reading::Measured(t) if exited(t))
+                && proc::proc_usage(tabled.1.0[1]).is_ok_and(|u| u.footprint_kib == 0);
+            if done && stepped.as_ref() == Some(&tabled) || std::time::Instant::now() > end {
+                break (stepped, tabled);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        };
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!(tabled.1.0.len(), 2, "sleep and its exited child");
+        assert_eq!(stepped, Some(tabled));
+
+        let jobs = "sleep 60 & ".repeat(SMALL_TREE);
+        let mut child = sh(&format!("{jobs} wait"));
+        let r = listed(child.id());
+        while !matches!(s.tree(ProcRoot { ..r }), Reading::Measured(t) if t.times.len() > SMALL_TREE)
+        {
+            assert!(std::time::Instant::now() < end, "the sleeps did not start");
+        }
+        let large = walked(&r, SMALL_TREE);
+        for pid in &s.last.0 {
+            let _ = Command::new("kill").arg(pid.to_string()).status();
+        }
+        child.wait().unwrap();
+        assert_eq!(large, None);
+    }
+
     // A tick's tree and its container checks read one listing of the process table. Mutation:
     // list the table again in the container check, and two or three listings count.
     #[test]
     fn a_tick_lists_the_table_once() {
         let me = listed(std::process::id());
         let mut s = Sampler::new();
+        // As after a large tree, which macOS does not walk.
+        s.last.0 = vec![0; SMALL_TREE + 1];
         crate::store::counted();
         let tree = s.tree(ProcRoot { ..me });
         let client = (s.container_client(), s.container_client());
