@@ -29,6 +29,8 @@ macro_rules! unit {
 
 unit!(
     /// A size in MiB.
+    #[derive(serde::Serialize, serde::Deserialize)]
+    #[serde(transparent)]
     Mib(u64)
 );
 unit!(
@@ -49,6 +51,8 @@ unit!(
 );
 unit!(
     /// The host clock in nanoseconds: it never goes back and runs while the machine sleeps.
+    #[derive(serde::Serialize, serde::Deserialize)]
+    #[serde(transparent)]
     HostNs(u64)
 );
 

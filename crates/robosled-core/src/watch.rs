@@ -132,9 +132,8 @@ pub struct Rates {
 /// reached yellow with the gate open.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Point {
-    #[serde(with = "host_ns")]
     pub at_ns: HostNs,
-    #[serde(rename = "swap_used_mib", with = "mib")]
+    #[serde(rename = "swap_used_mib")]
     pub swap_used: Mib,
     pub hot: bool,
 }
@@ -144,11 +143,9 @@ pub struct Point {
 /// that last kept it, and that round's host time.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Kept {
-    #[serde(with = "host_ns")]
     pub deadline_ns: HostNs,
     pub left_s: f64,
     pub done: f64,
-    #[serde(with = "host_ns")]
     pub round_ns: HostNs,
 }
 
@@ -196,24 +193,6 @@ pub struct Detector {
     #[serde(flatten)]
     pub other: Map<String, Value>,
 }
-
-/// A unit type as `watch.json` writes it: a plain integer.
-macro_rules! as_integer {
-    ($module:ident, $unit:ident) => {
-        mod $module {
-            use super::*;
-
-            pub fn serialize<S: Serializer>(v: &$unit, s: S) -> Result<S::Ok, S::Error> {
-                s.serialize_u64(v.0)
-            }
-            pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<$unit, D::Error> {
-                u64::deserialize(d).map($unit)
-            }
-        }
-    };
-}
-as_integer!(host_ns, HostNs);
-as_integer!(mib, Mib);
 
 /// A host-clock time that may be none, which `watch.json` writes as 0.
 mod host_ns_or_none {
@@ -630,10 +609,6 @@ mod tests {
         h
     }
 
-    fn small24(user: f64, sys: f64, page: f64, normal: f64) -> RunningHold {
-        timed(user, sys, page, normal, 24)
-    }
-
     fn victim(seq: u32, arrival: i64, mib: u64, learned: bool) -> RunningHold {
         let mut h = timed(0.0, 0.0, 0.0, 0.0, mib);
         (h.name, h.arrival_ns) = (named(seq), WallNs(arrival));
@@ -774,8 +749,8 @@ mod tests {
         assert!(close(e(&[ramp.clone(), calm]), 14.0));
         assert!(close(e(&[ramp, cold]), 56.0));
         let pair = [
-            small24(16.5, 1595.1, 0.0, 0.41),
-            small24(13.3, 1443.6, 0.0, 0.207),
+            timed(16.5, 1595.1, 0.0, 0.41, 24),
+            timed(13.3, 1443.6, 0.0, 0.207, 24),
         ];
         assert_eq!(e(&pair), 0.0);
         for (mib, want) in [(0, 0.0), (100, 0.0), (127, 0.0), (128, 79.0)] {
@@ -785,7 +760,7 @@ mod tests {
         let both = e(&[big, timed(10_700.0, 0.0, 0.0, 0.1, 99)]);
         assert!(close(both, 100.0 * 2e9 * 0.56 / 12.7e9));
         let big = timed(500.0, 500.0, 0.0, 0.2, 2048);
-        assert!(close(e(&[big, small24(16.0, 1584.0, 0.0, 0.2)]), 30.0));
+        assert!(close(e(&[big, timed(16.0, 1584.0, 0.0, 0.2, 24)]), 30.0));
     }
 
     /// Mutation: drop the busy floor, and the idle pair is yellow at once.
@@ -811,8 +786,8 @@ mod tests {
         assert_eq!(f.levels(2, &[job(0.5, 0.25)])[1], Level::Yellow);
         let big = sized(job(0.45, 0.2), 2048);
         for small in [
-            small24(20.0, 1980.0, 0.0, 0.2),
-            small24(100.0, 9900.0, 0.0, 0.2),
+            timed(20.0, 1980.0, 0.0, 0.2, 24),
+            timed(100.0, 9900.0, 0.0, 0.2, 24),
         ] {
             let levels = feed().levels(3, &[big.clone(), small]);
             assert_eq!(levels[2], Level::Yellow);
@@ -973,7 +948,7 @@ mod tests {
         ];
         let mut f = feed();
         for (gate, mu, ms, pu, ps, pw) in ticks {
-            let holds = [small24(mu, ms, 0.0, 0.41), small24(pu, ps, pw, 0.207)];
+            let holds = [timed(mu, ms, 0.0, 0.41, 24), timed(pu, ps, pw, 0.207, 24)];
             assert_eq!(f.step(gate, &holds), Level::Green);
             assert_eq!(f.d.bucket, 0.0);
         }
