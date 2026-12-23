@@ -1,0 +1,1 @@
+ {"pool":2,"nonce":"0123456789abcdef0123456789abcdef","caller":"mac-mini","repo":"app-0123456789ab","label":"unit","argv":["go","test"],"subdir":"a/b","restart":"yes","mem_mib":2048,"timeout_s":60,"age_ms":5,"needs":["go"],"prepare":"npm ci","key":"0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a","stage":true,"ahead_of":7}
