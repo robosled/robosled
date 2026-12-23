@@ -334,7 +334,9 @@ func (e Env) on(t *testing.T) Env {
 // visible inside the section that publishes it, before that section bumps gen and leaves; once
 // the section is seen free, every section that published what the trace has observed so far
 // has ended, its gen bump included. Call it before stopping a process whose publication was
-// just observed, or before reading a gen baseline.
+// just observed, or before reading a gen baseline; call it after stopping one, which would hold
+// the section for good had it been stopped inside. admit.lock's pid cannot tell: a client that
+// has just entered has not written its own yet.
 func (e Env) SectionLeft() {
 	e.t.Helper()
 	e.Eventually(startWait, "the admission section is observed free", func() bool { return !e.Status().Section.Held })

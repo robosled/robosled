@@ -401,6 +401,10 @@ pub fn headroom() -> Option<Mib> {
 /// `headroom` with the Mach fallback's sample marker. Live counters, and the test hook's headroom,
 /// need no confirmation of freshness.
 pub(crate) fn headroom_sample() -> Option<(Mib, Option<u64>)> {
+    #[cfg(test)]
+    if let Some(mib) = PINNED.get() {
+        return Some((mib, None));
+    }
     if let Some(mib) = hooks::headroom_override() {
         return Some((mib, None));
     }
@@ -415,6 +419,28 @@ pub(crate) fn headroom_sample() -> Option<(Mib, Option<u64>)> {
         let own = std::fs::read("/proc/self/cgroup").ok();
         let room = own.and_then(|own| cgroup_room(&own, |p| std::fs::read(p)));
         Some((room.map_or(mib, |r| mib.min(r)), None))
+    }
+}
+
+#[cfg(test)]
+thread_local!(static PINNED: std::cell::Cell<Option<Mib>> = const { std::cell::Cell::new(None) });
+
+/// Until it is dropped, this thread's tests read 1 TiB of headroom, whatever the machine has free.
+#[cfg(test)]
+pub(crate) struct Roomy;
+
+#[cfg(test)]
+impl Roomy {
+    pub(crate) fn new() -> Roomy {
+        PINNED.set(Some(Mib(1 << 20)));
+        Roomy
+    }
+}
+
+#[cfg(test)]
+impl Drop for Roomy {
+    fn drop(&mut self) {
+        PINNED.set(None);
     }
 }
 

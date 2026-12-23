@@ -714,8 +714,11 @@ mod tests {
         child.wait().expect("wait");
         let err = proc_usage(gone).err().expect("a reaped pid is an error");
         assert_eq!(err.raw_os_error(), Some(libc::ESRCH));
-        let err = proc_usage(1).err().expect("launchd's usage is an error");
-        assert_eq!(err.raw_os_error(), Some(libc::EPERM));
+        // Root may read launchd's.
+        if !rustix::process::geteuid().is_root() {
+            let err = proc_usage(1).err().expect("launchd's usage is an error");
+            assert_eq!(err.raw_os_error(), Some(libc::EPERM));
+        }
     }
 
     // Mutation: declare flavor 6 one word shorter (57 words, 456 bytes): its last word lands in the

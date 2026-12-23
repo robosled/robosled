@@ -48,14 +48,6 @@ func noHold(t *testing.T, e Env, label, why string) {
 	}
 }
 
-// sectionFreeOf fails unless the section is free of pid: a process must be stopped outside it.
-func sectionFreeOf(t *testing.T, e Env, pid int) {
-	t.Helper()
-	if s := e.Status().Section; s.Held && s.PID == pid {
-		t.Fatalf("pid %d was stopped inside the admission section", pid)
-	}
-}
-
 // stat returns the device and inode of path.
 func stat(t *testing.T, path string) [2]uint64 {
 	t.Helper()
@@ -295,7 +287,7 @@ func stopOutsideSection(e Env, p *Proc, autoRelease func()) (time.Time, int64) {
 	p.Stop()
 	at := time.Now()
 	p.Release("admit.before-enter")
-	sectionFreeOf(e.t, e, p.PID())
+	e.SectionLeft()
 	tk, ok := e.Ticket(p.name)
 	if !ok || tk.Dead {
 		e.t.Fatalf("the stopped head %s has no live ticket", p.name)
@@ -394,7 +386,7 @@ func TestConsecutiveStalledTickets(t *testing.T) {
 	// D's, after it) has ended; A is caught outside it.
 	e.SectionLeft()
 	b.Stop()
-	sectionFreeOf(t, e, b.PID())
+	e.SectionLeft()
 	tkB, _ := e.Ticket("B")
 	stoppedAt, mtimeA := stopOutsideSection(e, a, autoA)
 
@@ -726,7 +718,7 @@ func publishCancel(t *testing.T, e Env, point string, killed bool) {
 	// reconciliation on its own.
 	e.SectionLeft()
 	w.Stop()
-	sectionFreeOf(t, e, w.PID())
+	e.SectionLeft()
 
 	k := e.Pausing(point).Start("cancel", tk.ID)
 	k.CatchPublication(point, CancelDir)

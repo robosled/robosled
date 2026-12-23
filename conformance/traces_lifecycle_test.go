@@ -264,7 +264,7 @@ func TestClockStepThenHeadStops(t *testing.T) {
 			stoppedAt := time.Now()
 			a.Release("ticket.refreshed")
 			autoRefresh = a.AutoRelease("ticket.refreshed")
-			sectionFreeOf(t, e, a.PID())
+			e.SectionLeft()
 			hb := e.WaitHold("B", stalledHeadBound+startWait)
 			at := admittedAt(hb).Add(-2 * c.step) // B's start_ns is on its stepped clock
 			if earliest := lastRefresh.Add(stallAfter); at.Before(earliest) {
@@ -343,11 +343,11 @@ func TestSuspendAllWaiters(t *testing.T) {
 	e.SectionLeft()
 	for _, p := range []*Proc{w4, w2} {
 		p.Stop()
-		sectionFreeOf(t, e, p.PID())
+		e.SectionLeft()
 	}
 	autoW3()
 	w3.Stop()
-	sectionFreeOf(t, e, w3.PID())
+	e.SectionLeft()
 	stoppedAt, _ := stopOutsideSection(e, w1, autoW1)
 	before := map[string]int64{}
 	for _, name := range []string{"W1", "W2", "W3", "W4"} {
@@ -393,7 +393,7 @@ func TestSuspendAllWaiters(t *testing.T) {
 	time.Sleep(2 * time.Second)
 	e.SectionLeft()
 	w4.Stop()
-	sectionFreeOf(t, e, w4.PID())
+	e.SectionLeft()
 	if tk, ok := e.Ticket("W3"); !ok || tk.MtimeNS != mtimeW3 {
 		t.Fatalf("the stopped W3's ticket changed or went away while W4 watched it (%v)", ok)
 	}
@@ -437,7 +437,7 @@ func TestSuspendAllWaiters(t *testing.T) {
 	e.WaitTicket("W6")
 	e.SectionLeft()
 	w6.Stop()
-	sectionFreeOf(t, e, w6.PID())
+	e.SectionLeft()
 	stoppedAt, _ = stopOutsideSection(e, w5, autoW5)
 	defer w5.AutoRelease("admit.before-enter")()
 	e.ReleaseChild("W3")
