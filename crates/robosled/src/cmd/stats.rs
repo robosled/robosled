@@ -80,7 +80,10 @@ fn stats_text(stats: &[LabelStats], skipped: usize, needs: &Needs) -> String {
             label_text(s.label.as_bytes()),
             count(s.runs, "run")
         ));
+        let pinned = matches!(needs.lookup(&s.label), Ok(Some(e)) if e.mem.is_some());
         let reserve = match runstats::window_s(s, TAIL_FLOOR_S) {
+            _ if pinned => "keeps its need (pinned)".into(),
+            _ if !runstats::follows_use(s) => "keeps its need (container work)".into(),
             Some(w) => format!("follows use over a {w} s window"),
             None => format!("follows use over a {TAIL_DEFAULT_S} s window (default)"),
         };
@@ -359,6 +362,34 @@ pub mod tests {
         let (mut io, out, err) = captured();
         let code = run_in(&s.paths(), &StatsOpts { label, json }, &mut io).code();
         (code, out.text(), err.text())
+    }
+
+    /// A label whose runs never follow what they use says so and why. Mutation: leave out either
+    /// reason, and its label "follows use".
+    #[test]
+    fn the_reserve_line_of_a_label_that_keeps_its_need() {
+        let s = Scratch::new(None);
+        let line = |label: &str, more: &str| {
+            format!(
+                "{{\"time_ns\":1,\"label\":\"{label}\",\"waited_s\":0,\"ran_s\":1,\
+                 \"mem_peak_kib\":2048,\"exit\":0,\"fail_open\":\"\"{more}}}\n"
+            )
+        };
+        let log = line("free", "") + &line("pin", "") + &line("box", ",\"container\":true");
+        s.write("log/runs.jsonl", log.as_bytes());
+        s.write("needs.toml", b"[needs.pin]\nmem = \"6G\"\n");
+        let reserve = |label| {
+            let (code, out, err) = stats(&s, Some(label), false);
+            assert_eq!((code, err.as_str()), (0, ""));
+            let line = out.lines().find(|l| l.starts_with("  reserve  "));
+            line.unwrap_or(&out).to_owned()
+        };
+        assert_eq!(
+            reserve("free"),
+            "  reserve  follows use over a 600 s window (default)"
+        );
+        assert_eq!(reserve("pin"), "  reserve  keeps its need (pinned)");
+        assert_eq!(reserve("box"), "  reserve  keeps its need (container work)");
     }
 
     /// The text names each label's runs, its window and the need learned from it; a fail-open
