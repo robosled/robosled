@@ -417,7 +417,8 @@ fn keeps(h: &RunningHold, rec: Option<&Kept>, now: HostNs) -> Option<Kept> {
     let left = typical * (1.0 - done) / (1.0 - h.stall_ewma.clamp(0.0, MAX_STALL));
     let deadline_ns = match rec {
         _ if left >= typical => return None,
-        None => HostNs(now.0.saturating_add(ns_of_secs(left))),
+        // At most what a body's signed integer holds.
+        None => HostNs(now.0.saturating_add(ns_of_secs(left)).min(i64::MAX as u64)),
         Some(r) if now >= r.deadline_ns || left >= r.left_s => return None,
         Some(r) => r.deadline_ns,
     };
@@ -1068,7 +1069,8 @@ mod tests {
         }
     }
 
-    /// Mutation: add the estimate to the round's time with a wrapping add.
+    /// Mutations: add the estimate to the round's time with a wrapping add; saturate at `u64::MAX`,
+    /// which no integer of a body holds.
     #[test]
     fn a_deadline_from_a_huge_estimate_saturates() {
         assert_eq!(ns_of_secs(1e300), u64::MAX);
@@ -1076,7 +1078,7 @@ mod tests {
         let mut h = near(3, 3);
         h.typical_s = u64::MAX;
         let k = keeps(&h, None, HostNs(100)).unwrap();
-        assert_eq!(k.deadline_ns, HostNs(u64::MAX));
+        assert_eq!(k.deadline_ns, HostNs(i64::MAX as u64), "a body's integer");
     }
 
     /// Rows over the oldest, a younger 2 (CPU s, MiB) and a nearly finished newest 3: the
