@@ -166,6 +166,22 @@ fn secret_names_left_out_and_named() {
     assert_eq!(tree, ".gitignore\na/key.pem.txt\na/monkey.js\nenv.txt");
 }
 
+/// Names of over 1 MiB in all are left out as a few are, and the run is still sent. Mutation: bound
+/// the listing at 1 MiB, and no snapshot is made.
+#[test]
+fn a_great_many_secret_names_are_left_out() {
+    let h = home("many-secrets");
+    let r = h.repo();
+    let deep = ["d".repeat(200), "e".repeat(200), "f".repeat(200)].join("/");
+    let names: Vec<_> = (0..1400).map(|i| format!("{deep}/id_{i:0>200}")).collect();
+    write(&r, &[("plain", "")]);
+    write(&r, &names.iter().map(|n| (&**n, "")).collect::<Vec<_>>());
+    assert!(names.concat().len() > 1 << 20);
+    let (code, err, shipped) = stage(&h, &r, &[]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(files(&r, &shipped.unwrap().commit), "plain");
+}
+
 /// The wider names keep back only what is untracked: an edit of a tracked `ID_Table.java` travels,
 /// and so does all of `id_map/`, a new file too; that of a tracked `id_a` stays, as spelt in the
 /// list. Mutations: `icase` in the `add`'s own excludes, or none of them; the names' patterns for

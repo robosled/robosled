@@ -38,8 +38,8 @@ pub const ANSWER_WAIT: Duration = Duration::from_secs(8);
 /// What a command says after a state error that runs fail open on.
 pub const FAILS_OPEN: &str = "runs fail open until it is fixed (`robosled doctor` checks it)";
 
-/// More than any output of `git` read here.
-const GIT_MAX: usize = 1 << 20;
+/// More than any output of `git` read here: the longest is a snapshot's list of names left out.
+const GIT_MAX: usize = 64 << 20;
 
 /// How often a command looks for a run's answer outside the section.
 const ANSWER_POLL: Duration = Duration::from_millis(250);
