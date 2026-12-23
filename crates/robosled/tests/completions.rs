@@ -1,6 +1,6 @@
-//! The shell completions in `completions/` against the binary: each file offers every command the
-//! binary lists and every option each command's usage shows, so a command or option added to the
-//! binary without its completion fails here; and each file parses in its shell.
+//! The shell completions in `completions/` against the binary: each file offers exactly the commands
+//! the binary lists and, for each, the options its usage shows, so a command or option added to or
+//! dropped from the binary alone fails here; and each file parses in its shell.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -39,64 +39,82 @@ fn options(command: &str) -> BTreeSet<String> {
     assert!(out.status.success(), "{command} --help: {out:?}");
     let text = String::from_utf8(out.stdout).unwrap();
     let synopsis = text.split("\n\n").next().unwrap_or_default();
-    synopsis
-        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
-        .filter(|w| w.len() > 2 && w.starts_with("--"))
-        .map(str::to_owned)
-        .collect()
+    option_words(synopsis).collect()
 }
 
-/// The words a completion file offers: each single-quoted item, cut at a zsh description (`:` or
-/// `[`) and a trailing `=`, except a fish description or condition (`-d '…'`, `-n '…'`); and the
-/// word after fish's `-a`, or after `-l` as `--word`. A comment, a `case` pattern or a word list
-/// in double quotes offers nothing.
-fn offered(file: &str) -> BTreeSet<String> {
-    let text = std::fs::read_to_string(completions(file)).unwrap();
-    let mut words = BTreeSet::new();
-    for line in text.lines().filter(|l| !l.trim_start().starts_with('#')) {
-        let parts: Vec<&str> = line.split('\'').collect();
-        for (i, part) in parts.iter().enumerate() {
-            if i % 2 == 0 {
-                let mut tokens = part.split_whitespace().peekable();
-                while let Some(t) = tokens.next() {
-                    match (t, tokens.peek()) {
-                        ("-a", Some(w)) => words.insert((*w).to_owned()),
-                        ("-l", Some(w)) => words.insert(format!("--{w}")),
-                        _ => false,
-                    };
-                }
-                continue;
-            }
-            let before = parts[i - 1].trim_end();
-            if before.ends_with("-d") || before.ends_with("-n") {
-                continue;
-            }
-            let item = part.split([':', '[']).next().unwrap_or_default();
-            words.extend(
-                item.split_whitespace()
-                    .map(|w| w.trim_end_matches('=').to_owned()),
-            );
+/// The words of `text` that are options.
+fn option_words(text: &str) -> impl Iterator<Item = String> + '_ {
+    text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+        .filter(|w| w.len() > 2 && w.starts_with("--"))
+        .map(str::to_owned)
+}
+
+/// The commands a completion file offers.
+fn offered_commands(file: &str, text: &str) -> BTreeSet<String> {
+    let after = |mark| text.split(mark).nth(1).unwrap();
+    let names: Vec<&str> = match file {
+        "robosled.bash" => after("opts='")
+            .split('\'')
+            .next()
+            .unwrap()
+            .split(' ')
+            .collect(),
+        "_robosled" => after("commands=(\n")
+            .lines()
+            .map_while(|l| l.trim().strip_prefix('\'')?.split(':').next())
+            .collect(),
+        _ => text
+            .lines()
+            .filter_map(|l| {
+                l.split("__fish_use_subcommand -f -a ")
+                    .nth(1)?
+                    .split(' ')
+                    .next()
+            })
+            .collect(),
+    };
+    names.into_iter().map(str::to_owned).collect()
+}
+
+/// The options a completion file offers for `command`: in fish the `-l` words of its lines, in bash
+/// and zsh the options in its `case` branch.
+fn offered_options(file: &str, text: &str, command: &str) -> BTreeSet<String> {
+    if file == "robosled.fish" {
+        return text
+            .lines()
+            .filter_map(|l| l.split_once("'__robosled_in ")?.1.split_once('\''))
+            .filter(|(commands, _)| commands.split(' ').any(|c| c == command))
+            .filter_map(|(_, rest)| rest.split(" -l ").nth(1)?.split(' ').next())
+            .map(|w| format!("--{w}"))
+            .collect();
+    }
+    let starts = |l: &str| {
+        l.split_once(')')
+            .is_some_and(|(names, _)| names.split('|').any(|n| n.trim() == command))
+    };
+    let Some(at) = text.lines().position(starts) else {
+        return BTreeSet::new(); // no branch, no options
+    };
+    let mut branch = String::new();
+    for line in text.lines().skip(at) {
+        branch += line;
+        if line.ends_with(";;") {
+            break;
         }
     }
-    words
+    option_words(&branch).collect()
 }
 
 #[test]
 fn every_command_completes() {
     let commands = commands();
     for file in FILES {
-        let words = offered(file);
+        let text = std::fs::read_to_string(completions(file)).unwrap();
+        let offered = offered_commands(file, &text);
+        assert_eq!(offered, commands.iter().cloned().collect(), "{file}");
         for command in &commands {
-            assert!(
-                words.contains(command),
-                "{file} does not offer the command {command}"
-            );
-            for option in options(command) {
-                assert!(
-                    words.contains(&option),
-                    "{file} does not offer {command} {option}"
-                );
-            }
+            let offered = offered_options(file, &text, command);
+            assert_eq!(offered, options(command), "{file}: {command}");
         }
     }
 }
