@@ -225,18 +225,19 @@ fn digits(text: &[u8], most: usize) -> bool {
     !text.is_empty() && text.len() <= most && text.iter().all(u8::is_ascii_digit)
 }
 
-/// A memory size: a number of at most six digits and three decimals, then `G` (GiB, also meant
-/// when no suffix follows) or `M` (MiB). The result is in MiB, rounded up to a whole MiB.
+/// A memory size: a number of at most three decimals, then `G` (GiB, also meant when no suffix
+/// follows; at most six digits) or `M` (MiB; at most ten). The result is in MiB, rounded up to a
+/// whole MiB, and at most `MAX_NEED_MIB`.
 pub fn parse_size(text: &[u8]) -> Option<Mib> {
-    let (number, unit) = match text.split_last()? {
-        (b'G', rest) => (rest, 1024),
-        (b'M', rest) => (rest, 1),
-        _ => (text, 1024),
+    let (number, unit, most) = match text.split_last()? {
+        (b'G', rest) => (rest, 1024, 6),
+        (b'M', rest) => (rest, 1, 10),
+        _ => (text, 1024, 6),
     };
     let mut parts = number.splitn(2, |&b| b == b'.');
     let whole = parts.next().unwrap_or_default();
     let frac = parts.next();
-    if !digits(whole, 6) || frac.is_some_and(|f| !digits(f, 3)) {
+    if !digits(whole, most) || frac.is_some_and(|f| !digits(f, 3)) {
         return None;
     }
     let frac = frac.unwrap_or_default();
@@ -244,8 +245,9 @@ pub fn parse_size(text: &[u8]) -> Option<Mib> {
     let whole = whole.iter().fold(0, |n, d| n * 10 + digit(d));
     // The decimals as thousandths: "5" is 500, "05" is 50.
     let thousandths = (0..3).fold(0, |n, i| n * 10 + frac.get(i).map_or(0, digit));
-    // At most 999,999,999 thousandths of a GiB, far from overflow.
-    Some(Mib(((whole * 1000 + thousandths) * unit).div_ceil(1000)))
+    // At most 13 digits of thousandths, far from overflow.
+    let mib = ((whole * 1000 + thousandths) * unit).div_ceil(1000);
+    (mib <= MAX_NEED_MIB).then_some(Mib(mib))
 }
 
 /// A size for a person: MiB below 1 GiB, GiB with one decimal above it.
@@ -322,8 +324,25 @@ mod tests {
             assert_eq!(parse_size(text.as_bytes()), Some(Mib(want)), "{text:?}");
         }
         for bad in [
-            "", "-1", "3g", "3GB", "3GiB", "1.2345G", "1e3", " 3G", "3..4", ".5G", "1234567G",
-            "3.", "3.G", "G", "M", "+3", "3 ",
+            "",
+            "-1",
+            "3g",
+            "3GB",
+            "3GiB",
+            "1.2345G",
+            "1e3",
+            " 3G",
+            "3..4",
+            ".5G",
+            "1234567G",
+            "1073741825M",
+            "10000000000M",
+            "3.",
+            "3.G",
+            "G",
+            "M",
+            "+3",
+            "3 ",
         ] {
             assert_eq!(parse_size(bad.as_bytes()), None, "{bad:?} accepted");
         }
@@ -348,7 +367,14 @@ mod tests {
 
     #[test]
     fn need_text_table() {
-        for (mib, want) in [(3072, "3G"), (2816, "2816M"), (128, "128M")] {
+        for (mib, want) in [
+            (3072, "3G"),
+            (2816, "2816M"),
+            (128, "128M"),
+            // Found by fuzzing: a need above 976 GiB was printed as a size nothing read back.
+            (1_000_001, "1000001M"),
+            (MAX_NEED_MIB - 1, "1073741823M"),
+        ] {
             assert_eq!(need_text(Mib(mib)), want, "{mib}");
             assert_eq!(parse_size(want.as_bytes()), Some(Mib(mib)), "{want}");
         }
