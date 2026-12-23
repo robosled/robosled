@@ -31,7 +31,7 @@ not need. If `robosled version` already prints a version, skip the install in st
 Ask the user before installing anything. Show the command you will run and wait for a yes.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/robosled/robosled/v1.0.2/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/robosled/robosled/v1.0.3/install.sh | sh
 ```
 
 It installs `robosled` into `~/.local/bin` and says whether that directory is on `PATH`. With Homebrew,
