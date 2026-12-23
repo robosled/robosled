@@ -2,6 +2,9 @@
 //! directories built with the store's own functions under a temporary `ROBOSLED_STATE_DIR`, with
 //! `PATH` the test's directory of fake programs, `bin`.
 
+#[path = "support/script.rs"]
+mod script;
+
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -27,8 +30,7 @@ impl Scratch {
     /// The fake program `bin/<name>`: `/bin/sh` running `body`.
     fn fake(&self, name: &str, body: &str) {
         let p = self.0.join("bin").join(name);
-        std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&p, PermissionsExt::from_mode(0o755)).unwrap();
+        script::script(&p, &format!("#!/bin/sh\n{body}\n"));
     }
 
     fn state(&self) -> PathBuf {
