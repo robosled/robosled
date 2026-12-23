@@ -212,8 +212,8 @@ struck 15 times without it and never with it ([WSL2](docs/measured.md#nineteen-a
 admission is what protects you: in those runs a hog that grew far past its need met the kernel's
 out-of-memory killer before the watchdog acted, and the kernel took a Robosled run started with
 `--restart=yes` (`oom_score_adj` 500) every time. Such a run exits 137 and is not run again.
-Jobs that run in systemd units or under a cgroup's memory limit need
-[two extra steps](#work-in-a-systemd-unit-or-under-a-memory-limit).
+For jobs in systemd units or under a cgroup's memory limit, see
+[what to do differently](#work-in-a-systemd-unit-or-under-a-memory-limit).
 
 ### Can it run my tests on another machine?
 
@@ -521,26 +521,27 @@ every hog finished.
 
 ### Work in a systemd unit or under a memory limit
 
-**A unit's memory is counted twice.** Robosled measures the command's process tree. What
-`systemd-run --user --wait` starts is a child of the user's systemd, outside that tree, so the run is
-seen to use about 1 MiB. The unit's memory then lowers the machine's free memory while the run still
-reserves its whole need, and other commands wait though they would fit. Start with the full need, and
-once the memory is in use, lower the reservation to what the unit may still grow by:
+**A service's memory is counted twice.** Robosled measures the command's process tree. A command under
+`systemd-run --user --scope` stays in it and needs none of this. What `systemd-run --user --wait` starts
+is a child of the user's systemd, outside the tree: its memory lowers the machine's free memory while the
+run still reserves its whole need, and other commands wait though they would fit. Start with the full
+need, and once the memory is in use, lower the reservation to what the service may still grow by:
 
 ```sh
-robosled run --restart=no --mem 16G -- systemd-run --user --wait ./job.sh
+robosled run --restart=no --mem 16G -- systemd-run --user --wait --pipe --same-dir ./job.sh
 robosled trim <hold-id> --to 2G    # the id is in robosled status
 ```
 
-Pin the need with `--mem`: a learned one would come from that 1 MiB. The reservation cannot follow the
-unit either, so before a phase that needs more, raise it with another `--to`, up to the 16G. And use
-`--restart=no`: a stop would kill the waiting `systemd-run`, not the unit.
+Without `--same-dir` the job runs in your home directory, and without `--pipe` its output goes to the
+journal. Pin the need: a learned one would be the waiting `systemd-run`'s own. Before a phase that needs
+more, raise the reservation with another `--to`, up to the 16G. A stop, or a signal to `robosled run`,
+ends that `systemd-run` and not the service: hence `--restart=no`, and end the service with
+`systemctl --user stop`.
 
 **Start `robosled run` outside a memory limit.** Inside a cgroup v2 with a memory limit, the free memory
 is at most what is left under that limit, and what every running command may still grow into is taken off
 it, commands outside the limit included. One that fits both the limit and the machine can then wait. Run
-Robosled outside and the limited unit as its command (`systemd-run --user --wait -p MemoryMax=8G ...`),
-and trim it as above.
+Robosled outside and the limited unit as its command: `systemd-run --user --scope -p MemoryMax=8G ...`.
 
 ## Configuration
 

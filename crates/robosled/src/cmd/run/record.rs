@@ -45,6 +45,8 @@ pub struct Ended {
     pub status: ExitStatus,
     pub started: Option<(MonoNs, Option<Usage>)>,
     pub measured: Option<Measured>,
+    /// The run log has no line of it: its hold was no longer its own at the release.
+    pub unlogged: bool,
 }
 
 impl Ended {

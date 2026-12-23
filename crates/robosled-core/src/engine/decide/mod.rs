@@ -199,9 +199,10 @@ pub fn held_back(snap: &Snapshot, req: &Request) -> Option<WaitReason> {
     if quiet_live(snap) {
         return Some(WaitReason::Quiet);
     }
-    let short = match snap.live.is_empty() {
-        true => mem.and_then(|m| m.real_room).is_some_and(|r| r < 0),
-        false => room.is_some_and(|room| over(req.need.0, room)),
+    let short = if snap.live.is_empty() {
+        mem.and_then(|m| m.real_room).is_some_and(|r| r < 0)
+    } else {
+        room.is_some_and(|room| over(req.need.0, room))
     };
     short.then_some(WaitReason::RoomShort)
 }

@@ -1498,7 +1498,7 @@ itself.
 | 1 | `doctor`: it found a problem (an unusable directory, filesystem, configuration, or a `FORMAT` that is malformed or names a format this client does not implement), including a state error that keeps `--clear` or `--reset` from acting or leaves `--reset` partial; the `FORMAT` refusal of `--clear` is 75 |
 
 A state error (section 14) is never exit 70: `run` fails open (or refuses under `--strict`),
-`status` exits 3, `doctor` exits 1 and `cancel`, `start`, `memory`, `quiet`, `no-stop`, `trim` and `stop` refuse with 75. `--help` prints on
+`status` exits 3, `doctor` exits 1 and `cancel`, `start`, `memory`, `quiet`, `no-stop`, `trim` and `stop` refuse with 75; `memory` with nothing to set prints what it can when only the holds cannot be listed, and exits 0. `--help` prints on
 stdout and exits 0 for every command. A command's own exit 75 is its status like any other: the run prints no marker
 for it, and only a give-up (section 24.2) prints one.
 
@@ -1618,8 +1618,8 @@ generation). One generation is kept.
 
 ## 21. Worked examples
 
-All examples use one Linux machine: `MemTotal` is 16 GiB (`memory = 16384`), the configuration
-has no `settings`, so admission keeps nothing free beyond the needs, the watchdog's constants are those of section 22, and `$S`
+All examples use one Linux machine: `MemTotal` is 16 GiB (`memory = 16384`), there is
+no `settings` file, so admission keeps nothing free beyond the needs, the watchdog's constants are those of section 22, and `$S`
 is `/home/ana/.local/state/robosled`. `FORMAT` is `robosled-protocol 8`
 unless stated. Listings show the entries under `$S` that matter; `[L]` marks a file whose lock is
 held by a live process. `T0` is 2026-10-11T12:00:00Z, `1791720000000000000` ns. Each example is

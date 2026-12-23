@@ -9,6 +9,7 @@ mod support;
 
 use std::cell::RefCell;
 use std::fs::File;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
@@ -134,4 +135,32 @@ fn memory_print_needs_no_state_dir() {
         out.starts_with("robosled: memory reserve 20 % of "),
         "{out}"
     );
+}
+
+/// A hold that cannot be opened costs the print what everything outside robosled uses, and a line
+/// says so; a setting still refuses. Mutation: refuse the print too (75).
+#[test]
+fn memory_prints_without_the_holds() {
+    let s = Scratch::new("holds");
+    s.memory(&["20%"]);
+    let holds = s.state().join("holds");
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&holds)
+        .unwrap();
+    let mut hold = std::fs::OpenOptions::new();
+    let name = holds.join("01791720000000000000-0000004711-000001-x");
+    hold.write(true)
+        .create(true)
+        .mode(0o000)
+        .open(name)
+        .unwrap();
+    let (code, out, err) = s.robosled(&["memory"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(out.starts_with("robosled: memory reserve 20 % of ") && !out.contains("outside"));
+    assert!(
+        err.starts_with("robosled: memory: the running jobs cannot be read: "),
+        "{err}"
+    );
+    assert_eq!(s.robosled(&["memory", "30%"]).0, 75);
 }

@@ -215,6 +215,29 @@ fn waited_run_prints_learned_summary() {
     );
 }
 
+/// A waited run whose hold's name is gone at its release has no line in the run log, so it does not
+/// say what its label's next run reserves. Mutation: print the summary all the same.
+#[test]
+fn unlogged_run_prints_no_summary() {
+    let s = scratch("unlogged");
+    s.readings(&calm(0));
+    let a = s.start("A", "900M", &[]);
+    s.ticked("A", 0);
+    let l = s.start("L", "300M", &[]);
+    until("L's wait", || l.stderr().contains("waiting for mem"));
+    assert_eq!(a.finish(), 0, "{}", a.stderr());
+    s.ticked("L", 0);
+    for hold in std::fs::read_dir(s.state().join("holds")).unwrap() {
+        std::fs::remove_file(hold.unwrap().path()).unwrap();
+    }
+    assert_eq!(l.finish(), 0, "{}", l.stderr());
+    let err = l.stderr();
+    assert!(
+        err.contains("robosled: state error at release: ") && !err.contains("peaked at"),
+        "{err}"
+    );
+}
+
 /// B, stopped at the floor, returns to the queue at its first arrival: ahead of C, which arrived
 /// after it and waits for room. With A's run paused, no command's run ticks: B's wait takes its
 /// own part in the tick, sees the machine calm and starts B again, under a new hold that keeps
