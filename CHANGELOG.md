@@ -18,11 +18,6 @@ release could change anything, and this file says what it changed.
 
 - The `testhooks` feature, which is for this repository's tests, no longer builds from crates.io.
 
-### Fixed
-
-- `robosled stats` could print a `mem` above 976 GiB in a form that `--mem` and the needs file
-  refused. A size in `M` now takes up to ten digits, and a size above 1 PiB is refused.
-
 ## v1.0.2 (2026-12-17)
 
 ### Added

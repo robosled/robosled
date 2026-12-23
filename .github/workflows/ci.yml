@@ -209,7 +209,7 @@ jobs:
   # The Rust workspace: formatting, lints, tests with and without the test hooks (PROTOCOL.md's
   # contract inventory against the store's layout among them), the release build (on Linux also
   # the static musl build), no hook in a release, a run of the binary a release ships, and the
-  # dependency report.
+  # sources and licenses of the dependencies.
   # One job per runner, for the reason the conformance jobs give.
   rust-macos:
     name: rust / macos-latest
@@ -245,6 +245,11 @@ jobs:
         run: |
           cargo clippy --workspace --all-targets --locked -- -D warnings
           cargo clippy --workspace --all-targets --locked --features testhooks -- -D warnings
+
+      - name: The fuzz targets compile
+        # weekly.yml runs them, on nightly; a change that breaks one shows here.
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        run: RUSTFLAGS="--cfg fuzzing" cargo check --locked --manifest-path fuzz/Cargo.toml
 
       - name: cargo test
         run: |
@@ -307,12 +312,6 @@ jobs:
 
       - name: cargo deny check (sources, licences, bans)
         run: cargo-deny check bans licenses sources
-
-      - name: cargo deny check (advisories, a report)
-        # A new advisory or a newly unmaintained crate is news, not a broken build: it must not turn
-        # main red or hold a release with no change of ours.
-        continue-on-error: true
-        run: cargo-deny check advisories
 
   rust-ubuntu:
     name: rust / ubuntu-24.04

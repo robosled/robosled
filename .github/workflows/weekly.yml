@@ -42,14 +42,16 @@ jobs:
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Each target, from its seeds
         run: |
+          targets=$(cargo "+$NIGHTLY" fuzz list)
+          [ -n "$targets" ] || { echo "::error::no fuzz target listed"; exit 1; }
           red=
-          for t in $(cargo "+$NIGHTLY" fuzz list); do
+          for t in $targets; do
             mkdir -p "fuzz/corpus/$t"
             cargo "+$NIGHTLY" fuzz run --target "$TARGET" "$t" "fuzz/corpus/$t" "fuzz/seeds/$t" -- \
               -max_total_time="$SECONDS_EACH" -max_len=9000 || red="$red $t"
           done
           if [ -n "$red" ]; then
-            echo "::error::failed:$red (the inputs are in the fuzz-artifacts artifact)"
+            echo "::error::failed:$red (an input that failed is in the fuzz-artifacts artifact)"
             exit 1
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

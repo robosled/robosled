@@ -69,7 +69,6 @@ cargo test --workspace --locked
 cargo test --workspace --locked --features testhooks
 cargo build --release --locked      # on Linux also --target <arch>-unknown-linux-musl
 cargo-deny check bans licenses sources
-cargo-deny check advisories         # a report: it does not fail the job
 ```
 
 and between the build and `cargo-deny` checks that the release binary holds no test hook and runs
