@@ -107,7 +107,14 @@ jobs:
           codex plugin list --json | tee "$RUNNER_TEMP/codex.json"
           jq -e 'any(.installed[]; .pluginId == "robosled@robosled" and .enabled == true)' "$RUNNER_TEMP/codex.json"
       - name: robosled doctor sees both
-        run: robosled doctor
+        env:
+          CLAUDE_CONFIG_DIR: ${{ runner.temp }}/claude
+          CODEX_HOME: ${{ runner.temp }}/codex
+        run: |
+          robosled doctor | tee "$RUNNER_TEMP/doctor.txt"
+          for agent in claude codex; do
+            grep -q "^$agent: plugin robosled@robosled installed" "$RUNNER_TEMP/doctor.txt"
+          done
       - name: The skill installer lists robosled from GitHub
         run: |
           npx --yes skills@1.10.1 add robosled/robosled --list | tee "$RUNNER_TEMP/list.txt"
