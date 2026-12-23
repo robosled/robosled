@@ -1565,8 +1565,10 @@ not replace a system-wide listing for liveness, signalling or a nested run's anc
 larger.
 
 > **Implementation note.** On macOS the CLI walks a tree of up to 16 processes and lists the whole
-> table for a larger one, or when the walk cannot measure the tree. Its walk also counts a descendant
-> that has exited and is not reaped, as the listing does.
+> table for a larger one, or when the walk cannot measure the tree: after a denied branch the sample
+> comes from the table, without the process it may not read. Where a sandbox denies the listing, it
+> walks a tree of any size. Its walk also counts a descendant that has exited and is not reaped, as
+> the listing does.
 
 The key `mem_sustained_kib` is OPTIONAL too, under the same rule. A writer that ticks (section 23.1)
 takes, at each watch tick of the shared period, that tick's sum; over every 5 consecutive ticks
