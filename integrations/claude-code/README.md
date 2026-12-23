@@ -112,8 +112,9 @@ only [a fixed list of wrappers](https://code.claude.com/docs/en/permissions#proc
 
 - **Allow** the wrapped command itself, such as `Bash(robosled run --restart=yes -- go test *)`.
   Never allow `Bash(robosled run *)`: it approves any command put after it.
-- **Deny and ask** rules need a second line for the wrapped form: next to `Bash(git push *)`, add
-  `Bash(robosled run * git push *)`.
+- **Deny and ask** rules need two more for the wrapped form, without and with arguments: next to
+  `Bash(git push *)`, add `Bash(robosled run * git push)` and `Bash(robosled run * git push *)`. Like
+  any Bash rule, they stop the usual spelling, not every one: they are no security boundary.
 
 ## What it does not do
 
