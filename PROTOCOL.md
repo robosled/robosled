@@ -2410,8 +2410,9 @@ While a thread beats, the home makes a **snapshot** of the working tree: a copy 
 `*.key`, `id_*` and `*.p12` at any depth, `write-tree`, and `commit-tree --no-gpg-sign -p HEAD`
 by `robosled <robosled@localhost>` dated `2000-01-01T00:00:00Z`, so that one tree on one `HEAD` is
 one commit. The user's index, stash and `HEAD` are untouched; the objects go into the repository.
-Ignored files stay here, and of those names only what the index has travels; the untracked ones
-are said once: `robosled: left on this machine: .env.local`. The **pack** is
+Ignored files stay here, and of those names only what the index has travels. The untracked ones stay
+in any letter case, with what is untracked in an `.env*` directory but not in one of another such
+name, and are said once: `robosled: left on this machine: .env.local, .envs/`. The **pack** is
 `git pack-objects --revs --thin` of the snapshot less the bases this repository has: the whole
 history at a repository's first send, 0 bytes when the snapshot is a base. The home writes
 `go <commit> <n>` and the pack's `n` bytes.
@@ -2422,8 +2423,8 @@ out at it (section 25.8) and writes the start line on the proxy's 4: `dir` the w
 `subdir`, `tmpdir` beside it, `timeout_s` the request's less the whole seconds since the offer was
 answered, at least 1. From then on stdout carries the command's output and stderr its errors and the
 proxy's notices, byte for byte, and no marked line until the end: a newline and the marked `end`
-on stdout, a newline and the marked **trailer** on stderr, each in one write. The home passes each
-stream on up to its mark.
+on stdout, a newline and the marked **trailer** on stderr, each in one write and at most
+1 MiB. The home passes each stream on up to its mark.
 
 | Trailer | What happened there | The home |
 |---|---|---|

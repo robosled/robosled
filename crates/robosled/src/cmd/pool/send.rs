@@ -31,7 +31,8 @@ use crate::text::{duration_text, escaped};
 const GIT_DEADLINE: Duration = Duration::from_secs(2);
 /// The longest one `git` building a snapshot or a pack may take.
 const BUILD_DEADLINE: Duration = Duration::from_secs(600);
-/// The secret-looking names a snapshot leaves out, at any depth.
+/// The secret-looking names a snapshot leaves out, at any depth: tracked ones as spelt here, untracked
+/// ones in any case, with what is untracked in an `.env*` directory.
 const SECRETS: [&str; 7] = [
     ".env*", ".npmrc", ".netrc", "*.pem", "*.key", "id_*", "*.p12",
 ];
@@ -53,7 +54,7 @@ const IDENTITY: [(&str, &str); 6] = [
 ];
 
 /// The caller's working tree as a commit on top of its `HEAD`, the directory's prefix in it, and
-/// the untracked files it left here.
+/// the untracked files and `.env*` directories it left here.
 pub struct Snapshot {
     pub commit: String,
     pub left_out: Vec<String>,
@@ -140,18 +141,29 @@ pub fn snapshot(dir: &Path, corner: &Path) -> Result<Snapshot, NotSendable> {
     let env = [("GIT_INDEX_FILE", index.as_os_str())];
     // Secret-name filter: warns, never refuses; adversary, an honest unignored secret file;
     // anchor, this temporary index; a committed secret passes it.
-    let names = SECRETS.map(|name| format!(":(top,glob)**/{name}"));
-    let excludes = SECRETS.map(|name| format!(":(top,exclude,glob)**/{name}"));
-    let add = [
-        &["add", "-A", "--", ":/"][..],
-        &excludes.each_ref().map(String::as_str),
-    ];
-    let others = "ls-files -z --others --exclude-standard --full-name --";
-    let others: Vec<_> = others.split(' ').collect();
-    let others = [&others[..], &names.each_ref().map(String::as_str)];
-    let built = git(dir, &add.concat(), &env, end)
-        .and_then(|_| git(dir, &others.concat(), &env, end))
-        .zip(git(dir, &["write-tree"], &env, end));
+    let others = |paths: &[&str]| {
+        let list = "ls-files -z --others --exclude-standard --full-name --no-empty-directory";
+        let list: Vec<_> = list.split(' ').collect();
+        git(dir, &[&list, paths].concat(), &env, end)
+    };
+    let built = (|| {
+        let names = SECRETS.map(|name| format!(":(top,glob,icase)**/{name}"));
+        let not_within = ["--", ":(top,exclude,glob,icase)**/.env*/**"];
+        let mut left_out = others(&[&not_within[..], &names.each_ref().map(|n| &**n)].concat())?;
+        // A directory with nothing tracked once, not its files: `.env/` may be a virtualenv.
+        left_out += &others(&["--directory", "--", ":(top,glob,icase)**/.env*/**"])?;
+        // Tracked names as they are spelt, untracked ones as listed, on stdin: a wider pattern would
+        // keep the edit of a tracked `ID_Table.java` here, and it would run stale there.
+        let tracked = SECRETS.map(|name| format!(":(top,exclude,glob)**/{name}\0"));
+        let untracked = left_out.split_terminator('\0');
+        let untracked = untracked.map(|path| format!(":(top,exclude,literal){path}\0"));
+        let paths = format!(":/\0{}{}", tracked.concat(), untracked.collect::<String>());
+        let add = ["add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"];
+        let io = (Input::Bytes(paths.as_bytes()), Output::Captured);
+        let left = end.saturating_duration_since(Instant::now());
+        git_in(dir, &add, &env, io, left).ok()?;
+        Some((left_out, git(dir, &["write-tree"], &env, end)?))
+    })();
     let _ = fs::remove_file(&index);
     let (left_out, tree) = built.ok_or(failed)?;
     let identity = IDENTITY.map(|(name, value)| (name, OsStr::new(value)));
@@ -186,7 +198,7 @@ pub fn pack(dir: &Path, corner: &Path, commit: &str, bases: &[String]) -> io::Re
     let args = ["pack-objects", "--revs", "--thin", "--stdout", "-q"];
     let (input, output) = (Input::Bytes(revs.as_bytes()), Output::Fd(file.as_fd()));
     let left = end.saturating_duration_since(Instant::now());
-    support::git(("-C", dir), &args, &[], (input, output), left)?;
+    git_in(dir, &args, &[], (input, output), left)?;
     let n = file.stream_position()?;
     file.rewind()?;
     Ok((file, n))
@@ -206,13 +218,7 @@ pub fn prepare_key(dir: &Path, class: &str, files: &[String]) -> io::Result<Stri
     let ids = git(&dir.join(up.trim_end()), &args.concat(), &[], end).ok_or_else(failed)?;
     let text = format!("{class}\n{ids}");
     let io = (Input::Bytes(text.as_bytes()), Output::Captured);
-    let key = support::git(
-        ("-C", dir),
-        &["hash-object", "--stdin"],
-        &[],
-        io,
-        GIT_DEADLINE,
-    )?;
+    let key = git_in(dir, &["hash-object", "--stdin"], &[], io, GIT_DEADLINE)?;
     Ok(String::from_utf8_lossy(&key).trim_end().to_owned())
 }
 
@@ -529,11 +535,25 @@ pub(super) fn unlinked(out: &Path) -> io::Result<File> {
     Ok(file)
 }
 
+/// [`support::git`] in the caller's `dir`. Adversary: a repository that carries a git directory
+/// among its files, whose configuration names commands. Anchor: this option, which outranks every
+/// configuration file; only `.git`, which no repository can carry, is then found by itself.
+fn git_in(
+    dir: &Path,
+    args: &[&str],
+    env: &[(&str, &OsStr)],
+    io: (Input<'_>, Output<'_>),
+    left: Duration,
+) -> io::Result<Vec<u8>> {
+    let args = [&["-c", "safe.bareRepository=explicit"][..], args].concat();
+    support::git(("-C", dir), &args, env, io, left)
+}
+
 /// What `git -C dir ARGS`, with `env` added, prints when it ends with 0 before `end`.
 fn git(dir: &Path, args: &[&str], env: &[(&str, &OsStr)], end: Instant) -> Option<String> {
     let left = end.saturating_duration_since(Instant::now());
     let io = (Input::Null, Output::Captured);
-    String::from_utf8(support::git(("-C", dir), args, env, io, left).ok()?).ok()
+    String::from_utf8(git_in(dir, args, env, io, left).ok()?).ok()
 }
 
 /// The line that says the run left, with its pack's size when that is over `BIG_PACK`.

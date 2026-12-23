@@ -20,8 +20,9 @@ use serde_json::{Value, json};
 /// `status`, 0 without one.
 const SSH: &str = "#!/bin/sh\nd=$(dirname \"$0\")\ncat > \"$d/stdin\"\nexit \"$(cat \"$d/status\" 2>/dev/null || echo 0)\"\n";
 /// The names a snapshot leaves on this machine, at the top and deeper, in git's order.
-const SECRETS: &str = ".env .env.local .netrc .npmrc a/.env.prod a/.netrc a/b/.npmrc \
-                       a/b/id_ed25519.pub a/b/x.pem a/x.key a/x.p12 id_rsa x.key x.pem";
+const SECRETS: &str = ".ENV.Prod .env .env.local .envs/prod/db .netrc .npmrc KEY.PEM a/.env.prod \
+                       a/.netrc a/b/.npmrc a/b/id_ed25519.pub a/b/x.pem a/x.key a/x.p12 id_rsa \
+                       x.key x.pem";
 
 /// A home whose `ssh` is the stand-in.
 fn home(name: &str) -> Home {
@@ -138,8 +139,9 @@ fn snapshot_leaves_index_and_head() {
     assert_eq!(files(&r, &s.commit), ".gitignore\na\nd/new");
 }
 
-/// Each secret-looking name, at the top and deeper, and an ignored one stay here, and a name that
-/// only looks alike travels. Mutation: drop the excludes.
+/// Each secret-looking name, at the top and deeper, in any case, what is in an `.env*` directory,
+/// and an ignored one stay here, and a name that only looks alike travels. Mutations: drop the
+/// excludes; drop `icase`; drop the directories' pattern.
 #[test]
 fn secret_names_left_out_and_named() {
     let h = home("secrets");
@@ -162,6 +164,25 @@ fn secret_names_left_out_and_named() {
     assert_eq!(code, 0, "{err}");
     let tree = files(&r, &shipped.unwrap().commit);
     assert_eq!(tree, ".gitignore\na/key.pem.txt\na/monkey.js\nenv.txt");
+}
+
+/// The wider names keep back only what is untracked: an edit of a tracked `ID_Table.java` travels,
+/// and so does all of `id_map/`, a new file too, so a peer never runs a stale or partial source.
+/// Mutations: `icase` in the `add`'s own excludes; the names' patterns for directories.
+#[test]
+fn source_with_a_secret_looking_name_travels() {
+    let h = home("alike-source");
+    let r = h.repo();
+    write(&r, &[("ID_Table.java", "1"), ("id_map/a", "1")]);
+    commit(&r);
+    let now = [("ID_Table.java", "2"), ("id_map/a", "2"), ("id_map/b", "2")];
+    write(&r, &now);
+    let (code, err, shipped) = stage(&h, &r, &[]);
+    assert_eq!(code, 0, "{err}");
+    let commit = shipped.unwrap().commit;
+    for (name, body) in now {
+        assert_eq!(git(&r, &["show", &format!("{commit}:{name}")]), body);
+    }
 }
 
 /// Two linked worktrees of one repository offer one repository id, and one `prepare` key while
@@ -202,6 +223,48 @@ fn not_sendable_trees() {
         let (code, err, shipped) = stage(&h, &h.s.0.join(dir), &[]);
         assert_eq!((code, err.as_str()), (70, ""), "{dir}");
         assert!(shipped.is_none(), "{dir}");
+    }
+}
+
+/// A git directory that a repository carries among its files is not taken for the run's own: it is
+/// not sent, and the filter its configuration names does not run. A linked worktree of a bare
+/// repository and a submodule are sent. Mutation: drop `safe.bareRepository`.
+#[test]
+fn carried_git_directory_is_not_used() {
+    let h = home("carried");
+    let (r, dir) = (h.repo(), h.s.0.clone());
+    let (carried, ran) = (r.join("tools"), h.marker("ran").0);
+    git(&r, &["clone", "-q", "--bare", ".", "tools"]);
+    write(
+        &carried,
+        &[("w/.gitattributes", "* filter=x\n"), ("w/f", "")],
+    );
+    git(&carried, &["config", "core.bare", "false"]);
+    git(&carried, &["config", "core.worktree", "w"]);
+    git(
+        &carried,
+        &["config", "filter.x.clean", &format!("touch '{ran}'; cat")],
+    );
+    let (code, err, shipped) = stage(&h, &carried.join("w"), &[]);
+    assert!(!Path::new(&ran).exists(), "the filter ran");
+    assert_eq!((code, err.as_str(), shipped.is_none()), (70, "", true));
+
+    git(&dir, &["clone", "-q", "--bare", "repo", "bare.git"]);
+    git(
+        &dir.join("bare.git"),
+        &["worktree", "add", "-q", "../linked"],
+    );
+    let file = ["-c", "protocol.file.allow=always"];
+    git(&dir, &["init", "-q", "super"]);
+    let add = ["submodule", "--quiet", "add", "../bare.git", "sub"];
+    git(&dir.join("super"), &[&file[..], &add].concat());
+    for sent in ["linked", "super/sub"] {
+        let (code, err, shipped) = stage(&h, &dir.join(sent), &[]);
+        assert_eq!(
+            (code, err.as_str(), shipped.is_some()),
+            (0, "", true),
+            "{sent}"
+        );
     }
 }
 
