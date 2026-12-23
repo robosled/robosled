@@ -305,14 +305,15 @@ class OtherAgents(unittest.TestCase):
 
     def test_the_documented_command_refuses_in_that_format(self) -> None:
         """The configuration of docs/agent-setup.md, its command's arguments given to main.
-        Mutation: ignore the argument in main -> Gemini is never refused, Copilot gets the nested
-        reply."""
-        for agent, event, matcher, verdict in [
-                ("gemini", "BeforeTool", "run_shell_command", "decision"),
-                ("copilot", "PreToolUse", "Bash", "permissionDecision")]:
+        Mutations: ignore the argument in main -> Gemini is never refused, Copilot gets the nested
+        reply; give Gemini's timeout, in milliseconds, Copilot's value, in seconds -> red."""
+        for agent, event, matcher, timeout, verdict in [
+                ("gemini", "BeforeTool", "run_shell_command", 10_000, "decision"),
+                ("copilot", "PreToolUse", "Bash", 10, "permissionDecision")]:
             with self.subTest(agent=agent):
                 got, group = documented_hook(agent)
                 self.assertEqual((got, group["matcher"]), (event, matcher))
+                self.assertEqual(group["hooks"][0]["timeout"], timeout)
                 argv = shlex.split(group["hooks"][0]["command"].split(" || ")[0])[1:]
                 home = Path(tempfile.mkdtemp())
                 out = io.StringIO()

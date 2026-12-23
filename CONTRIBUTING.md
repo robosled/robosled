@@ -59,7 +59,7 @@ cargo build --release --locked      # target/release/robosled
 ## Test
 
 CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs four kinds of job. `rust / <os>`, on
-`macos-latest`, `ubuntu-24.04` and `ubuntu-24.04-arm`, runs in this order:
+`macos-26` (named `macos-latest`), `ubuntu-24.04` and `ubuntu-24.04-arm`, runs in this order:
 
 ```sh
 cargo fmt --check
@@ -127,7 +127,7 @@ Releases are cut by the maintainer by pushing a `v*` tag on a commit of `main` w
 it names. The release workflow refuses a tag whose commit is not on `main` or that names another
 version, reruns CI on it, builds each archive with
 `cargo build --release --locked --target <target>` on a runner of its own (`aarch64-apple-darwin`
-on `macos-latest`, `x86_64-unknown-linux-musl` on `ubuntu-24.04`, `aarch64-unknown-linux-musl` on
+on `macos-26`, `x86_64-unknown-linux-musl` on `ubuntu-24.04`, `aarch64-unknown-linux-musl` on
 `ubuntu-24.04-arm`), checks that the binary prints `robosled <version> (protocol formats: 8)`,
 writes `checksums.txt`, attests the archives' build provenance in a job of
 its own, verifies both, and only then publishes the GitHub release. Then, in the `release`

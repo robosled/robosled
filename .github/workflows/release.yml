@@ -6,9 +6,12 @@ name: release
 # it builds, checksums, attests and verifies the archives of the commit it runs on, and publishes
 # nothing.
 #
-#   tag -> ci -> build (one runner per target, read-only) -> checksums (read-only) -> attest (the
-#   only job that can sign) -> publish (the GitHub release) -> pypi, crates (the registries, in the
-#   `release` environment)
+#   tag -> ci -> build (one runner per target, read-only) -> checksums (and the wheels, read-only)
+#   -> attest (signs the archives) -> publish (the GitHub release) -> pypi, crates (the registries,
+#   in the `release` environment)
+#
+# Dependencies are compiled, and their build scripts run, only in ci and build, which hold no
+# credential and cannot request an OIDC token.
 #
 # The publish job creates the release itself, from the archives the attest job attested, after
 # checking them against checksums.txt and, with `gh attestation verify`, each against its
@@ -65,7 +68,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - { os: macos-latest, target: aarch64-apple-darwin, system: darwin_arm64 }
+          - { os: macos-26, target: aarch64-apple-darwin, system: darwin_arm64 }
           - { os: ubuntu-24.04, target: x86_64-unknown-linux-musl, system: linux_amd64 }
           - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, system: linux_arm64 }
     env:
@@ -80,6 +83,8 @@ jobs:
         run: |
           rustup toolchain install
           rustup target add "$TARGET"
+      - name: Record the runner image
+        run: echo "$TARGET was built on $ImageOS $ImageVersion" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: cargo build --release
         run: cargo build --release --locked --target "$TARGET"
       - name: The release binary holds no test hook
@@ -119,8 +124,12 @@ jobs:
           name: archive-${{ matrix.system }}
           path: dist/*.tar.gz
           if-no-files-found: error
+      # The crates job publishes with --no-verify, so the packaged crates are compiled here.
+      - name: The packaged crates build
+        if: matrix.system == 'linux_amd64'
+        run: cargo package --workspace --locked
 
-  # checksums.txt names every archive with its digest.
+  # checksums.txt names every archive with its digest. The wheels hold the archives' binaries.
   checksums:
     needs: build
     runs-on: ubuntu-24.04
@@ -128,6 +137,9 @@ jobs:
     permissions:
       contents: read
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: archive-*
@@ -150,8 +162,16 @@ jobs:
             ${{ runner.temp }}/dist/*.tar.gz
             ${{ runner.temp }}/dist/checksums.txt
           if-no-files-found: error
+      - name: The wheels, one per archive; a pre-release gets none
+        run: |
+          case "$(ls "$RUNNER_TEMP/dist")" in *-*) exit 0 ;; esac
+          python3 -I scripts/wheel.py wheels "$RUNNER_TEMP"/dist/*.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wheels
+          path: wheels/
 
-  # The one job that signs. It runs no build and nothing from the checkout.
+  # The job that signs the archives. It runs no build and nothing from the checkout.
   attest:
     needs: checksums
     runs-on: ubuntu-24.04
@@ -217,7 +237,8 @@ jobs:
             --notes "$notes." \
             ./*.tar.gz checksums.txt
 
-  # PyPI: one wheel per archive, holding that archive's binary, published with trusted publishing.
+  # PyPI: the wheels the checksums job built, published with trusted publishing. A re-run skips the
+  # wheels that are already there.
   pypi:
     needs: publish
     # A pre-release (v1.1.0-rc.1) stays on GitHub: the registries get final versions only.
@@ -226,28 +247,19 @@ jobs:
     timeout-minutes: 10
     environment: release
     permissions:
-      contents: read
       id-token: write # trusted publishing, and the wheels' PEP 740 attestations
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: dist
-          path: ${{ runner.temp }}/dist
-      - name: The wheels, from the archives that match checksums.txt
-        run: |
-          (cd "$RUNNER_TEMP/dist" && sha256sum -c checksums.txt)
-          python3 -I scripts/wheel.py wheels "$RUNNER_TEMP"/dist/*.tar.gz
+          name: wheels
+          path: wheels
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           packages-dir: wheels/
+          skip-existing: true
 
-  # crates.io: robosled-sys, robosled-core and robosled, in that order, from Cargo.lock's versions.
-  # Trusted publishing needs the crates to exist, so their first publish takes the token in the
-  # `release` environment's CARGO_REGISTRY_TOKEN secret; without that secret the job uses trusted
-  # publishing.
+  # crates.io: the three crates, in dependency order, with trusted publishing. cargo uploads only
+  # what it packages itself, so this job packages the tagged commit again, and compiles nothing.
   crates:
     needs: publish
     # A pre-release (v1.1.0-rc.1) stays on GitHub: the registries get final versions only.
@@ -258,8 +270,6 @@ jobs:
     permissions:
       contents: read
       id-token: write # trusted publishing
-    env:
-      FIRST_PUBLISH: ${{ secrets.CARGO_REGISTRY_TOKEN != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -267,9 +277,19 @@ jobs:
       - name: Toolchain from rust-toolchain.toml
         run: rustup toolchain install
       - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
-        if: env.FIRST_PUBLISH != 'true'
         id: auth
-      - name: cargo publish
+      - name: cargo publish, for the crates not yet at this version
         env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN || steps.auth.outputs.token }}
-        run: cargo publish --workspace --locked
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: |
+          crates=()
+          for crate in robosled-sys robosled-core robosled; do
+            if curl -fsS "https://index.crates.io/ro/bo/$crate" | grep -F "\"vers\":\"${GITHUB_REF_NAME#v}\"" >/dev/null; then
+              echo "$crate ${GITHUB_REF_NAME#v} is already published"
+            else
+              crates+=(-p "$crate")
+            fi
+          done
+          if [ "${#crates[@]}" -gt 0 ]; then
+            cargo publish --locked --no-verify "${crates[@]}"
+          fi

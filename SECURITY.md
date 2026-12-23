@@ -52,9 +52,9 @@ boundary and does not enforce anything.
   files and untracked secret-looking files (`.env*`, `.npmrc`, `.netrc`, `*.pem`, `*.key`, `id_*`,
   `*.p12`, in any letter case) behind and names the latter; it carries everything else, and a secret
   once committed travels with the history. What is untracked in an `.env*` directory stays too, but a
-  directory of another such name, `id_map/` or `certs.pem/`, travels like any other. Nothing of the environment travels: `ssh` gets `HOME`, `USER`, `PATH`
-  and `SSH_AUTH_SOCK` alone, with agent and port forwarding off, and the command runs in the peer's
-  login environment. Opting in is a default, not a control: it lives in the configuration
+  directory of another such name, `id_map/` or `certs.pem/`, travels like any other. Nothing of the
+  environment travels: `ssh` gets `HOME`, `USER`, `PATH` and `SSH_AUTH_SOCK` alone, with agent and
+  port forwarding off, and the command runs in the peer's login environment. Opting in is a default, not a control: it lives in the configuration
   directory, which a cloned repository cannot write, and an agent with a shell can run `ssh` itself.
 
 ### State directory policy

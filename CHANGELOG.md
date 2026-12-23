@@ -14,6 +14,10 @@ release could change anything, and this file says what it changed.
   `docs/agent-setup.md` says how to register it by hand. It is not tested in either program, so
   `robosled setup` does not install it.
 
+### Changed
+
+- The `testhooks` feature, which is for this repository's tests, no longer builds from crates.io.
+
 ### Fixed
 
 - A run sent to another machine of the pool now leaves untracked secret-looking files on this one in
