@@ -264,7 +264,8 @@ pub struct Pool {
 }
 
 /// What a name or a host in `[pool]` must be.
-const POOL_NAME: &str = "want a-z, 0-9, '.' and '-', starting with a letter or digit, at most 63";
+const POOL_NAME: &str = "want a-z, 0-9, '.' and '-', starting with a letter or digit, at most 63, \
+                         no '..', and no '.' or '.lock' at the end";
 
 /// `[pool]` of the configuration, read leniently and only by a run that may be offered: `None`
 /// without one, else the pool or why it is invalid, which that run says once before it stays
@@ -285,7 +286,10 @@ pub fn pool(paths: &Paths) -> Result<Option<Pool>, String> {
         Some(v) => v.as_str().and_then(PoolName::new),
         None => robosled_sys::host::hostname().and_then(|h| default_name(&h)),
     };
-    let name = name.ok_or_else(|| format!("name: {POOL_NAME}"))?;
+    let name = name.ok_or_else(|| match pool.get("name") {
+        Some(v) => format!("name = {v}: {POOL_NAME}"),
+        None => format!("name: {POOL_NAME}"),
+    })?;
     let hosts = match pool.get("hosts") {
         None => Vec::new(),
         Some(toml::Value::Table(t)) => t.iter().collect(),
@@ -611,10 +615,17 @@ mod tests {
             "[pool]\nhosts = 1",
             "[pool]\nname = \"examplemac\"\n[pool.hosts]\nalpha = 1",
             "[pool]\nname = \"Example Mac\"",
+            "[pool]\nname = \"a..b\"",
+            "[pool]\nname = \"mac.\"",
+            "[pool]\nname = \"mac.lock\"",
             "[pool]\nname = \"examplemac\"\n[pool.hosts]\n\"-x\" = \"alpha\"",
             "[pool]\nname = \"examplemac\"\n[pool.hosts]\nalpha = \"-oProxyCommand=x\"",
         ] {
-            assert!(read_pool(body).is_err(), "{body}");
+            let err = read_pool(body).unwrap_err();
+            assert!(
+                !body.contains("mac.lock") || err.contains("mac.lock"),
+                "{err}"
+            );
             assert!(load(body).is_ok(), "{body}");
         }
     }

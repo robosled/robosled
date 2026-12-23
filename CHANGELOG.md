@@ -23,6 +23,10 @@ release could change anything, and this file says what it changed.
   pinned in `needs.toml`, or one that ran container work.
 - `robosled trim` no longer says that a run did not answer when its hold has just ended, nor that a
   hold kept at the need it asked for reserves "more if it uses more".
+- On macOS a run reads a command of up to 16 processes without listing every process of the machine.
+  On an idle MacBook Air that halved Robosled's own CPU time per run and took about 0.9 MiB off its
+  memory. `PROTOCOL.md` section 20 now allows this walk everywhere, not only where a sandbox denies
+  the listing; what a run measures does not change.
 
 ### Fixed
 
@@ -44,6 +48,15 @@ release could change anything, and this file says what it changed.
 - After a tick that could not list the command's processes, the next one counted all the CPU time
   they had ever spent as its own: the watchdog weighed the run too high once, and the run's CPU time
   was recorded too high.
+- A pool name that git refuses in a ref (`a..b`, `mac.`, `mac.lock`) is now refused when the
+  configuration is read, with the name in the line. Before, every run that such a machine sent came
+  back to its queue. Hosts and `where` lists follow the same rule.
+- A `prepare` of 128 KiB or more is refused when `needs.toml` is read: Linux could not start it.
+- A run whose label is over 119 bytes long gets its `prepare` run ahead of time on the other machine
+  too. A run that had queued there and is offered to it again no longer waits ahead of its own
+  `prepare`; one whose first offer there was answered `ready` at once still can.
+- A run no longer crashes on a run time from another machine that is too long for the clock, and an
+  offer no longer fails there when another session's cleanup removes its new run directory.
 
 ## v1.0.2 (2026-12-17)
 

@@ -66,7 +66,8 @@ hooks! {
 ///   process at once.
 /// - `<dir>/readings`: while it exists, its "Name value" lines replace the machine readings of
 ///   those names, re-read as the offset file is. Besides the readings' Go field names, `CalmS`,
-///   `PostKillS` and `TrimWindowS` carry what the suite once set in a configuration file,
+///   `PostKillS` and `TrimWindowS` carry what the suite once set in a configuration file, `LineS`
+///   and `BackoffS` the period of a waiting run's lines and a failed peer's first backoff,
 ///   `TailFloorS` and `TailDefaultS` the reservation window's floor and default, and
 ///   `FailListing` makes the next N listings fail.
 /// - `ROBOSLED_TESTHOOK_HEADROOM_MIB`: a decimal number of MiB that replaces the kernel's headroom.
