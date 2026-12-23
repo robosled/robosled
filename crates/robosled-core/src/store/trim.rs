@@ -217,24 +217,24 @@ pub(crate) mod tests {
         }
     }
 
-    /// A rewrite that would pass 64 KiB is refused and leaves the file as it was; the file is
-    /// checked as a file of the layout. Mutation: write without the size check (the next read
-    /// finds no request at all).
+    /// A rewrite to exactly 64 KiB is written; one that would pass it is refused and leaves the
+    /// file as it was; the file is checked as a file of the layout. Mutations: write without the
+    /// size check (the next read finds no request at all); refuse a file of exactly 64 KiB.
     #[test]
     fn a_rewrite_past_64_kib_is_refused() {
         let s = Scratch::new();
         let store = open(&s);
         let sec = entered(store.enter(WAIT));
-        list(&s, 1..2000);
+        list(&s, 1..4);
         let read = || std::fs::read(s.state().join("trim.json")).unwrap();
-        let mut n = 1;
-        while n < 2000 && sec.write_trim(&hold(n), None).is_ok() {
-            n += 1;
-        }
-        let (before, err) = (read(), state_error(sec.write_trim(&hold(n), None)));
+        let entry = format!(r#","{}":{{}}"#, id(2)).len();
+        let head = format!(r#"{{"holds":{{"{}":{{}}}}"#, id(1));
+        write(&s, &padded(&head, MAX_TRIM_BYTES - entry));
+        ok(sec.write_trim(&hold(2), None));
+        let (before, err) = (read(), state_error(sec.write_trim(&hold(3), None)));
         assert!(matches!(err, StateError::Full { .. }), "{}", err.text());
-        assert_eq!(read(), before);
-        assert!(n > 1000 && targets(&store, 1..n).iter().all(Option::is_some));
+        assert_eq!((before.len(), read() == before), (MAX_TRIM_BYTES, true));
+        assert_eq!(targets(&store, 1..4), [Some(None), Some(None), None]);
         drop(sec);
         std::fs::remove_file(s.state().join("trim.json")).unwrap();
         std::fs::create_dir(s.state().join("trim.json")).unwrap();
