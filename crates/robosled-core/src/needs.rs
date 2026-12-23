@@ -11,6 +11,7 @@
 use std::fmt;
 use std::path::Path;
 
+use crate::config::file::read_followed;
 use crate::spec::{Label, Mib, PoolName};
 
 /// A loaded needs file. An entry is read only when its label is looked up, so a bad entry fails
@@ -45,7 +46,8 @@ pub enum Where {
     Hosts(Vec<PoolName>),
 }
 
-/// Why the needs file, or one of its entries, cannot be read.
+/// Why the needs file, or one of its entries, cannot be read. It holds the file's text as it is: a
+/// printer escapes it.
 #[derive(Debug, PartialEq, Eq)]
 pub struct NeedsError(pub String);
 
@@ -57,12 +59,11 @@ impl fmt::Display for NeedsError {
 
 impl std::error::Error for NeedsError {}
 
-/// Reads the needs file at `path`, through symbolic links. A missing file is an empty `Needs`.
+/// Reads the needs file at `path` as the real configuration is read, through symbolic links and
+/// without waiting on a file that is not regular. A missing file is an empty `Needs`.
 pub fn load(path: &Path) -> Result<Needs, NeedsError> {
-    let data = match std::fs::read(path) {
-        Ok(data) => data,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Needs::default()),
-        Err(err) => return Err(NeedsError(err.to_string())),
+    let Some(data) = read_followed(path).map_err(NeedsError)? else {
+        return Ok(Needs::default());
     };
     let text = String::from_utf8(data)
         .map_err(|_| NeedsError("the needs file is not valid UTF-8".into()))?;
@@ -97,9 +98,9 @@ impl Needs {
             return Ok(None);
         };
         let Some(table) = value.as_table() else {
-            return Err(NeedsError(format!("[needs.{name:?}] is not a table")));
+            return Err(NeedsError(format!("[needs.\"{name}\"] is not a table")));
         };
-        let bad = |key: &str, why: String| NeedsError(format!("[needs.{name:?}] {key}: {why}"));
+        let bad = |key: &str, why: String| NeedsError(format!("[needs.\"{name}\"] {key}: {why}"));
         let mut entry = Entry::default();
         if let Some(value) = table.get("mem") {
             entry.mem = Some(size(value).map_err(|why| bad("mem", why))?);
@@ -194,6 +195,8 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
+    use crate::spec::Untrusted;
+    use crate::wire::escape::escape_human;
 
     fn label(text: &str) -> Label {
         Label::new(text.as_bytes().to_vec()).unwrap()
@@ -289,6 +292,21 @@ mem = 1
         );
     }
 
+    // The label is in the message as it is, for the printer to escape once. Mutation: quote it with
+    // `Debug`, and its backslash is doubled twice.
+    #[test]
+    fn a_bad_entry_leaves_the_label_to_the_printer() {
+        let needs = parse("[needs.'a\\b']\nmem = 0\n[needs]\n'c\\d' = 1\n").unwrap();
+        for (name, want) in [
+            ("a\\b", r#"[needs."a\\b"] mem"#),
+            ("c\\d", r#"[needs."c\\d"] is"#),
+        ] {
+            let err = needs.lookup(&label(name)).unwrap_err().0;
+            let shown = escape_human(&Untrusted::new(err.into_bytes()));
+            assert!(shown.starts_with(want), "{shown}");
+        }
+    }
+
     // The file is checked as TOML and for a [needs] that is a table, and nothing more: a bad
     // entry fails only its own label. Mutation: check every entry on load → the good label red.
     #[test]
@@ -377,6 +395,23 @@ where = []
         let dir = TempDir::new("missing");
         let needs = load(&dir.0.join("needs.toml")).unwrap();
         assert_eq!(needs.lookup(&label("a")), Ok(None));
+    }
+
+    // A FIFO that nobody writes to is an error at once, also behind a link. Mutation: open the
+    // file blocking → red after 3 s.
+    #[test]
+    fn load_does_not_wait_on_a_fifo() {
+        let dir = TempDir::new("fifo");
+        let (fifo, link) = (dir.0.join("fifo"), dir.0.join("needs.toml"));
+        let made = crate::store::spawn(std::process::Command::new("mkfifo").arg(&fifo)).wait();
+        assert!(made.unwrap().success());
+        std::os::unix::fs::symlink(&fifo, &link).unwrap();
+        for path in [fifo, link] {
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || tx.send(load(&path).map(|_| ())));
+            let got = rx.recv_timeout(std::time::Duration::from_secs(3));
+            assert_eq!(got, Ok(Err(NeedsError("not a regular file".into()))));
+        }
     }
 
     // A dotfile manager links the needs file: it is read through the link. Mutation: refuse a

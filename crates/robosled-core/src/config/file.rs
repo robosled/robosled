@@ -163,7 +163,7 @@ fn contents<E>(
 
 /// The bytes of the file at `path`, read through symbolic links; `None` when nothing is there.
 /// The final path is opened non-blocking and examined before any read.
-fn read_followed(path: &Path) -> Result<Option<Vec<u8>>, String> {
+pub(crate) fn read_followed(path: &Path) -> Result<Option<Vec<u8>>, String> {
     let real = match std::fs::canonicalize(path) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         real => real.map_err(|e| e.to_string())?,
