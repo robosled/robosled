@@ -30,6 +30,14 @@ release could change anything, and this file says what it changed.
   A directory already made so needs `chmod 700`.
 - A peer that writes without end no longer holds up a waiting or sent run, which could then not be
   interrupted, nor grows its memory.
+- A pool name that git refuses in a ref (`a..b`, `mac.`, `mac.lock`) is now refused when the
+  configuration is read, with the name in the line. Before, every run that such a machine sent came
+  back to its queue. Hosts and `where` lists follow the same rule.
+- A `prepare` of 128 KiB or more is refused when `needs.toml` is read: Linux could not start it.
+- A run whose label is over 119 bytes long gets its `prepare` run ahead of time on the other machine
+  too, and a run offered there a second time no longer waits ahead of its own `prepare`.
+- A run no longer crashes on a run time from another machine that is too long for the clock, and an
+  offer no longer fails there when another session's cleanup removes its new run directory.
 
 ## v1.0.2 (2026-12-17)
 
