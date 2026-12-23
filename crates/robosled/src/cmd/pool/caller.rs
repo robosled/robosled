@@ -664,8 +664,9 @@ impl Around for Pool<'_> {
         let mut session = self.sessions.remove(&host)?;
         let ask = self.ask(&session.ready.take()?)?;
         if !confirm(&ask) {
-            if let Some(due) = due(&ask) {
-                let at = Instant::now() + due.saturating_sub(ask.waited);
+            // A peer may name a run time past what the clock holds: the next line offers again.
+            let left = due(&ask).map(|due| due.saturating_sub(ask.waited));
+            if let Some(at) = left.and_then(|left| Instant::now().checked_add(left)) {
                 self.again.insert(host, at);
             }
             return None;
