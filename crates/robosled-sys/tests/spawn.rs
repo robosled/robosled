@@ -185,10 +185,15 @@ fn burn() {
     for page in touched.iter_mut().step_by(4096) {
         *page = 1;
     }
-    let start = Instant::now();
-    let mut n = 0u64;
-    while start.elapsed() < Duration::from_millis(200) {
-        n = std::hint::black_box(n.wrapping_add(1));
+    // Its own CPU time, not the clock: on a busy machine it gets only a share of a CPU.
+    let cpu = || rustix::time::clock_gettime(rustix::time::ClockId::ProcessCPUTime);
+    let spin = rustix::time::Timespec {
+        tv_sec: 0,
+        tv_nsec: 200_000_000,
+    };
+    let end = cpu() + spin;
+    while cpu() < end {
+        (0..100_000).for_each(|n| _ = std::hint::black_box(n));
     }
     std::hint::black_box(&touched);
 }
