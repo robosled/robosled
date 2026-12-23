@@ -751,7 +751,7 @@ pub(crate) mod tests {
     use crate::store::layout::Entry;
     use crate::store::policy::tests::{Scratch, ok};
     use crate::store::publish::HoldLock;
-    use crate::store::section::tests::{START, WAIT, alone, entered, hold};
+    use crate::store::section::tests::{START, WAIT, entered, hold};
     use crate::store::side::hold_id;
     use crate::store::watch::WatchState;
     use crate::watch::{Detector, Level};
@@ -953,10 +953,6 @@ pub(crate) mod tests {
     /// bumped again. Mutation: leave the ticket's order file behind at admission.
     #[test]
     fn an_idle_head_is_admitted_and_nothing_of_its_ticket_stays() {
-        if !alone("engine::ticket::tests::an_idle_head_is_admitted_and_nothing_of_its_ticket_stays")
-        {
-            return;
-        }
         let s = Scratch::new();
         let e = engine(&s, "");
         let g0 = generation(&e);
@@ -1044,9 +1040,6 @@ pub(crate) mod tests {
     /// order override and its marks, and bumps `gen` once. Mutation: remove the ticket alone.
     #[test]
     fn a_cancelled_or_withdrawn_ticket_leaves_nothing() {
-        if !alone("engine::ticket::tests::a_cancelled_or_withdrawn_ticket_leaves_nothing") {
-            return;
-        }
         for cancel in [true, false] {
             let s = Scratch::new();
             let e = engine(&s, "");
@@ -1114,12 +1107,6 @@ pub(crate) mod tests {
     /// waiter waits behind the head.
     #[test]
     fn known_defect_a_stop_between_the_election_and_the_section_counts_as_watched() {
-        // Its waiter enters the section with a zero bound: alone, so that no concurrent spawn
-        // still holds the description of a section it just left.
-        let name = "engine::ticket::tests::known_defect_a_stop_between_the_election_and_the_section_counts_as_watched";
-        if !alone(name) {
-            return;
-        }
         let s = Scratch::new();
         let e = engine(&s, "");
         let _ahead = enqueue(&e, 128, 0);

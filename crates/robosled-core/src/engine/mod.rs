@@ -91,8 +91,8 @@ impl Engine {
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 pub(crate) mod tests {
     use std::ffi::OsStr;
-    use std::process::{Command, Stdio};
-    use std::time::{Duration, Instant};
+    use std::process::Command;
+    use std::time::Duration;
 
     use super::*;
     use crate::config::Mode;
@@ -112,21 +112,7 @@ pub(crate) mod tests {
         cmd.args(["--exact", "engine::tests::helper", "--nocapture"]);
         remove.iter().for_each(|name| _ = cmd.env_remove(name));
         cmd.env(MODE, what).envs(vars.iter().copied());
-        let mut child = cmd.stdout(Stdio::piped()).spawn().unwrap();
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while child.try_wait().unwrap().is_none() {
-            if Instant::now() > deadline {
-                let _ = child.kill();
-                let _ = child.wait();
-                panic!("the helper {what} still runs after 10 s");
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        let out = child.wait_with_output().unwrap();
-        assert!(out.status.success(), "the helper {what} failed: {out:?}");
-        let text = String::from_utf8(out.stdout).unwrap();
-        let lines = text.lines().filter_map(|l| l.strip_prefix('@'));
-        lines.map(str::to_owned).collect()
+        crate::config::tests::helped(cmd)
     }
 
     /// The helper's body; without `MODE` it does nothing.

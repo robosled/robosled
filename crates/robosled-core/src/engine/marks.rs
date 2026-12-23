@@ -81,7 +81,7 @@ mod tests {
     use crate::engine::ticket::tests::{admitted, at, engine, step};
     use crate::spec::Pid;
     use crate::store::policy::tests::{Scratch, ok};
-    use crate::store::section::tests::{WAIT, alone, entered, hold};
+    use crate::store::section::tests::{WAIT, entered, hold};
 
     fn mark(e: &Engine, id: TicketId, kind: MarkKind, on: bool) -> Result<Marked, String> {
         e.mark(Target(id), kind, on, at(0), WAIT)
@@ -93,9 +93,6 @@ mod tests {
     /// published. Mutation: skip the liveness test, and the dead hold is marked.
     #[test]
     fn a_mark_is_set_on_a_live_ticket_or_hold_only() {
-        if !alone("engine::marks::tests::a_mark_is_set_on_a_live_ticket_or_hold_only") {
-            return;
-        }
         let s = Scratch::new();
         let e = engine(&s, "");
         let _t = labelled(&e, "a", 0);

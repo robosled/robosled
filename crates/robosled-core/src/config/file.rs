@@ -386,7 +386,8 @@ mod tests {
     }
 
     fn mkfifo(path: &Path) {
-        assert!(Command::new("mkfifo").arg(path).status().unwrap().success());
+        let made = crate::store::spawn(Command::new("mkfifo").arg(path)).wait();
+        assert!(made.unwrap().success());
     }
 
     fn observe() -> Config {

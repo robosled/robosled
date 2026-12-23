@@ -375,7 +375,7 @@ mod tests {
         events.wait(Some(Duration::from_secs(5))).unwrap()
     }
 
-    /// The k-th event comes no earlier than k periods after arming, and events keep coming for the
+    /// The k-th event comes no earlier than k periods after arming, and events keep coming after a
     /// whole second. A wake late by more than a period folds the expirations it missed into one
     /// event, so a count has no lower bound.
     #[test]
@@ -395,9 +395,9 @@ mod tests {
         for (k, t) in (1..).zip(&at) {
             assert!(*t + slack >= period * k, "event {k} early: {at:?}");
         }
-        let last = at.last().copied().unwrap_or_default();
-        assert!(last > period * 8, "the timer stopped: {at:?}");
         assert!(at.len() <= 11, "too many events: {at:?}");
+        // Another comes, however long this thread was kept from running at the end of the second.
+        assert!(matches!(next(&mut events), Some(Event::Timer)), "{at:?}");
     }
 
     /// A disarmed timer wakes no one, even with an expiration pending, and one armed again fires.

@@ -366,13 +366,12 @@ mod tests {
         let p = s.state().join("queue").join(&name);
         let hooks = s.0.join("hooks");
         std::fs::create_dir(&hooks).unwrap();
-        let child = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "store::reconcile::tests::helper", "--nocapture"])
+        let mut cmd = std::process::Command::new(std::env::current_exe().unwrap());
+        cmd.args(["--exact", "store::reconcile::tests::helper", "--nocapture"])
             .env(HELPER, s.state())
             .env("ROBOSLED_TESTHOOK_DIR", &hooks)
-            .env("ROBOSLED_TESTHOOK_PAUSE", "remove.before-unlink")
-            .spawn()
-            .unwrap();
+            .env("ROBOSLED_TESTHOOK_PAUSE", "remove.before-unlink");
+        let child = crate::store::spawn(&mut cmd);
         let mut child = Killed(child);
         let pid = child.0.id();
         let at = |x: &str| hooks.join(format!("{pid}.remove.before-unlink.{x}"));

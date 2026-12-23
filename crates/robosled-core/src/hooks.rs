@@ -338,7 +338,7 @@ mod tests {
         let mut cmd = Command::new(std::env::current_exe().unwrap());
         cmd.args(["--exact", "hooks::tests::helper", "--nocapture"])
             .env(MODE, "1");
-        Helper(cmd.envs(vars.iter().copied()).spawn().unwrap())
+        Helper(crate::store::spawn(cmd.envs(vars.iter().copied())))
     }
 
     fn exit(helper: &mut Helper) -> ExitStatus {

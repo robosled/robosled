@@ -78,6 +78,13 @@ fn local_admission_races_ready() {
     let store = h.s.store();
     let section = store.enter(BOUND).ok().unwrap();
     assert!(kill("-STOP", &pid));
+    // The signal takes effect at the run's next return from the kernel, which may be from taking
+    // the section.
+    until("the stop", || {
+        let mut ps = std::process::Command::new("ps");
+        let stat = ps.args(["-o", "stat=", "-p", &pid]).output().unwrap();
+        stat.stdout.trim_ascii_start().starts_with(b"T")
+    });
     drop(section);
     let out = h.s.command().args(["status", "--json"]).output().unwrap();
     let doc: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();

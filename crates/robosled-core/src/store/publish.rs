@@ -11,7 +11,8 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use robosled_sys::fs::{Dir, OpenHow, try_lock_exclusive};
+use crate::store::try_lock;
+use robosled_sys::fs::{Dir, OpenHow};
 
 use crate::errors::{Op, StateError};
 use crate::hooks::point;
@@ -136,7 +137,7 @@ fn publish_in(
     if how == Move::Locked {
         let ro = d.open_at(&tmp, create(false));
         let ro = ro.map_err(|e| failed(Op::Open, e))?;
-        if !try_lock_exclusive(ro.as_fd()).map_err(|e| failed(Op::Flock, e))? {
+        if !try_lock(ro.as_fd()).map_err(|e| failed(Op::Flock, e))? {
             let other = std::io::Error::other("locked by another description");
             return Err(failed(Op::Flock, other));
         }
@@ -283,7 +284,6 @@ pub(crate) mod tests {
     use crate::spec::{Label, Mib, WallNs};
     use crate::store::policy::is_tmp_name;
     use crate::store::policy::tests::{Scratch, ok, open, state_error};
-    use crate::store::section::tests::alone;
     use std::cell::Cell;
     use std::os::unix::fs::PermissionsExt;
 
@@ -300,7 +300,7 @@ pub(crate) mod tests {
     /// Whether another description holds the lock of the file at `p`.
     pub(crate) fn locked(p: &Path) -> bool {
         let f = File::open(p).unwrap();
-        !try_lock_exclusive(f.as_fd()).unwrap()
+        !try_lock(f.as_fd()).unwrap()
     }
 
     pub(crate) fn names(p: &Path) -> Vec<String> {
@@ -325,9 +325,6 @@ pub(crate) mod tests {
     /// cannot write its body, and released by dropping that lock.
     #[test]
     fn a_ticket_is_published_locked_and_released_by_drop() {
-        if !alone("store::publish::tests::a_ticket_is_published_locked_and_released_by_drop") {
-            return;
-        }
         let s = Scratch::new();
         let store = open(&s);
         let (name, lock) = ok(store.publish_ticket(&ticket(512), 1_791_720_000_000_000_000));
@@ -495,13 +492,12 @@ pub(crate) mod tests {
             ("gen.before-bump", "0 tmp, 1 final, written, locked"),
         ];
         let pause = points.map(|(p, _)| p).join(",");
-        let child = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "store::publish::tests::helper", "--nocapture"])
+        let mut cmd = std::process::Command::new(std::env::current_exe().unwrap());
+        cmd.args(["--exact", "store::publish::tests::helper", "--nocapture"])
             .env(HELPER, s.state())
             .env("ROBOSLED_TESTHOOK_DIR", &hooks)
-            .env("ROBOSLED_TESTHOOK_PAUSE", pause)
-            .spawn()
-            .unwrap();
+            .env("ROBOSLED_TESTHOOK_PAUSE", pause);
+        let child = crate::store::spawn(&mut cmd);
         let mut child = Killed(child);
         let (q, pid) = (s.state().join("queue"), child.0.id());
         for (point, want) in points {

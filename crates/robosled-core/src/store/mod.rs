@@ -25,6 +25,7 @@ pub mod watch;
 
 use std::ffi::{OsStr, OsString};
 use std::io::ErrorKind::{AlreadyExists, NotFound};
+use std::os::fd::BorrowedFd;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 
@@ -36,6 +37,60 @@ use crate::store::policy::{
     DIR_MODE, ENTRY_CLOSED, FILE_MODE, Opened, STATE_DIR_CLOSED, Stray, bytes_of, check, fault,
     is_entry_name, is_ignored,
 };
+
+/// [`sysfs::try_lock_exclusive`]. A process being spawned has a copy of every open descriptor
+/// until it execs, so a lock just closed can look held meanwhile: a unit test, beside others that
+/// spawn, first waits for the spawns under way.
+pub(crate) fn try_lock(fd: BorrowedFd<'_>) -> std::io::Result<bool> {
+    #[cfg(test)]
+    drop(SPAWNING.read());
+    sysfs::try_lock_exclusive(fd)
+}
+
+#[cfg(test)]
+static SPAWNING: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+/// What [`spawning`] returns: a locked file of its own, open while the process is spawned.
+#[cfg(test)]
+struct Spawning(Option<std::fs::File>, PathBuf, #[allow(dead_code)] Held);
+#[cfg(test)]
+type Held = std::sync::RwLockWriteGuard<'static, ()>;
+
+/// Held around every spawn of a unit test of this crate, until the process has let go of its
+/// copies: see [`try_lock`].
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+pub(crate) fn spawning() -> impl Drop {
+    let held = SPAWNING.write();
+    let held = held.unwrap_or_else(std::sync::PoisonError::into_inner);
+    let path = std::env::temp_dir().join(format!("robosled-spawning-{}", std::process::id()));
+    let file = std::fs::File::create(&path).unwrap();
+    file.lock().unwrap();
+    Spawning(Some(file), path, held)
+}
+
+/// Linux lets the parent go on just before the child closes its copies, so a spawn that has
+/// returned is no sign of it: the file's lock, let go of here, is, once it can be taken again.
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+impl Drop for Spawning {
+    fn drop(&mut self) {
+        self.0 = None;
+        let again = std::fs::File::open(&self.1).unwrap();
+        while again.try_lock().is_err() {
+            std::thread::yield_now();
+        }
+        let _ = std::fs::remove_file(&self.1);
+    }
+}
+
+/// `cmd` spawned as a unit test of this crate spawns: see [`spawning`].
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+pub(crate) fn spawn(cmd: &mut std::process::Command) -> std::process::Child {
+    let _spawning = spawning();
+    cmd.spawn().unwrap()
+}
 
 /// An opened state directory: the descriptor it was checked on, which every entry below is
 /// reached through.

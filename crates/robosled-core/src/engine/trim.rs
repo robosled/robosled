@@ -66,7 +66,7 @@ pub(crate) mod tests {
     use crate::spec::Label;
     use crate::store::policy::tests::{Scratch, ok};
     use crate::store::publish::HoldLock;
-    use crate::store::section::tests::{WAIT, alone, entered, hold};
+    use crate::store::section::tests::{WAIT, entered, hold};
     use crate::wire::bodies::Hold;
     use crate::wire::files::Format;
 
@@ -97,9 +97,6 @@ pub(crate) mod tests {
     /// request before the checks, and `trim.json` appears.
     #[test]
     fn a_trim_that_could_do_nothing_writes_nothing() {
-        if !alone("engine::trim::tests::a_trim_that_could_do_nothing_writes_nothing") {
-            return;
-        }
         let s = Scratch::new();
         let e = engine(&s, "");
         let (live, _l) = held(&e, &with(0, |b| b.asked = Mib(1024)));
@@ -154,9 +151,6 @@ pub(crate) mod tests {
     /// need asked, and the target of 1000 is refused.
     #[test]
     fn a_trim_writes_its_request_beside_those_of_listed_holds() {
-        if !alone("engine::trim::tests::a_trim_writes_its_request_beside_those_of_listed_holds") {
-            return;
-        }
         let s = Scratch::new();
         let e = engine(&s, "");
         ok(entered(e.store().enter(WAIT)).reconcile()); // not due again for 30 s

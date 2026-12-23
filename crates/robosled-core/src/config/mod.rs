@@ -19,8 +19,9 @@ pub use paths::{Paths, paths};
 pub(crate) mod tests {
     use std::ffi::OsStr;
     use std::path::PathBuf;
-    use std::process::Command;
+    use std::process::{Command, Stdio};
     use std::sync::atomic::{AtomicU32, Ordering};
+    use std::time::{Duration, Instant};
 
     const MODE: &str = "ROBOSLED_CONFIG_TEST_HELPER";
 
@@ -43,7 +44,23 @@ pub(crate) mod tests {
         cmd.args(["--exact", "config::tests::helper", "--nocapture"]);
         remove.iter().for_each(|name| _ = cmd.env_remove(name));
         cmd.env(MODE, "1").envs(vars.iter().copied());
-        let out = cmd.output().unwrap();
+        helped(cmd)
+    }
+
+    /// The lines that the helper `cmd` prints after `@`, without the `@`. It is killed and the test
+    /// fails when it has not ended within 10 s.
+    pub(crate) fn helped(mut cmd: Command) -> Vec<String> {
+        let mut child = crate::store::spawn(cmd.stdout(Stdio::piped()));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while child.try_wait().unwrap().is_none() {
+            if Instant::now() > deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("the helper still runs after 10 s");
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let out = child.wait_with_output().unwrap();
         assert!(out.status.success(), "the helper failed: {out:?}");
         let text = String::from_utf8(out.stdout).unwrap();
         let lines = text.lines().filter_map(|l| l.strip_prefix('@'));

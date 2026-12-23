@@ -6,10 +6,12 @@
 
 #[path = "run.rs"]
 pub mod run;
+#[path = "script.rs"]
+mod script;
 
 use std::cell::RefCell;
 use std::fs::{DirEntry, File};
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -114,9 +116,7 @@ impl Home {
 
     /// Writes the executable `name` in the shim's directory, first on the runs' `PATH`.
     pub fn script(&self, name: &str, text: &str) {
-        std::fs::write(self.shim.join(name), text).unwrap();
-        let mode = std::fs::Permissions::from_mode(0o755);
-        std::fs::set_permissions(self.shim.join(name), mode).unwrap();
+        script::script(&self.shim.join(name), text);
     }
 
     /// The path of the file `name` in the test's directory, and how many lines it has.

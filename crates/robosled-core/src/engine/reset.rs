@@ -79,7 +79,7 @@ mod tests {
     use crate::engine::trim::tests::{held, with};
     use crate::spec::Label;
     use crate::store::policy::tests::{Scratch, ok};
-    use crate::store::section::tests::{WAIT, alone, entered};
+    use crate::store::section::tests::{WAIT, entered};
 
     /// A reset with a live hold and a live ticket refuses, naming each by its pid and its body's
     /// label, escaped, and removes nothing; another client inside the section refuses; a state
@@ -88,9 +88,6 @@ mod tests {
     /// `hold_three`; refuse a state error as a verb does, and its class is a refusal.
     #[test]
     fn a_reset_refuses_what_is_live_and_empties_the_rest() {
-        if !alone("engine::reset::tests::a_reset_refuses_what_is_live_and_empties_the_rest") {
-            return;
-        }
         let s = Scratch::new();
         let e = engine(&s, "");
         let label = Label::new(b"hold:three".to_vec()).unwrap();

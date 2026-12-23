@@ -209,7 +209,8 @@ pub(crate) mod tests {
             "file" => std::fs::write(p, b"{}").unwrap(),
             "link" => return symlink(std::env::temp_dir(), p).unwrap(),
             _ => {
-                let made = std::process::Command::new("mkfifo").arg(p).status();
+                let mut mkfifo = std::process::Command::new("mkfifo");
+                let made = crate::store::spawn(mkfifo.arg(p)).wait();
                 return assert!(made.unwrap().success());
             }
         }

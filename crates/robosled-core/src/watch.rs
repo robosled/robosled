@@ -989,7 +989,8 @@ mod tests {
     /// Victims newest first until their footprints cover the shortage, at least one, never the
     /// oldest live hold, never a learning one in a red round. Mutation: list the oldest hold, and
     /// the round of the oldest alone lists it. Mutation: take the oldest from the running holds
-    /// again, and the round whose oldest live hold is not running spares 1.
+    /// again, and the round whose oldest live hold is not running spares 1. Of equal arrivals the
+    /// greatest name is the newest. Mutation: compare the arrivals alone.
     #[test]
     fn stop_list_newest_first_never_the_oldest() {
         let four = [(1, 8192), (5, 307), (6, 410), (7, 512)];
@@ -1005,6 +1006,8 @@ mod tests {
         assert_eq!(listed(&holds, false, 1 << 20), [6, 5]);
         holds[1..].iter_mut().for_each(|h| h.victim = false);
         assert!(listed(&holds, false, 1024).is_empty());
+        let same = [(1, 1), (5, 2), (7, 2), (6, 2)].map(|(s, at)| victim(s, at, 512, true));
+        assert_eq!(listed(&same, false, 1 << 20), [7, 6, 5]);
     }
 
     /// A floor round lists the learned victims, then the learning ones, newest first.

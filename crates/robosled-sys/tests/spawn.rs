@@ -749,6 +749,15 @@ mod reap_lock {
         events.watch_child(child.pid()).unwrap();
         let exited = events.wait(Some(Duration::from_secs(10))).unwrap();
         assert!(matches!(exited, Some(Event::ChildExited)));
+        // macOS tells of the exit before `wait4` can find it, and the one reap below must find it:
+        // this waits for that and leaves the child to be reaped.
+        let pid = libc::id_t::try_from(child.pid()).unwrap();
+        // SAFETY: a zeroed siginfo is a valid value, and it is valid for writes.
+        let waited = unsafe {
+            let mut info: libc::siginfo_t = std::mem::zeroed();
+            libc::waitid(libc::P_PID, pid, &mut info, libc::WEXITED | libc::WNOWAIT)
+        };
+        assert_eq!(waited, 0);
 
         std::thread::scope(|s| {
             let reap = s.spawn(|| {
