@@ -685,9 +685,10 @@ fn staged_workspace_reused_at_go() {
 fn go_never_waits_for_stage() {
     let h = Home::new("serve-stage-busy", PEER, NEEDS, false);
     let fast = h.marker("fast").0;
-    // The stage's `prepare` finds no `fast` and sleeps; the one at `go` finds it.
+    // The stage's `prepare` finds no `fast` and sleeps; the one at `go` finds it. Each looks before
+    // it writes its line, which is what the test waits for before it makes `fast`.
     let prepare = format!(
-        "echo >> '{}'; [ -e '{fast}' ] || sleep 20",
+        "s=20; [ -e '{fast}' ] && s=0; echo >> '{}'; sleep $s",
         h.marker("prepared").0
     );
     let offer = prepared(&prepare, KEY, &["true"]);
