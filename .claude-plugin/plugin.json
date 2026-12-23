@@ -3,7 +3,7 @@
   "name": "robosled",
   "displayName": "Robosled",
   "description": "Teaches your coding agent to run heavy test suites, builds and type checks through Robosled, a memory-aware queue, so parallel agent sessions start them when the machine has the memory for it instead of freezing it. Needs the robosled CLI.",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "author": {
     "name": "robosled",
     "url": "https://github.com/robosled"
