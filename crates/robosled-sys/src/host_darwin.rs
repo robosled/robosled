@@ -471,31 +471,43 @@ mod tests {
         }
     }
 
-    // Mutation: read inactive_count (the word before wire_count) as wired: off by far more than a
-    // tenth, red.
+    // Each count is read before and after the reading it is compared with, since the page cache of a
+    // busy machine moves by more than the slack between two reads. Mutation: read inactive_count (the
+    // word before wire_count) as wired: off by far more than a tenth, red.
     #[test]
     fn the_pages_by_kind_match_their_sysctls() {
-        let r = telemetry_readings();
-        let p = r.vm_parts.expect("HOST_VM_INFO64");
         let kib = sysctl_num(c"vm.pagesize").expect("page size") >> 10;
+        let names = [
+            c"vm.page_wired_count",
+            c"vm.page_pageable_internal_count",
+            c"vm.page_pageable_external_count",
+            c"vm.page_purgeable_count",
+            c"vm.page_speculative_count",
+        ];
+        // A name this macOS does not have is skipped: macOS 15 has no vm.page_wired_count.
+        let read = |name| match sysctl_num(name) {
+            Err(e) if e.raw_os_error() == Some(libc::ENOENT) => None,
+            pages => Some(pages.expect("sysctl") * kib),
+        };
+        let before = names.map(read);
+        let r = telemetry_readings();
+        let after = names.map(read);
+        let p = r.vm_parts.expect("HOST_VM_INFO64");
+        let got = [
+            p.wired_kib,
+            p.internal_kib,
+            p.external_kib,
+            p.purgeable_kib,
+            p.speculative_kib,
+        ];
         let mut compared = Vec::new();
-        for (got, name) in [
-            (p.wired_kib, c"vm.page_wired_count"),
-            (p.internal_kib, c"vm.page_pageable_internal_count"),
-            (p.external_kib, c"vm.page_pageable_external_count"),
-            (p.purgeable_kib, c"vm.page_purgeable_count"),
-            (p.speculative_kib, c"vm.page_speculative_count"),
-        ] {
-            // A name this macOS does not have is skipped: macOS 15 has no vm.page_wired_count.
-            let pages = match sysctl_num(name) {
-                Err(e) if e.raw_os_error() == Some(libc::ENOENT) => continue,
-                pages => pages.expect("sysctl"),
-            };
-            let want = pages * kib;
-            let slack = want / 10 + (64 << 10);
+        for (((name, got), a), b) in names.into_iter().zip(got).zip(before).zip(after) {
+            let Some((a, b)) = a.zip(b) else { continue };
+            let (low, high) = (a.min(b), a.max(b));
+            let slack = high / 10 + (64 << 10);
             assert!(
-                got.abs_diff(want) <= slack,
-                "{name:?}: {got} KiB, sysctl {want} KiB"
+                got + slack >= low && got <= high + slack,
+                "{name:?}: {got} KiB, sysctl {a} KiB before and {b} KiB after"
             );
             compared.push(name);
         }
