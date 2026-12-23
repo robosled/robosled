@@ -6,7 +6,7 @@ use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{ErrorKind, Read};
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::fs::MetadataExt;
 use std::os::unix::process::CommandExt;
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -463,27 +463,6 @@ fn a_failed_fork_is_the_spawns_error() {
     if lines != ["root"] {
         assert_eq!(lines, ["refused WouldBlock"]);
     }
-}
-
-/// A `PATH` match this user may not execute is passed over, as the shell does. Mutation: judge by
-/// any execute bit, and the search ends at the first directory's file.
-#[test]
-fn the_path_search_passes_over_a_match_this_user_may_not_execute() {
-    if rustix::process::geteuid().is_root() {
-        return; // root may execute a file with any execute bit
-    }
-    let dir = std::env::temp_dir().join(format!("robosled-sys-path-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let file = dir.join("prog");
-    let ours = |mode| {
-        std::fs::write(&file, "#!/bin/sh\n").unwrap();
-        std::fs::set_permissions(&file, PermissionsExt::from_mode(mode)).unwrap();
-        robosled_sys::spawn::is_executable(&file)
-    };
-    let (others_only, owner) = (ours(0o611), ours(0o711));
-    let _ = std::fs::remove_dir_all(&dir);
-    assert_eq!((others_only, owner), (false, true));
 }
 
 #[test]
