@@ -147,9 +147,10 @@ its own, verifies both, and only then publishes the GitHub release. Then, in the
 environment and for a tag without a pre-release part, it publishes one wheel per archive, holding
 that archive's binary (`scripts/wheel.py`), to PyPI, and the three crates to crates.io, both with
 trusted publishing. The crates pin each other's exact version, so a version bump changes
-`Cargo.toml` in three places, and `integrations/claude-code/.claude-plugin/plugin.json` in a
-fourth: CI fails when the plugin's `version` is not the crate version. A manual run of the workflow is
-a dry run: it does all of that but publish.
+`Cargo.toml` in three places, `integrations/claude-code/.claude-plugin/plugin.json` in a fourth, and
+two lock files: `Cargo.lock`, which any cargo build without `--locked` updates, and `fuzz/Cargo.lock`,
+with `cargo update --manifest-path fuzz/Cargo.toml robosled-core robosled-sys`. CI fails when any of
+them is left behind. A manual run of the workflow is a dry run: it does all of that but publish.
 
 Before pushing a tag, check that the PyPI project and each of the three crates have a trusted publisher
 for `release.yml` and the `release` environment: the workflow has no registry token to fall back on.
