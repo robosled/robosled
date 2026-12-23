@@ -8,7 +8,6 @@ use std::fs::File;
 use std::io::{self, PipeReader, Read};
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::ptr;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -664,9 +663,11 @@ pub fn resolve(program: &OsStr, search: Search) -> Result<PathBuf, SpawnError> {
     Err(SpawnError::NotFound)
 }
 
-/// Whether `path` is a file, not a directory, with an execute bit set, as Go's `os/exec` checks.
+/// Whether `path` is a file, not a directory, that this user may execute, as Go's `os/exec` checks.
 pub fn is_executable(path: &Path) -> bool {
-    std::fs::metadata(path).is_ok_and(|m| !m.is_dir() && m.permissions().mode() & 0o111 != 0)
+    use rustix::fs::{Access, AtFlags, CWD, accessat};
+    std::fs::metadata(path).is_ok_and(|m| !m.is_dir())
+        && accessat(CWD, path, Access::EXEC_OK, AtFlags::EACCESS).is_ok()
 }
 
 /// `bytes` as a C string; one with a NUL inside cannot be passed to the child.

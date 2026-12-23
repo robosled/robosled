@@ -17,6 +17,17 @@ release could change anything, and this file says what it changed.
 ### Changed
 
 - The `testhooks` feature, which is for this repository's tests, no longer builds from crates.io.
+- `robosled stats` says "keeps its need" for a label whose runs never release memory early: one
+  pinned in `needs.toml`, or one that ran container work.
+- `robosled trim` no longer says that a run did not answer when its hold has just ended, nor that a
+  hold kept at the need it asked for reserves "more if it uses more".
+
+### Fixed
+
+- After a tick that could not list the command's processes, the next one counted all the CPU time
+  they had ever spent as its own: the watchdog weighed the run too high once, and the run's CPU time
+  was recorded too high.
+- A program on `PATH` that this user may not execute no longer ends the search: the next match runs.
 
 ## v1.0.2 (2026-12-17)
 
