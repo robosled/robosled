@@ -285,8 +285,9 @@ const MEMORY_USAGE: &str = "usage: robosled memory [<N>%]
 
 Keeps N % of this machine's memory free for your own work, until set again: N is
 a whole number from 0 (the default: robosled may use all of it) to 100 (nothing
-new starts). Without N, prints the reserve and what everything outside robosled
-uses. A running job is never stopped for it; new ones wait.";
+new starts while the free memory can be read). Without N, prints the reserve and
+what everything outside robosled uses. A running job is never stopped for it; new
+ones wait.";
 
 const DOCTOR_USAGE: &str = "usage: robosled doctor [--clear] [--reset]
 

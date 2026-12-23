@@ -142,7 +142,7 @@ pub fn queued(
         let killed = e.killed();
         let stop = e.measured.as_mut().filter(|_| killed);
         let Some(stopped) = stop.and_then(|m| m.stopped.take()) else {
-            if said || !reasons.is_empty() {
+            if (said || !reasons.is_empty()) && !e.unlogged {
                 summary(io, engine, asked, &e);
             }
             return e.status;

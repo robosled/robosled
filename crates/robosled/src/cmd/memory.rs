@@ -13,8 +13,9 @@ use crate::support::{CANCEL_WAIT, RealClock, open_engine, refusal, said};
 /// Sets this machine's reserve, a whole percent of its memory, in its settings (PROTOCOL.md
 /// section 7.15), which holds until set again or a reset. Then, or with nothing to set, prints it
 /// and what everything outside robosled uses. A setting creates the state directory, as a run
-/// does; a print creates nothing. A section held past its bound and a state directory that cannot
-/// be used are refusals, 75.
+/// does; a print creates nothing, and without the holds, when they cannot be listed, leaves out what
+/// is outside robosled. A section held past its bound and a state directory that cannot be used are
+/// refusals, 75.
 pub fn run(opts: MemoryOpts, io: &mut Io) -> ExitStatus {
     let engine = match opts.reserve_pct {
         None => match open_engine(io, "memory", true) {
@@ -39,11 +40,20 @@ pub fn run(opts: MemoryOpts, io: &mut Io) -> ExitStatus {
         Some(e) => e.config(),
         None => config::paths().and_then(|p| config::read(&p)),
     };
-    let live = engine.as_ref().map(|e| e.store().live_holds_unlocked());
+    let mut live = engine.as_ref().map(|e| e.store().live_holds_unlocked());
+    let mut unread = false;
+    if let (None, Some(Err(e))) = (opts.reserve_pct, &live) {
+        let why = e.text();
+        let _ = io.err(&format!(
+            "robosled: memory: the running jobs cannot be read: {why}"
+        ));
+        (live, unread) = (None, true);
+    }
     let read = cfg.and_then(|c| Ok((c, config::machine()?, live.transpose()?)));
     match read {
         Ok((c, m, live)) => {
-            let v = mem_view(&c, &m, &live.unwrap_or_default(), RealClock.now().wall);
+            let mut v = mem_view(&c, &m, &live.unwrap_or_default(), RealClock.now().wall);
+            v.outside = v.outside.filter(|_| !unread);
             said(io, &memory_text(&v))
         }
         Err(e) => refusal(io, "memory", &Refusal::Strict(e), engine.as_ref()),

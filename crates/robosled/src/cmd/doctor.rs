@@ -373,7 +373,7 @@ fn agents(f: &mut Findings) {
         let state = match setup::plugin_state(a, &env) {
             PluginState::Enabled if a.0 == "codex" => format!("installed; {}", setup::CODEX_TRUST),
             PluginState::Enabled => "installed".into(),
-            PluginState::Absent => "not installed (robosled setup)".into(),
+            PluginState::Absent => "not installed or disabled (robosled setup)".into(),
             PluginState::CouldNotTell(why) => format!("could not tell ({why})"),
         };
         f.line(format!("{}: plugin {PLUGIN} {state}", a.0));
@@ -392,7 +392,12 @@ fn pool(f: &mut Findings, paths: &Paths) {
         let said = match setup::captured(&program, &args, &env) {
             Err(e) => format!("unreachable ({e})"),
             Ok(c) if c.exit == Exit::Code(127) => "no robosled on its PATH".into(),
-            Ok(c) if c.exit != Exit::Code(0) => format!("unreachable ({})", last_line(&c.stderr)),
+            // ssh's own failure; any other status is the far shell's or robosled's.
+            Ok(c) if c.exit == Exit::Code(255) => format!("unreachable ({})", last_line(&c.stderr)),
+            Ok(c) if matches!(c.exit, Exit::Signal(_)) => format!("ssh {}", setup::failed(&c)),
+            Ok(c) if c.exit != Exit::Code(0) => {
+                format!("reached, but robosled version {}", setup::failed(&c))
+            }
             Ok(c) => {
                 let line = last_line(c.stdout.split(|&b| b == b'\n').next().unwrap_or_default());
                 let ours = format!("(protocol formats: {FORMAT})");

@@ -500,7 +500,7 @@ fn with_claude(name: &str, list: &str) -> (i32, String) {
 }
 
 const PLUGIN: &str = "plugin robosled@robosled";
-const NOT: &str = "not installed (robosled setup)";
+const NOT: &str = "not installed or disabled (robosled setup)";
 const NO_PYTHON: &str =
     "python3: not found; the hook cannot run (on macOS: xcode-select --install)";
 
@@ -584,6 +584,18 @@ fn old_python_named() {
     }
 }
 
+/// A probe that fails says how it ended in words. Mutation: print the exit's `Debug` form.
+#[test]
+fn failed_probe_says_how_it_ended() {
+    let s = Scratch::new("probe");
+    s.fake("claude", "echo broken >&2; exit 1");
+    s.fake("python3", "echo gone >&2; kill -9 $$");
+    let out = doctor(&s.state(), &[]).1;
+    let claude = format!("\nclaude: {PLUGIN} could not tell (exited 1: broken)\n");
+    let python = "\npython3: could not tell its version (was killed by signal 9: gone)\n";
+    assert!(out.contains(&claude) && out.contains(python), "{out}");
+}
+
 /// Without an agent, `python3` is not checked. Mutation: always check it.
 #[test]
 fn no_agent_no_python_check() {
@@ -606,6 +618,7 @@ read mode < "$0.mode"
 case "$mode" in
 127) exit 127 ;;
 255) echo 'ssh: connection refused' >&2; exit 255 ;;
+126) echo 'zsh: permission denied' >&2; exit 126 ;;
 other) echo 'robosled 9 (protocol formats: 99)' ;;
 *) echo 'robosled 9 (protocol formats: {FORMAT})' ;;
 esac"#
@@ -615,8 +628,9 @@ esac"#
 }
 
 /// Each pool peer is named with what its probe found: its robosled, none on its `PATH` (127),
-/// unreachable (255), or another format; doctor's exit status is the same in each. Mutation:
-/// take 127 for a reachable peer.
+/// unreachable (255, ssh's own failure), a robosled that failed there, or another format; doctor's
+/// exit status is the same in each. Mutations: take 127 for a reachable peer; call each failure
+/// unreachable.
 #[test]
 fn pool_peer_without_robosled_named() {
     const OTHER: &str = "not this version's format";
@@ -625,6 +639,10 @@ fn pool_peer_without_robosled_named() {
         ("ok", format!("robosled 9 (protocol formats: {FORMAT})")),
         ("127", "no robosled on its PATH".into()),
         ("255", "unreachable (ssh: connection refused)".into()),
+        (
+            "126",
+            "reached, but robosled version exited 126: zsh: permission denied".into(),
+        ),
         (
             "other",
             format!("answers robosled 9 (protocol formats: 99), {OTHER}"),

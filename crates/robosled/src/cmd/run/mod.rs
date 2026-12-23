@@ -316,7 +316,7 @@ pub(super) fn run_granted(
         stats: &asked.stats,
         emit,
     };
-    let e = start_ticking(
+    let mut e = start_ticking(
         io,
         launch,
         &env,
@@ -338,6 +338,7 @@ pub(super) fn run_granted(
         );
         let _ = io.err(&line);
         rec.stop();
+        e.unlogged = true;
         return e;
     }
     let stops = u32::try_from(stops).unwrap_or(u32::MAX).saturating_add(1);
@@ -369,6 +370,7 @@ pub(super) fn start_ticking(
         status,
         started: None,
         measured: None,
+        unlogged: false,
     };
     hooks::point("run.before-start");
     if let Some(sig) = signals::pending(&mut launch.events) {
@@ -410,6 +412,7 @@ pub(super) fn start_ticking(
         status,
         started: Some((at, usage)),
         measured: tick.map(Tick::ended),
+        unlogged: false,
     }
 }
 

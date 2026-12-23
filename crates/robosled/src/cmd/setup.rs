@@ -105,10 +105,19 @@ fn answer(program: &OsStr, args: &[&str], env: &[Env]) -> Result<Captured, Strin
     let args: Vec<OsString> = args.iter().map(OsString::from).collect();
     match captured(program, &args, env) {
         Ok(c) if c.exit == Exit::Code(0) => Ok(c),
-        Ok(c) => Err(format!("{:?}: {}", c.exit, last_line(&c.stderr))),
+        Ok(c) => Err(failed(&c)),
         Err(e) if e.kind() == ErrorKind::TimedOut => Err("no answer within 10s".into()),
         Err(e) => Err(e.to_string()),
     }
+}
+
+/// How the program of `c` ended, and the last line it left on stderr.
+pub(crate) fn failed(c: &Captured) -> String {
+    let how = match c.exit {
+        Exit::Code(n) => format!("exited {n}"),
+        Exit::Signal(n) => format!("was killed by signal {n}"),
+    };
+    format!("{how}: {}", last_line(&c.stderr))
 }
 
 /// The last line of `bytes`, escaped for a terminal.

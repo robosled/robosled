@@ -13,6 +13,15 @@ release could change anything, and this file says what it changed.
 - The README says how to run work in a systemd unit or under a cgroup's memory limit, where Robosled
   counts memory twice or too strictly. `robosled trim --help` says that a later `--to` can raise a
   trimmed reservation again, up to the need asked.
+- `robosled memory` with nothing to set exits 0 when it cannot read the running jobs: it says so and
+  prints the reserve. It refused with 75.
+- `robosled doctor` says "not installed or disabled" of a plugin, how a failed probe ended in words, and
+  that a pool peer was reached when only `robosled version` failed there.
+
+### Fixed
+
+- A waited run whose hold was removed under it no longer ends with what its label's next run reserves:
+  the run log has no line of it.
 
 ## v1.0.3 (2026-12-23)
 
