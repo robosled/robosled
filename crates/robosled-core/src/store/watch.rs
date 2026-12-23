@@ -255,6 +255,17 @@ impl Section<'_> {
     }
 }
 
+/// Whatever `body` holds, the state read from it can be written, and reads back the same.
+#[cfg(fuzzing)]
+pub fn fuzz(body: &[u8]) {
+    let w = read(body);
+    assert!(fits(&w), "{w:?}");
+    let written = serde_json::to_vec(&encode(&w)).expect("a state that fits is JSON");
+    if written.len() <= MAX_WATCH_BYTES {
+        assert_eq!(read(&written), w);
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::indexing_slicing)]
 mod tests {

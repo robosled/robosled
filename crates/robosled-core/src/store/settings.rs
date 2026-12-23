@@ -85,6 +85,13 @@ impl Section<'_> {
     }
 }
 
+#[cfg(fuzzing)]
+pub fn fuzz(body: &[u8]) {
+    if let Ok(m) = serde_json::from_slice(body) {
+        assert!(settings_of(&m).reserve_pct <= 100);
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::indexing_slicing)]
 mod tests {

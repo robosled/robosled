@@ -1,0 +1,80 @@
+name: weekly
+
+# What a pull request does not wait for: the parsers fuzzed for longer than a unit test, and the
+# advisories published against the dependencies since the last change. A red run is news to act on;
+# nothing depends on it. A pull request that touches the fuzz targets or this file runs it briefly.
+on:
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths: ["fuzz/**", ".github/workflows/weekly.yml"]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fuzz:
+    name: fuzz
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      NIGHTLY: nightly-2026-12-22 # cargo-fuzz needs a nightly toolchain for the sanitizers
+      TARGET: x86_64-unknown-linux-gnu
+      SECONDS_EACH: ${{ github.event_name == 'pull_request' && 30 || 300 }}
+      CARGO_FUZZ: https://github.com/rust-fuzz/cargo-fuzz/releases/download/0.13.2/cargo-fuzz-0.13.2-x86_64-unknown-linux-musl.tar.gz
+      CARGO_FUZZ_SHA256: b5b704018b63e0f151c17a057ac53b5111e1db545d1b9f72fee79f08a545931c
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Nightly toolchain and cargo-fuzz, checksum verified
+        run: |
+          rustup toolchain install "$NIGHTLY" --profile minimal
+          curl -fsSL --proto '=https' --tlsv1.2 -o "$RUNNER_TEMP/cargo-fuzz.tar.gz" "$CARGO_FUZZ"
+          echo "$CARGO_FUZZ_SHA256  $RUNNER_TEMP/cargo-fuzz.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/cargo-fuzz.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Each target, from its seeds
+        run: |
+          red=
+          for t in $(cargo "+$NIGHTLY" fuzz list); do
+            mkdir -p "fuzz/corpus/$t"
+            cargo "+$NIGHTLY" fuzz run --target "$TARGET" "$t" "fuzz/corpus/$t" "fuzz/seeds/$t" -- \
+              -max_total_time="$SECONDS_EACH" -max_len=9000 || red="$red $t"
+          done
+          if [ -n "$red" ]; then
+            echo "::error::failed:$red (the inputs are in the fuzz-artifacts artifact)"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: fuzz-artifacts
+          path: fuzz/artifacts
+
+  advisories:
+    name: advisories
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      CARGO_DENY: https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.2/cargo-deny-0.22.2-x86_64-unknown-linux-musl.tar.gz
+      CARGO_DENY_SHA256: 9f831cfb5d03a5093c0810091a7bd3b5e4724a1288cbe5718d8ce8cef2590adf # as in ci.yml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: cargo-deny, checksum verified
+        run: |
+          curl -fsSL --proto '=https' --tlsv1.2 -o "$RUNNER_TEMP/cargo-deny.tar.gz" "$CARGO_DENY"
+          echo "$CARGO_DENY_SHA256  $RUNNER_TEMP/cargo-deny.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/cargo-deny.tar.gz" -C "$RUNNER_TEMP" --strip-components=1
+      - name: cargo deny check advisories
+        run: '"$RUNNER_TEMP/cargo-deny" check advisories'

@@ -105,6 +105,19 @@ changed; every other event runs all of them.
   the `python3` macOS ships. It never decides anything about the budget: it only offers a command
   back with `robosled run` in front of it.
 
+- **Fuzzing.** [`fuzz/`](fuzz) holds `cargo fuzz` targets for the parsers of what another process, an
+  older client or a person writes. They need a nightly toolchain and cargo-fuzz, and
+  [`weekly.yml`](.github/workflows/weekly.yml) runs them once a week, with the check for new
+  advisories. To run one:
+
+  ```sh
+  mkdir -p fuzz/corpus/bodies
+  cargo +nightly fuzz run bodies fuzz/corpus/bodies fuzz/seeds/bodies -- -max_total_time=60
+  ```
+
+  An input that fails becomes a case of a unit test beside the parser. An entry point into a private
+  parser is a function under `#[cfg(fuzzing)]`, which only cargo-fuzz sets.
+
 ### State directories in tests
 
 Never point a test at your real budget. `ROBOSLED_STATE_DIR` (an absolute path) gives a separate
