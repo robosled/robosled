@@ -1,8 +1,8 @@
 #!/bin/sh
 # Installs the robosled release for this machine into ~/.local/bin (or --to DIR), never with sudo:
 #
-#   curl -fsSL https://raw.githubusercontent.com/robosled/robosled/v1.0.2/install.sh | sh
-#   curl -fsSL https://raw.githubusercontent.com/robosled/robosled/v1.0.2/install.sh | sh -s -- --version v1.0.0 --to DIR
+#   curl -fsSL https://raw.githubusercontent.com/robosled/robosled/v1.0.3/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/robosled/robosled/v1.0.3/install.sh | sh -s -- --version v1.0.0 --to DIR
 #
 # It checks the archive twice before installing it:
 #
