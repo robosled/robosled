@@ -6,6 +6,14 @@ All notable changes to this project are recorded here. The format follows
 CLI surface are frozen, and a change that breaks either waits for `v2.0.0`; before it, a minor
 release could change anything, and this file says what it changed.
 
+## Unreleased
+
+### Changed
+
+- The README says how to run work in a systemd unit or under a cgroup's memory limit, where Robosled
+  counts memory twice or too strictly. `robosled trim --help` says that a later `--to` can raise a
+  trimmed reservation again, up to the need asked.
+
 ## v1.0.3 (2026-12-23)
 
 ### Added

@@ -212,6 +212,8 @@ struck 15 times without it and never with it ([WSL2](docs/measured.md#nineteen-a
 admission is what protects you: in those runs a hog that grew far past its need met the kernel's
 out-of-memory killer before the watchdog acted, and the kernel took a Robosled run started with
 `--restart=yes` (`oom_score_adj` 500) every time. Such a run exits 137 and is not run again.
+Jobs that run in systemd units or under a cgroup's memory limit need
+[two extra steps](#work-in-a-systemd-unit-or-under-a-memory-limit).
 
 ### Can it run my tests on another machine?
 
@@ -323,7 +325,8 @@ robosled start <ticket-id>    # start a waiting job now, out of turn
 robosled move <ticket-id> --first   # or --last, --before <id>, --after <id>
 robosled quiet <id>           # while this job runs, no other job starts; --off removes the mark
 robosled no-stop <id>         # the watchdog never stops this job; --off removes the mark
-robosled trim <hold-id>       # a running job reserves what it uses; --to SIZE: at least SIZE
+robosled trim <hold-id>       # a running job reserves what it uses; --to SIZE: at least SIZE, and
+                              # a later --to can raise it again, up to the need it asked for
 robosled stop <hold-id>       # SIGTERM to a running job's run; it is not restarted
 ```
 
@@ -488,7 +491,9 @@ Desktop on Docker VMM; OrbStack and Colima are not supported.
 
 **Inside a memory limit.** Inside a container or a systemd scope with a memory limit, Robosled budgets
 to that limit: in the Linux burn-in, under `MemoryMax=8G` on four machines, its headroom never went
-above the limit, a queue of up to 4 formed, and no check failed.
+above the limit, a queue of up to 4 formed, and no check failed. That mix ran wholly inside the limit;
+[with commands running outside it](#work-in-a-systemd-unit-or-under-a-memory-limit), start Robosled
+outside too.
 
 **When it kills.** Every running `robosled run` measures how much of its command's time goes to
 memory work, beyond what that label normally spends, while the kernel is paging:
@@ -513,6 +518,29 @@ runs of two Macs support (Linux is not calibrated), and the 1 GiB stop floor and
 swap room are round values, not calibrated. Uncalibrated on Linux, they still did their job in the Linux
 burn-in: with swap, the watchdog stopped the youngest hog first in 15 of 15 trials on five machines, and
 every hog finished.
+
+### Work in a systemd unit or under a memory limit
+
+**A unit's memory is counted twice.** Robosled measures the command's process tree. What
+`systemd-run --user --wait` starts is a child of the user's systemd, outside that tree, so the run is
+seen to use about 1 MiB. The unit's memory then lowers the machine's free memory while the run still
+reserves its whole need, and other commands wait though they would fit. Start with the full need, and
+once the memory is in use, lower the reservation to what the unit may still grow by:
+
+```sh
+robosled run --restart=no --mem 16G -- systemd-run --user --wait ./job.sh
+robosled trim <hold-id> --to 2G    # the id is in robosled status
+```
+
+Pin the need with `--mem`: a learned one would come from that 1 MiB. The reservation cannot follow the
+unit either, so before a phase that needs more, raise it with another `--to`, up to the 16G. And use
+`--restart=no`: a stop would kill the waiting `systemd-run`, not the unit.
+
+**Start `robosled run` outside a memory limit.** Inside a cgroup v2 with a memory limit, the free memory
+is at most what is left under that limit, and what every running command may still grow into is taken off
+it, commands outside the limit included. One that fits both the limit and the machine can then wait. Run
+Robosled outside and the limited unit as its command (`systemd-run --user --wait -p MemoryMax=8G ...`),
+and trim it as above.
 
 ## Configuration
 

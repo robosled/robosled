@@ -272,8 +272,9 @@ const TRIM_USAGE: &str = "usage: robosled trim <hold-id> [--to SIZE]
 
 Asks a running job's robosled run to lower the job's reservation to what its
 command uses, and to follow it from then on, up to what it asked for; with --to
-(such as 6G or 6144M, at most what it asked for), to keep at least SIZE. The id
-is the one robosled status shows on the hold's line.";
+(such as 6G or 6144M, at most what it asked for), to keep at least SIZE. A later
+--to replaces it and may raise the reservation again. The id is the one robosled
+status shows on the hold's line.";
 
 const STOP_USAGE: &str = "usage: robosled stop <hold-id>";
 
