@@ -15,27 +15,8 @@ fits your machine, send you to the install instructions when the CLI is missing,
 ## It needs the robosled CLI
 
 The skill drives the `robosled` command-line tool. The skill does not install it: you install it
-yourself with any one of:
-
-```sh
-brew install robosled/tap/robosled
-pipx install robosled
-cargo install --locked robosled
-```
-
-or the install script described in the project's
-[README](https://github.com/robosled/robosled#readme). None of them needs `sudo`.
-
-## The full plugin
-
-This skill-only plugin is what the Anthropic plugin directory lists. The full Claude Code plugin,
-which adds a hook that offers a bare `go test ./...`, `cargo test` or `pytest -n 8` back as
-`robosled run --restart=yes -- <the same command>`, installs from the project's own marketplace:
-
-```text
-claude plugin marketplace add robosled/robosled
-claude plugin install robosled@robosled
-```
+yourself by following the instructions at <https://robosled.dev> or in the project's
+[README](https://github.com/robosled/robosled#readme). No `sudo` is needed.
 
 ## Privacy
 

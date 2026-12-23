@@ -23,8 +23,7 @@ Windows PC 19 agents' 15 kernel out-of-memory kills fell to none
 ([measured](https://github.com/robosled/robosled/blob/main/docs/measured.md)).
 
 If the user runs one agent, or the commands are small, say so and stop: Robosled adds a queue they do
-not need. If `robosled version` already prints a version, skip the install in step 2 and start at its
-`robosled setup`.
+not need. If `robosled version` already prints a version, go to step 3.
 
 ## 2. Install
 
@@ -37,20 +36,10 @@ Never use `sudo`, never clear a file's quarantine attribute (`xattr`), and never
 profile or agent settings. If the user installed it and `robosled` is still not found, its directory
 is not on `PATH`: tell the user so and let them add it.
 
-Then run `robosled setup`. It changes nothing: it prints the commands that install the hook for Claude
-Code or Codex, if either is on `PATH`, and the paragraph other agents add to their instructions file.
-Show the user what it printed. Then run `robosled doctor`: if it says the plugin is installed for each
-agent `setup` named, skip `--apply`. Otherwise run `robosled setup --apply`, only after the user agrees
-to the plugin commands it lists.
-In Codex the hook runs only once the user trusts it in `/hooks`, and again after each update of the
-plugin; tell them so.
-
 ## 3. Wrap the heavy commands you run
 
 Put `robosled run` in front of each heavy command you run on this machine:
 `robosled run --restart=yes -- npm test`, `robosled run --restart=yes -- go test ./...`.
-To keep doing so in later sessions, add the paragraph `robosled setup` printed to your own
-instructions file, with the user's yes.
 
 Never change the project's shared scripts or CI files (`package.json`, a `Makefile`, workflows) to
 require robosled: CI and other contributors may not have it, and the command then fails. If a team
