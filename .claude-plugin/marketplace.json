@@ -12,7 +12,7 @@
         "source": "git-subdir",
         "url": "https://github.com/robosled/robosled.git",
         "path": "./integrations/claude-code",
-        "ref": "v1.0.3"
+        "ref": "v1.0.4"
       },
       "description": "Routes heavy test and build commands through robosled run, so parallel agent sessions start them when the machine has the memory for it.",
       "category": "development"

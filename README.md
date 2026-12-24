@@ -42,7 +42,7 @@ no kill, time within a bound) held in 10 of 10 pairs; the speed-up is described 
 It manages the commands your agents run, not the agents: it does not shrink Claude Code's or Codex's own memory.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/robosled/robosled/v1.0.3/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/robosled/robosled/v1.0.4/install.sh | sh
 # or: brew install robosled/tap/robosled
 # or: pipx install robosled, or uv tool install robosled (uvx robosled runs it without installing)
 # or: cargo install --locked robosled
