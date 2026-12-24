@@ -68,6 +68,7 @@ Every shared file, field, environment variable and transition of format 8, and w
 | `pool/` (optional, outside the format) | directory of the pool's corner | [4.4](#44-layout), [25.8](#258-the-corner) |
 | `config.toml` (under the override only) | file | [5.3](#53-configuration-file) |
 | `needs.toml` (under the override only) | file | [5.4](#54-needs-file) |
+| `/run/robosled/host-memory` (optional, outside the format) | file | [5.1](#51-the-machines-memory) |
 | ticket body | body | [7.3](#73-ticket) |
 | hold body | body | [7.4](#74-hold) |
 | cancel body | body | [7.5](#75-cancel-request) |
@@ -311,6 +312,14 @@ Two readings of the machine decide admission, both in MiB:
   `MemAvailable` of `/proc/meminfo`, and inside a memory-limited cgroup v2 at most the room under
   the tightest limit, the least `memory.max` less `memory.current` of the client's cgroup and its
   ancestors. A headroom that cannot be read is **unknown**.
+
+On Linux in a virtual machine a client MAY count what the host uses, when a program on the host leaves
+it in `/run/robosled/host-memory`: the lines `HostTotal: <n> kB`, the host's memory, and `HostUsed: <n>
+kB`, what the host uses outside this virtual machine. Then `memory` is `HostTotal`, and `MemAvailable`
+above is at most `HostTotal − HostUsed − (MemTotal − MemAvailable)`, never below 0. A client MUST ignore
+the file when it is more than 180 s old by its mtime or from the future, when a line is missing or
+malformed, when `HostTotal` is below `MemTotal`, and when `HostUsed` is above `HostTotal`. The watchdog's
+sample (section 23.2) never reads it. The file is outside the state directory and its format.
 
 A client reads both at every admission attempt (section 12.1). The **cold start** need, for a label
 nothing is known of, is `max(1, min(4096, memory / 4))` MiB.
