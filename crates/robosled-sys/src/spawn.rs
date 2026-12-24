@@ -32,7 +32,7 @@ pub enum Group {
 
 /// How a program named without a slash is found; a name with a slash is used as given.
 #[derive(Clone, Copy, Debug)]
-pub enum Search {
+pub enum Search<'a> {
     /// A program found through a relative or empty PATH entry is not run. For robosled's own
     /// helper programs it stops a repository's `./git` from running on every run; its anchor is
     /// this rule, which the working directory's contents cannot move because the rule looks only
@@ -43,7 +43,7 @@ pub enum Search {
     /// empty entry means the working directory.
     NoRelativeEntries,
     /// These directories, in order, under the same rule; `PATH` is not read.
-    Fixed(&'static [&'static str]),
+    Fixed(&'a [&'a str]),
 }
 
 /// What a child starts with.
@@ -60,7 +60,7 @@ pub struct SpawnSpec<'a> {
     /// Closes every descriptor from 3 that `pass` does not name; otherwise the child also
     /// inherits every descriptor of the caller that is not close-on-exec.
     pub close_others: bool,
-    pub search: Search,
+    pub search: Search<'a>,
 }
 
 #[derive(Debug)]
@@ -631,7 +631,7 @@ fn last_of_each(env: &[(OsString, OsString)]) -> Vec<(&OsStr, &OsStr)> {
 
 /// The program a spawn of `program` would run, found as `search` says; a name with a slash is
 /// returned as given, unchecked.
-pub fn resolve(program: &OsStr, search: Search) -> Result<PathBuf, SpawnError> {
+pub fn resolve(program: &OsStr, search: Search<'_>) -> Result<PathBuf, SpawnError> {
     if program.as_bytes().contains(&b'/') {
         return Ok(PathBuf::from(program));
     }

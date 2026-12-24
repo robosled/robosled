@@ -153,9 +153,9 @@ fn home() -> Result<PathBuf, StateError> {
 }
 
 /// Where getent is: `program`, used as given when it holds a slash, else looked for in `dirs`.
-struct Getent {
+struct Getent<'a> {
     program: OsString,
-    dirs: &'static [&'static str],
+    dirs: &'a [&'a str],
 }
 
 /// `uid`'s home directory: `lookup`'s answer, or getent's when `lookup` has no entry. getent is
@@ -340,18 +340,9 @@ mod tests {
         path
     }
 
-    fn at(path: &Path) -> Getent {
+    fn at(path: &Path) -> Getent<'static> {
         let program = path.as_os_str().to_owned();
         Getent { program, dirs: &[] }
-    }
-
-    /// `dirs` as the `'static` list a `Getent` holds; leaked, as a test may.
-    fn in_dirs(dirs: &[&Path]) -> Getent {
-        let leak = |d: &&Path| &*Box::leak(d.to_str().unwrap().into());
-        let dirs: Vec<&'static str> = dirs.iter().map(leak).collect();
-        let dirs = Box::leak(dirs.into_boxed_slice());
-        let program = "getent".into();
-        Getent { program, dirs }
     }
 
     fn default_dir(home: &Path) -> PathBuf {
@@ -423,7 +414,11 @@ mod tests {
         let good = fake_getent("echo g:x:$2:1::/h:/s");
         let bad = fake_getent("exit 2");
         let (good, bad) = (good.parent().unwrap(), bad.parent().unwrap());
-        let home = |dirs: &[&Path]| getent_home(&in_dirs(dirs), UID, FIVE_S);
+        let home = |dirs: &[&Path]| {
+            let dirs: Vec<&str> = dirs.iter().map(|d| d.to_str().unwrap()).collect();
+            let (program, dirs) = ("getent".into(), &dirs[..]);
+            getent_home(&Getent { program, dirs }, UID, FIVE_S)
+        };
         assert_eq!(home(&[&none, &dir, good]), Ok("/h".into()));
         let err = home(&[bad, good]).unwrap_err();
         assert!(err.ends_with("has no entry for uid 4242"), "{err}");
