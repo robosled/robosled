@@ -182,7 +182,7 @@ fn size(value: &toml::Value) -> Result<Mib, String> {
     };
     match crate::spec::parse_size(text.as_bytes()) {
         None => Err(format!(
-            "{text:?} is not a size: want a number of GiB, such as 3 or 2.5G, or of MiB, such as 768M"
+            "\"{text}\" is not a size: want a number of GiB, such as 3 or 2.5G, or of MiB, such as 768M"
         )),
         Some(Mib(0)) => Err("needs more than 0".into()),
         Some(mib) => Ok(mib),
@@ -268,10 +268,14 @@ mem = 1
         assert_eq!(bare.lookup(&label("a")), Ok(Some(Entry::default())));
     }
 
-    // A bad value is an error naming the label and the key. Mutation: drop the key from the
-    // message → red.
+    // A bad value is an error naming the label and the key, the value as it is, for the printer to
+    // escape once. Mutations: drop the key from the message → red; quote the value with `Debug` →
+    // its backslash is doubled before the printer doubles it.
     #[test]
     fn lookup_bad_value() {
+        let needs = parse("[needs.a]\nmem = 'p\\q'\n").unwrap();
+        let err = needs.lookup(&label("a")).unwrap_err().0;
+        assert!(err.contains(r#"mem: "p\q" is not a size"#), "{err}");
         for key in [
             r#"mem = "x""#,
             r#"mem = "0""#,

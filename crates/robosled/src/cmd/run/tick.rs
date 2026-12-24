@@ -260,7 +260,7 @@ impl<'a> Tick<'a> {
         if !self.write() {
             return;
         }
-        self.say_trimmed(io);
+        self.say_trimmed(read.is_some(), io);
         hooks::point("tick.before-shared");
         let det = self.shared.tick(false);
         // The tick's time counts toward the run's share over the ticks whose paging gate was
@@ -316,18 +316,20 @@ impl<'a> Tick<'a> {
     }
 
     /// Says what the hold now reserves at the first write of a trim, which the record writes,
-    /// and of each new target.
-    fn say_trimmed(&mut self, io: &mut Io) {
+    /// and of each new target. The record has the footprint only when this tick `read` the tree.
+    fn say_trimmed(&mut self, read: bool, io: &mut Io) {
         let b = &self.body;
         if !b.trimmed || self.said_target == Some(b.target) {
             return;
         }
         if self.said_target.is_none() {
-            let f = Fields::default()
+            let mut f = Fields::default()
                 .with("hold", &self.hold)
                 .with("asked_mib", b.asked.0)
-                .with("need_mib", b.need.0)
-                .with("footprint_mib", b.footprint.0);
+                .with("need_mib", b.need.0);
+            if read {
+                f = f.with("footprint_mib", b.footprint.0);
+            }
             (self.a.emit)(Event::Trim, f);
         }
         self.said_target = Some(b.target);

@@ -73,8 +73,9 @@ pub struct Stops {
 }
 
 /// One label in the window. The peak, `ran_s` and `waited_s` cover every attempt, stopped ones
-/// included; the need is the one learned from the whole log, as `stats` prints it. `container`
-/// says an attempt in the window was container work, which the peak and the need leave out.
+/// included; the need is the one admission learns from the whole log, `None` where `stats` says that
+/// nothing was measured. `container` says an attempt in the window was container work, which the
+/// peak and the need leave out.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Heavy {
     #[serde(serialize_with = "lossy")]
@@ -124,7 +125,11 @@ pub fn build(all: &[RunRecord], skipped: usize, now: i64, days: u32) -> Report {
     };
     let valid: Vec<RunRecord> = all.iter().filter(plausible).cloned().collect();
     let learned = runstats::summarize(&valid);
-    let need = |l: &Label| learned.iter().find(|s| s.label == *l);
+    let need = |l: &Label| {
+        let stats = learned.iter().find(|s| s.label == *l)?;
+        runstats::peak_need_of(stats).filter(|p| *p > Mib(0))?;
+        runstats::need_of(stats)
+    };
     let since_ns = now.saturating_sub(i64::from(days) * DAY_NS);
     let skipped_lines = skipped + all.len() - valid.len();
     let mut rep = Report {
@@ -154,7 +159,7 @@ pub fn build(all: &[RunRecord], skipped: usize, now: i64, days: u32) -> Report {
             runs: 0,
             attempts: 0,
             peak: None,
-            need: need(&r.label).and_then(runstats::need_of),
+            need: need(&r.label),
             ran_s: 0.0,
             waited_s: 0.0,
             container: false,
@@ -448,6 +453,19 @@ pub mod tests {
         let out = human(&build(&recs, 0, NOW, 7));
         assert!(!out.contains("container labels"), "{out}");
         assert!(out.contains("  and 1 more (--json lists all)\n"), "{out}");
+    }
+
+    /// A label whose peaks are all 0 has no need: `stats` says that nothing was measured. Mutation:
+    /// show what admission asks for it, 1 MiB.
+    #[test]
+    fn a_label_with_nothing_measured_has_no_need() {
+        let r = |l, kib| RunRecord {
+            mem_peak_kib: Some(Kib(kib)),
+            ..rec(NOW - DAY_NS, l)
+        };
+        let rep = build(&[r("a", 1), r("b", 0)], 0, NOW, 7);
+        let needs: Vec<_> = rep.heaviest.iter().map(|h| h.need).collect();
+        assert_eq!(needs, [Some(Mib(1)), None]);
     }
 
     /// The text carries each figure and the fixed line on what is not measured, with no result

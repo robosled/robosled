@@ -10,6 +10,13 @@ release could change anything, and this file says what it changed.
 
 ### Changed
 
+- `robosled report` shows no need for a label with nothing measured, as `robosled stats` does, where it
+  showed 1 MiB.
+- A run is sent to a peer also when the names of the secret-looking files it leaves here come to over
+  1 MiB in all; it used to go back to the queue each time.
+- The telemetry event `trim` leaves out `footprint_mib` when the tick could not read the command's
+  processes, where it said 0.
+- A bad size in the needs file is shown as written: a backslash in it was escaped twice.
 - The README says how to run work in a systemd unit or under a cgroup's memory limit, where Robosled
   counts memory twice or too strictly. `robosled trim --help` says that a later `--to` can raise a
   trimmed reservation again, up to the need asked.
