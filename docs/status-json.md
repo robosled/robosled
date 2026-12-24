@@ -122,7 +122,7 @@ head starts whatever its need, so robosled may admit more.
 |---|---|---|
 | `reserved_mib` | int | the sum of what the live holds reserve, each hold's `need_mib` below |
 | `free_mib` | int | the room, never below 0 |
-| `machine_mib` | int | the machine's memory |
+| `machine_mib` | int | the machine's memory; in a virtual machine that is given its host's figures (`PROTOCOL.md` section 5.1), the host's |
 | `reserve_mib` | int | what admission keeps free: `reserve_pct` of `machine_mib`, rounded down |
 | `reserve_pct` | int | the reserve `robosled memory` set on this machine, 0 to 100; 0 by default |
 | `headroom_mib` | int | the headroom admission read |

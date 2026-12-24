@@ -1,7 +1,9 @@
 //! The machine's memory readings and clocks on Linux, from `/proc` read as bytes.
 
-use std::fs;
-use std::io;
+use std::fs::{self, File};
+use std::io::{self, Read};
+use std::path::Path;
+use std::time::Duration;
 
 use rustix::time::{ClockId, clock_gettime};
 
@@ -11,6 +13,10 @@ use crate::proc_linux::{fields, invalid, kib_field, lines, parse_num};
 const MEMINFO: &str = "/proc/meminfo";
 const PSI: &str = "/proc/pressure/memory";
 const PSI_CPU: &str = "/proc/pressure/cpu";
+/// Where the host of a virtual machine leaves its own memory figures (PROTOCOL.md section 5.1).
+const HOST_MEMORY: &str = "/run/robosled/host-memory";
+/// The age past which those figures are not used.
+const HOST_FRESH: Duration = Duration::from_secs(180);
 
 /// Reads `pswpin` of `/proc/vmstat`, the swap and `MemAvailable` of `/proc/meminfo` and, where the
 /// kernel reports it, the stall of `/proc/pressure/memory`.
@@ -45,14 +51,57 @@ fn counters_from(meminfo: &[u8], vmstat: &[u8], psi: Option<&[u8]>) -> io::Resul
     })
 }
 
-/// `MemAvailable` of `/proc/meminfo`. The room under a cgroup's limit is not read here.
+/// `MemAvailable` of `/proc/meminfo`, or less where the host's figures say so. The room under a
+/// cgroup's limit is not read here.
 pub fn headroom_kib() -> io::Result<u64> {
-    meminfo_field(b"MemAvailable")
+    let available = meminfo_field(b"MemAvailable")?;
+    let Ok(total) = meminfo_field(b"MemTotal") else {
+        return Ok(available);
+    };
+    let host = host_figures(Path::new(HOST_MEMORY), total);
+    Ok(host.map_or(available, |h| h.headroom_kib(total, available)))
 }
 
-/// `MemTotal` of `/proc/meminfo`: the machine's memory, never a cgroup's limit.
+/// `MemTotal` of `/proc/meminfo`, or the host's memory where its figures are given: the machine's
+/// memory, never a cgroup's limit.
 pub fn mem_total_kib() -> io::Result<u64> {
-    meminfo_field(b"MemTotal")
+    let total = meminfo_field(b"MemTotal")?;
+    Ok(host_figures(Path::new(HOST_MEMORY), total).map_or(total, |h| h.total_kib))
+}
+
+/// The memory of this virtual machine's host, and what the host uses outside this machine.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct HostFigures {
+    total_kib: u64,
+    used_kib: u64,
+}
+
+impl HostFigures {
+    /// What the host can still give this machine of `total` with `available`: the host's memory
+    /// less its own use and this machine's, and never more than `available`.
+    fn headroom_kib(self, total: u64, available: u64) -> u64 {
+        let guest = total.saturating_sub(available);
+        let left = self.total_kib - self.used_kib;
+        available.min(left.saturating_sub(guest))
+    }
+}
+
+/// The host's figures in the file at `path`, for a machine of `total` KiB; `None` when they are
+/// missing, malformed, impossible, more than `HOST_FRESH` old or from the future.
+///
+/// It keeps another local user from holding back this user's queue; its anchor is `/run`, which
+/// that user cannot write because only the superuser can. A wrong figure never raises the headroom.
+fn host_figures(path: &Path, total: u64) -> Option<HostFigures> {
+    let mut file = File::open(path).ok()?;
+    let age = file.metadata().ok()?.modified().ok()?.elapsed().ok()?;
+    let mut text = Vec::new();
+    file.read_to_end(&mut text).ok()?;
+    let host = HostFigures {
+        total_kib: kib_field(&text, b"HostTotal")?,
+        used_kib: kib_field(&text, b"HostUsed")?,
+    };
+    let possible = host.total_kib >= total && host.used_kib <= host.total_kib;
+    (possible && age <= HOST_FRESH).then_some(host)
 }
 
 fn meminfo_field(key: &'static [u8]) -> io::Result<u64> {
@@ -217,6 +266,8 @@ fn cpu_ticks_from(stat: &[u8]) -> Option<CpuTicks> {
 
 #[cfg(test)]
 mod tests {
+    use std::time::SystemTime;
+
     use super::*;
 
     const MEMINFO_TEXT: &[u8] = b"MemTotal:       16303428 kB\nMemFree:         1032820 kB\n\
@@ -339,6 +390,69 @@ mod tests {
             full avg10=0.00 avg60=0.00 avg300=0.00 total=0\n";
         assert_eq!(psi_total(some, b"some"), Some(7_654_321));
         assert_eq!(psi_total(both, b"some"), Some(7_654_321));
+    }
+
+    const GIB: u64 = 1 << 20;
+
+    // A host of 64 GiB that uses 18 itself, and a guest of 62 that uses 7, leave 39. Mutations:
+    // leaving out the guest's use gives 46; dropping the bound by what the guest has reddens "an
+    // idle host"; a plain subtraction panics on "a full host".
+    #[test]
+    fn the_hosts_own_use_is_not_free() {
+        for (row, used, available, want) in [
+            ("both in use", 18, 55, 39),
+            ("an idle host", 0, 55, 55),
+            ("a full host", 60, 55, 0),
+        ] {
+            let host = HostFigures {
+                total_kib: 64 * GIB,
+                used_kib: used * GIB,
+            };
+            let got = host.headroom_kib(62 * GIB, available * GIB);
+            assert_eq!(got, want * GIB, "{row}");
+        }
+    }
+
+    // Figures that cannot be trusted read as none, so the machine is the guest as `/proc` shows it.
+    // Mutation: dropping a check reddens its row; so does taking the age of a file from the future
+    // as 0.
+    #[test]
+    fn host_figures_are_fresh_and_possible_or_none() {
+        let path = std::env::temp_dir().join(format!("robosled-sys-host-{}", std::process::id()));
+        assert_eq!(host_figures(&path, 1), None, "missing");
+        let good = "HostTotal: 1000 kB\nHostUsed: 300 kB\n";
+        for (row, text, age_s, some) in [
+            ("fresh", good, 170, true),
+            ("old", good, 190, false),
+            ("from the future", good, -60, false),
+            ("no use", "HostTotal: 1000 kB\n", 0, false),
+            ("a unit", "HostTotal: 1000 MB\nHostUsed: 300 MB\n", 0, false),
+            (
+                "below the guest",
+                "HostTotal: 899 kB\nHostUsed: 1 kB\n",
+                0,
+                false,
+            ),
+            (
+                "over its total",
+                "HostTotal: 1000 kB\nHostUsed: 1001 kB\n",
+                0,
+                false,
+            ),
+        ] {
+            fs::write(&path, text).expect("write");
+            let by = Duration::from_secs(i64::unsigned_abs(age_s));
+            let now = SystemTime::now();
+            let at = if age_s < 0 { now + by } else { now - by };
+            let file = File::options().write(true).open(&path).expect("open");
+            file.set_modified(at).expect("mtime");
+            let want = some.then_some(HostFigures {
+                total_kib: 1000,
+                used_kib: 300,
+            });
+            assert_eq!(host_figures(&path, 900), want, "{row}");
+        }
+        fs::remove_file(&path).expect("remove");
     }
 
     #[test]
