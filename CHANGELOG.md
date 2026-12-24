@@ -6,7 +6,7 @@ All notable changes to this project are recorded here. The format follows
 CLI surface are frozen, and a change that breaks either waits for `v2.0.0`; before it, a minor
 release could change anything, and this file says what it changed.
 
-## Unreleased
+## v1.0.4 (2026-12-24)
 
 ### Changed
 
@@ -27,15 +27,12 @@ release could change anything, and this file says what it changed.
 
 ### Fixed
 
-- A waited run whose hold was removed under it no longer ends with what its label's next run reserves:
-  the run log has no line of it.
-
-### Fixed
-
 - A labelled run no longer hangs when `needs.toml` is a FIFO: like any file there that is not a
-  regular one, it is named in a notice and ignored.
+  regular one, it is named in a notice and ignored. A link to `/dev/null` now gets that notice too.
 - `robosled status` no longer names a job that has just ended as the watchdog's next victim.
 - A label with a backslash is escaped once, not twice, in a message about its needs entry.
+- A waited run whose hold was removed under it no longer ends with what its label's next run reserves:
+  the run log has no line of it.
 
 ## v1.0.3 (2026-12-23)
 
