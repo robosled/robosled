@@ -16,6 +16,7 @@ release could change anything, and this file says what it changed.
   two figures to `/run/robosled/host-memory`, and while they are at most 3 minutes old the machine's
   memory, the free memory and the reserve are the host's
   ([`PROTOCOL.md` section 5.1](PROTOCOL.md#51-the-machines-memory)). Without the file nothing changes.
+  Where the virtual machine may take much less than its host has, a high reserve can hold back every job.
 
 ## v1.0.4 (2026-12-24)
 
