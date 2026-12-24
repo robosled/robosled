@@ -25,6 +25,7 @@ escape one before printing it to a terminal.
 | `degraded` | object or null | the degraded-mode record; null when none is recorded |
 | `section` | object | the admission section |
 | `mem` | object or null | the memory budget; null when the configuration or the machine's free memory cannot be read |
+| `cpus` | int | the logical CPUs available to this `robosled status`: on Linux those of its CPU affinity mask, or fewer under a cgroup's CPU quota; absent when they cannot be read. Information only: admission counts memory, not CPUs |
 | `watch` | object | the watchdog |
 | `holds` | array | the live holds, in name order |
 | `tickets` | array | the queue, in queue order |

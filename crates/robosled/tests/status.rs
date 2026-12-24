@@ -65,7 +65,7 @@ degraded.reason string  degraded.first_ns int  degraded.count int  degraded.malf
 section object  section.holder object|null  section.holder.pid int
 section.holder.held_for_s number  mem object|null  mem.reserved_mib int  mem.free_mib int
 mem.machine_mib int  mem.reserve_mib int  mem.reserve_pct int  mem.headroom_mib int
-mem.room_mib int  mem.admits_mib int  mem.outside_mib int  mem.outside_pct int  watch object
+mem.room_mib int  mem.admits_mib int  mem.outside_mib int  mem.outside_pct int  cpus int  watch object
 watch.level string  watch.protecting bool  watch.reason string  watch.next_victim string
 watch.learning int  watch.mode string  watch.mode_source string  watch.mode_until_ns int
 holds array  holds[] object  holds[].name string  holds[].id string  holds[].label string
@@ -233,14 +233,17 @@ fn the_document_has_every_kept_key_and_no_other() {
         &doc["section"]["holder"]["pid"],
         &doc["start_requests"][0]["unanswered"],
         &doc["degraded"]["count"],
+        &doc["cpus"],
     ];
-    let want: [Value; 6] = [
+    let cpus = std::thread::available_parallelism().unwrap().get();
+    let want: [Value; 7] = [
         1800.into(),
         true.into(),
         1000.into(),
         me.into(),
         true.into(),
         1.into(),
+        cpus.into(),
     ];
     assert_eq!(got, want.each_ref());
     assert_eq!(doc["head"], tickets[0]["id"]);
