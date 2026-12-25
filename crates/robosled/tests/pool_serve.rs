@@ -66,7 +66,8 @@ fn serve(h: &Home) -> Command {
     let mut cmd = h.s.command();
     cmd.arg("pool-serve")
         .env("ROBOSLED_TESTHOOK_HEADROOM_MIB", "4096")
-        .env("SHELL", "/bin/sh");
+        .env("SHELL", "/bin/sh")
+        .env("PATH", h.path());
     cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

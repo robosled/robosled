@@ -39,6 +39,7 @@ release could change anything, and this file says what it changed.
 
 ### Changed
 
+- A Mac of the pool that `ssh` woke with its lid closed takes no run: it would fall asleep again in the middle.
 - A tree with a `.env*` file that is not committed as it is here keeps its runs here, and the run says which, unless it is
   untracked and the label has `env_files`.
 - A run goes to a machine of another operating system only when its label says `system = "any"`.

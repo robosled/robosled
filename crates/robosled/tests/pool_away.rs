@@ -334,6 +334,8 @@ fn a_run_away_is_seen_and_ends() {
     logged("interrupted");
     h.set("alpha", "answer", r#"{"ev":"withdrawn","why":"cancelled"}"#);
     refused(&h, &[], &ran, "alpha: withdrawn: cancelled");
+    h.set("alpha", "answer", r#"{"ev":"withdrawn","why":"asleep"}"#);
+    refused(&h, &[], &ran, "alpha: asleep");
     logged("refused");
 }
 

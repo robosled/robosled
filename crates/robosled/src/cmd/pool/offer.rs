@@ -28,7 +28,7 @@ pub const NO_ANSWER: &str = " gave no answer";
 /// check gave no answer too, and the command's program when it has no slash and is not found;
 /// `bases` are the store's of `repo` when there is one; `prepared` says a free workspace is stamped
 /// with the key.
-pub fn answer_offer(req: &OfferRequest, corner: &Corner) -> PeerEvent {
+pub fn answer_offer(req: &OfferRequest, corner: &Corner, asleep: fn() -> bool) -> PeerEvent {
     // Checks against a caller bug, not an adversary: names and paths that stay in the corner, a
     // key that is an object id or none, and the label as `robosled run` takes it.
     let valid = PoolName::new(&req.caller).is_some()
@@ -47,6 +47,11 @@ pub fn answer_offer(req: &OfferRequest, corner: &Corner) -> PeerEvent {
     if req.system.as_deref().is_some_and(|s| s != system) {
         return PeerEvent::Withdrawn {
             why: "system".into(),
+        };
+    }
+    if asleep() {
+        return PeerEvent::Withdrawn {
+            why: "asleep".into(),
         };
     }
     let lacks = lacks(&req.needs);
@@ -117,6 +122,33 @@ fn passes(need: &str) -> io::Result<Exit> {
     Ok(got.exit)
 }
 
+/// Whether this Mac is in a maintenance wake, without a screen: `ssh` wakes one with its lid closed
+/// so, and it falls asleep again within a minute, in the middle of a run. Not when it cannot be told.
+pub fn half_awake() -> bool {
+    capabilities().is_some_and(|bits| bits & 2 == 0)
+}
+
+/// What the system can do now, as `ioreg` says on a Mac, the one system with that program: the bits
+/// processor, graphics, audio, network.
+fn capabilities() -> Option<u32> {
+    let args = ["-rd1", "-c", "IOPMrootDomain"].map(Into::into);
+    let env: Vec<_> = std::env::vars_os().collect();
+    let (input, output, ioreg) = (Input::Null, Output::Captured, OsStr::new("ioreg"));
+    let said = capture(
+        ioreg,
+        &args,
+        &env,
+        input,
+        output,
+        Duration::from_secs(2),
+        1 << 20,
+    )
+    .ok()?;
+    let said = String::from_utf8_lossy(&said.stdout).into_owned();
+    let bits = said.split("\"System Capabilities\" = ").nth(1)?;
+    bits.lines().next()?.trim().parse().ok()
+}
+
 /// Whether `name` is found as the spawn primitive finds a program, and is executable.
 fn found(name: &str) -> bool {
     resolve(OsStr::new(name), Search::NoRelativeEntries).is_ok_and(|p| is_executable(&p))
@@ -159,7 +191,7 @@ mod tests {
 
     /// The offer's `missing`, `bases` and `prepared`; it panics on another answer.
     fn read(req: &OfferRequest, corner: &Corner) -> (Vec<String>, Vec<String>, bool) {
-        match answer_offer(req, corner) {
+        match answer_offer(req, corner, || false) {
             PeerEvent::Offer {
                 missing,
                 bases,
@@ -266,7 +298,7 @@ mod tests {
         };
         assert!(!read(&other, &corner).2);
         // What `prepare` took is told for another key too: that is what the next one is like.
-        let answer = answer_offer(&other, &corner);
+        let answer = answer_offer(&other, &corner, || false);
         assert!(
             matches!(
                 answer,
@@ -279,6 +311,13 @@ mod tests {
         );
     }
 
+    /// This Mac's own answer is read, whatever it says: the other tests have a stand-in for it.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_mac_says_what_it_can_do() {
+        assert!(capabilities().is_some());
+    }
+
     /// A caller, subdir, key or label that `robosled run` would not take is `invalid`. Mutation:
     /// take a key unchecked.
     #[test]
@@ -287,7 +326,7 @@ mod tests {
         let why = |change: fn(&mut OfferRequest)| {
             let mut req = offer();
             change(&mut req);
-            match answer_offer(&req, &corner) {
+            match answer_offer(&req, &corner, || false) {
                 PeerEvent::Withdrawn { why } => why,
                 other => panic!("{other:?}"),
             }
