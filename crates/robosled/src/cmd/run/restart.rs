@@ -25,7 +25,7 @@ use super::tick::Shared;
 use super::wait::{self, Around, Waited, after};
 use super::{Await, or_dash};
 use crate::cli::{OnTimeout, RunOpts};
-use crate::cmd::pool::caller::{Ask, Kept, Pool};
+use crate::cmd::pool::caller::{Ask, Kept, Pool, away};
 use crate::cmd::pool::send::{self, Sent};
 use crate::exit::{ExitStatus, Io};
 use crate::support::{self, RealClock, command_text};
@@ -58,6 +58,10 @@ pub fn queued(
     let (mut reasons, mut floor, mut least) = (Vec::new(), false, Mib(0));
     let cmd = command_text(&opts.argv);
     let mut kept = Kept::default();
+    let corner = engine.paths().state_dir.join("pool");
+    // What this machine lacks of the needs of a run that may go to a peer, checked once: with
+    // something in it the run never waits or starts here, whichever way it comes back.
+    let mut lacks = None;
     // Whether the run printed a waiting line, after which it ends with its summary.
     let mut said = false;
     loop {
@@ -82,10 +86,27 @@ pub fn queued(
                 && let Some(mut pool) =
                     Pool::new(&mut own, opts, asked, (engine.paths(), &mut kept))
             {
-                wait::wait(engine, (&req, end), opts, &mut launch.events, io, &mut pool)
+                if lacks.is_none() {
+                    let began = Instant::now();
+                    lacks = Some(away::lacks_here(&asked.entry.needs, io));
+                    end = end.map(|end| after(end, began.elapsed()));
+                    pool.allow(began.elapsed());
+                }
+                match &lacks {
+                    Some(Some(lacks)) => {
+                        pool.away(lacks, req.arrival, &corner, &mut launch.events, io)
+                    }
+                    _ => wait::wait(engine, (&req, end), opts, &mut launch.events, io, &mut pool),
+                }
+            } else if let Some(Some(lacks)) = &lacks {
+                away::nowhere(lacks, &["it can no longer be sent".into()], &kept, io)
             } else {
                 wait::wait(engine, (&req, end), opts, &mut launch.events, io, &mut own)
             };
+            let away = matches!(lacks, Some(Some(_)));
+            if away {
+                rec.away();
+            }
             let Waited::Sent(taken) = waited else {
                 break waited;
             };
@@ -95,7 +116,6 @@ pub fn queued(
                 Event::Sent,
                 compared(&host, &ask).with("forced", ask.forced),
             );
-            let corner = engine.paths().state_dir.join("pool");
             match send::go(*taken, &req.label, &corner, &mut launch.events, io) {
                 Sent::Exit(status) => {
                     let took = at.elapsed().as_secs_f64();
@@ -109,7 +129,13 @@ pub fn queued(
                     rec.emit(Event::Returned, &f);
                     return status;
                 }
-                Sent::Requeue => {
+                Sent::Requeue(why) if away => {
+                    let _ = io.err(&format!("robosled: {why}"));
+                    kept.decline(&host, why.trim_start_matches(&format!("{host} ")).into());
+                    req.arrival = Some(first);
+                }
+                Sent::Requeue(why) => {
+                    let _ = io.err(&format!("robosled: {why}; back in the queue here"));
                     kept.unstage(&host);
                     kept.back_off(&host, Instant::now());
                     req.arrival = Some(first);
@@ -218,6 +244,10 @@ fn not_granted(
     let fields = Fields::default();
     let failure = match w {
         Waited::Granted(_) | Waited::Sent(_) => return ExitStatus::Internal,
+        Waited::Nowhere => {
+            rec.wait_end(Event::Refused, fields.with("reason", "cannot_run_here"));
+            return ExitStatus::Refusal;
+        }
         Waited::Interrupted(sig) => {
             if sig == SIGINT {
                 let _ = io.err("robosled: interrupted while waiting");

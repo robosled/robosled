@@ -46,7 +46,10 @@ pub fn serve() {
     if std::env::var_os(MODE).is_none() {
         return;
     }
-    let open = (0..256).filter(|n| std::fs::metadata(format!("{FDS}/{n}")).is_ok());
+    // On a loaded Mac a stat of an open descriptor's path fails now and then with EBADF
+    // (seen without Robosled too); asked again it answers.
+    let is_open = |n: &i32| (0..3).any(|_| std::fs::metadata(format!("{FDS}/{n}")).is_ok());
+    let open = (0..256).filter(is_open);
     let open: Vec<String> = open.map(|n: i32| n.to_string()).collect();
     println!("helper: fds {}", open.join(" "));
     let var = |name| std::env::var_os(name);

@@ -207,6 +207,9 @@ pub struct SentRun {
     pub label: String,
     pub host: String,
     pub since_ns: i64,
+    /// It cannot run here and waits for one of the machines that `host` lists.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub asking: bool,
 }
 
 /// A pending start request, and when it was written; `None` when its body is malformed.
