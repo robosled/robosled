@@ -458,8 +458,8 @@ fn a_start_says_how_the_run_answered() {
 
     let (left, lock) = ticket(&store, "left", 2);
     let want = format!(
-        "0 | robosled: ticket {} left the queue and no hold of its run is live (cancelled, \
-         withdrawn, or already finished)",
+        "0 | robosled: ticket {} left the queue and no command of its run is in the budget \
+         (cancelled, withdrawn, finished, or running outside the budget)",
         left.format()
     );
     assert_eq!(start_answered(&s, left, || drop(lock)), want);
@@ -488,24 +488,45 @@ fn start_answered(s: &Scratch, id: TicketId, answer: impl FnOnce()) -> String {
     format!("{} | {}", out.status.code().unwrap_or(-1), said.trim_end())
 }
 
-/// A run admitted in its turn just after the request is said so: its hold is the live one of the
-/// ticket's pid and arrival, not another job of that process. Mutations: look for a forced hold
-/// only; match the pid alone, and it names the other job.
+/// A start names the ticket's own attempt, the live hold of its pid and arrival whose command has
+/// not ended: neither another job of that process, nor the hold of an attempt stopped before, which
+/// a descendant keeps live. Mutations: look for a forced hold only; match the pid alone; take a
+/// hold whose command has ended.
 #[test]
-fn a_start_of_a_run_admitted_in_its_turn_says_so() {
-    let s = Scratch::new("in-turn");
-    let store = s.store();
+fn a_start_names_the_attempt_the_ticket_became() {
     let pid = std::process::id();
-    let mut other = hold_body(pid, 1, true, false);
-    (other.label, other.forced) = (label("other"), true);
-    let _other = store.enter(SECOND).ok().unwrap().publish_hold(&other);
-    let (id, lock) = ticket(&store, "job", 2);
-    let mut own = None;
-    let got = start_answered(&s, id, || {
-        own = Some(hold(&store, pid, 2, true, false));
-        drop(lock);
-    });
-    assert_eq!(got, "0 | robosled: job started in its turn");
+    for (forced, want) in [
+        (Some(false), "job started in its turn"),
+        (
+            Some(true),
+            "job started now, out of turn; its full need (128 MiB) still counts",
+        ),
+        (
+            None,
+            "ID left the queue and no command of its run is in the budget",
+        ),
+    ] {
+        let s = Scratch::new("attempt");
+        let store = s.store();
+        let publish = |b: &Hold| store.enter(SECOND).ok().unwrap().publish_hold(b).ok();
+        let mut other = hold_body(pid, 1, true, false);
+        (other.label, other.forced) = (label("other"), true);
+        let mut stopped = hold_body(pid, 1, true, true);
+        stopped.arrival_ns = WallNs(2);
+        let _before = [&other, &stopped].map(|b| publish(b).unwrap());
+        let (id, lock) = ticket(&store, "job", 2);
+        let mut own = None;
+        let got = start_answered(&s, id, || {
+            own = forced.and_then(|forced| {
+                let mut b = hold_body(pid, 3, true, false);
+                (b.arrival_ns, b.forced) = (WallNs(2), forced);
+                publish(&b)
+            });
+            drop(lock);
+        });
+        let want = want.replace("ID", &format!("ticket {}", id.format()));
+        assert!(got.starts_with(&format!("0 | robosled: {want}")), "{got}");
+    }
 }
 
 /// A run that does not answer within 8 s is no refusal: `start` says it asked, exit 0, and the

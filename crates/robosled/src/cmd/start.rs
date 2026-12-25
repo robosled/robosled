@@ -38,8 +38,12 @@ pub fn run(target: TicketRef, io: &mut Io) -> ExitStatus {
     // The run publishes its hold before its ticket goes, so a snapshot read now shows it.
     let snap = engine.snapshot(Some(&mut Sampler::new()), || RealClock.now());
     let mut holds = snap.map(|s| s.holds).unwrap_or_default().into_iter();
-    let own = |a: WallNs| u64::try_from(a.0) == Ok(id.order_key);
-    let line = match holds.find(|h| h.pid == id.pid && h.arrival_ns.is_some_and(own)) {
+    // Its own attempt: one stopped before has the same pid and arrival, and a descendant may keep
+    // that hold live after its command has ended.
+    let arrived = |a: WallNs| u64::try_from(a.0) == Ok(id.order_key);
+    let own =
+        holds.find(|h| h.pid == id.pid && !h.child_exited && h.arrival_ns.is_some_and(arrived));
+    let line = match own {
         Some(h) if !h.forced => format!(
             "robosled: {} started in its turn",
             label_text(h.label.as_bytes())
@@ -50,8 +54,8 @@ pub fn run(target: TicketRef, io: &mut Io) -> ExitStatus {
             format_mib(h.asked)
         ),
         None => format!(
-            "robosled: ticket {ticket} left the queue and no hold of its run is live \
-             (cancelled, withdrawn, or already finished)"
+            "robosled: ticket {ticket} left the queue and no command of its run is in the \
+             budget (cancelled, withdrawn, finished, or running outside the budget)"
         ),
     };
     said(io, &line)
