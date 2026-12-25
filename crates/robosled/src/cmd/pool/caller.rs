@@ -53,6 +53,9 @@ const NO_ROOM: &str = "no room within the --timeout";
 const IN_CONFIG: &str = "robosled: [pool] in config.toml";
 /// What a `prepare` that has never run on the peer is taken to last there.
 const PREPARE_UNKNOWN: Duration = Duration::from_secs(120);
+/// What a peer that says `linked` has to mend.
+const LINKED: &str = "pool/ or pool/run/ in the state directory there is a link, which Robosled does \
+                      not follow";
 /// How long a peer that comes first in the machine order has to answer, `ConnectTimeout`, before
 /// a later one that would take the run gets it.
 const FIRST_ANSWER: Duration = Duration::from_secs(3);
@@ -291,6 +294,7 @@ impl Session {
                         "timeout" => NO_ROOM.into(),
                         "system" => "another system".into(),
                         "protocol" => "another version of Robosled there".into(),
+                        "linked" => LINKED.into(),
                         _ => format!("withdrawn: {why}"),
                     });
                 }

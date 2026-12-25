@@ -151,7 +151,12 @@ fn offered(
     let (run, offered) = (corner.run_dir(), Instant::now());
     let started = run.and_then(|run| Ok((proxy(req, &run.path)?, run)));
     let Ok(((child, from, to), run)) = started else {
-        return say(io, nonce, &withdrawn("state"));
+        let why = if corner.is_linked() {
+            "linked"
+        } else {
+            "state"
+        };
+        return say(io, nonce, &withdrawn(why));
     };
     let key = req.key.as_deref();
     let class = class(req.prepare.as_deref());

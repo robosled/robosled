@@ -1102,3 +1102,21 @@ fn a_linked_workspace_is_made_anew() {
         assert_eq!(state(), before);
     }
 }
+
+/// A machine whose `pool/`, or the `run/` in it, is a link takes no run and says so. Mutation: say
+/// `state`, as for any other fault.
+#[test]
+fn a_linked_pool_says_so() {
+    for (i, at) in ["pool", "pool/run"].into_iter().enumerate() {
+        let (h, peer) = sent(&format!("send-linked-pool-{i}"), ANYWHERE, "");
+        let (at, out) = (peer.state().join(at), peer.0.join("out"));
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::create_dir(&out).unwrap();
+        std::os::unix::fs::symlink(&out, at).unwrap();
+        let run = shell(&h, "true", "x");
+        let line = "robosled: waiting here; alpha: pool/ or pool/run/ in the state directory there is \
+                    a link, which Robosled does not follow\n";
+        until(line, || run.stderr().contains(line));
+        assert_eq!(gos(&h), 0);
+    }
+}

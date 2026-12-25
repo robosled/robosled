@@ -215,6 +215,12 @@ impl Corner {
         repos.and(ws).and(runs).map(drop)
     }
 
+    /// Whether `pool/` or its `run/` is a link, with which no run is taken: [`Corner::run_dir`] fails.
+    pub fn is_linked(&self) -> bool {
+        let link = |p: &Path| fs::symlink_metadata(p).is_ok_and(|m| m.is_symlink());
+        link(&self.dir) || link(&self.dir.join("run"))
+    }
+
     /// `run/`; a link in its place, or in that of `pool/`, is an error.
     fn runs(&self) -> io::Result<Dir> {
         Dir::open(&self.dir)?.subdir(OsStr::new("run"))
