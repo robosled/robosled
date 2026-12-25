@@ -304,7 +304,8 @@ macOS refuses to run a binary extracted from a downloaded archive, clear the att
 format it implements (8).
 
 **To uninstall:** `brew uninstall robosled` or remove `~/.local/bin/robosled`;
-`claude plugin uninstall robosled@robosled` and `codex plugin remove robosled@robosled`; then remove the
+`claude plugin uninstall robosled@robosled` and `claude plugin marketplace remove robosled`;
+`codex plugin remove robosled@robosled` and `codex plugin marketplace remove robosled`; then remove the
 state directory ([Configuration](#configuration)), `~/.config/robosled/`, the hook's
 `~/.local/state/robosled-claude-code/`, and on each pool peer the `pool/` directory in its state
 directory.
@@ -321,7 +322,7 @@ robosled status --docker   # also Docker Desktop's VM and each running container
 robosled stats             # per label, what its need is learned from
 robosled report            # the last 7 days: runs, waits, memory stops, heaviest labels
 robosled doctor            # state directory, filesystem, permissions, format, readings
-robosled cancel <ticket-id>   # withdraw a waiting request, or end a sent one; or --label L
+robosled cancel <ticket-id>   # withdraw a waiting request, or end a sent one; --label L: a waiting one
 robosled start <ticket-id>    # start a waiting job now, out of turn
 robosled move <ticket-id> --first   # or --last, --before <id>, --after <id>
 robosled quiet <id>           # while this job runs, no other job starts; --off removes the mark
@@ -402,7 +403,7 @@ keeps one here.
 # config.toml
 [pool]
 name = "examplemac"            # this machine; default its short host name
-env_files_to = ["alpha"]       # the machines that may get such files; default none
+env_files_to = ["alpha"]       # machines that may get a label's .env files; default none
 [pool.hosts]
 alpha = "alpha"                # a name, and what ssh is given: a lower-case host or Host alias
 beta = "beta.local"
@@ -422,7 +423,10 @@ system = "any"                 # a machine of another system may take it; "same"
 read here when it leaves, sent over the same `ssh` and never in a commit, and put beside the code there
 after `prepare`, readable by you alone. Such a run gets a workspace of its own, deleted when it ends, so
 it prepares and builds from nothing each time. After a crash there, that happens at the next session with
-that machine; until then the files lie on its disk. A `.env*` file that is staged, or that differs from
+that machine; until then the files lie on its disk.
+While the run lasts, any program of your user there can read them. So name files with development and test
+values, send them only to a machine of your own with disk encryption, and never production keys.
+A `.env*` file that is staged, or that differs from
 its commit, keeps the run here. Without the key,
 a tree with a `.env*` file that is not committed as it is here, whether ignored, new or edited, keeps its
 runs here, and the run says which. A directory that git ignores as a whole, a `node_modules`, is not searched
@@ -463,21 +467,21 @@ committed travels with the history.
 A sent run says `robosled: sent to alpha (waited 2m00s here)`, with the names of the variables that
 go with it, never their values, then passes on the command's output and exit status. Its last line on
 stderr says what a caller may have counted on and did not get: the secret-looking files that stayed
-here as they are now (no ignored ones), and the files the command changed there, ignored ones aside, which are not brought back:
+here as they are now (ignored ones only when they are `.env*` files and the label has `env_files`), and the files the command changed there, ignored ones aside, which are not brought back:
 
 ```text
 robosled: ran on alpha (macos); stayed here: .npmrc; changed there, not brought back: src/a.snap
 ```
 
 `--needs-env A,B` says that the command depends on those variables: the run stays here unless its
-label's `env` names them all. With a pool configured, the [agent hook](integrations/claude-code/README.md)
-offers it for the variables a command line sets.
+label's `env` names them all. For a label that may leave, the [agent hook](integrations/claude-code/README.md)
+refuses once a command line that sets variables, one under `robosled run` too, and offers it with this option.
 
 A pack over 50 MB adds its size to the `sent to` line, since an unignored build directory
-travels too. `status` lists it here as `sent: npm test@proj to alpha (12s)`, and there as a job
+travels too. `status` lists it here as `sent: npm test@proj to alpha (12s) <id>`, with the id that `robosled cancel` takes, and there as a job
 `from examplemac`. If the other machine cannot take it, or the send fails before its last byte, the
 run goes back into this queue at its place. After that, a lost machine or session, or a crash of
-Robosled there, sends a `--restart=yes` run back into this queue too, not to that machine again, once its
+Robosled there, sends a `--restart=yes` run (without `no_restart` in its label's entry) back into this queue too, not to that machine again, once its
 command there has ended: when the connection broke, that takes 40 s. Only a machine that slept meanwhile
 may go on with it for some seconds after it wakes. Any other run
 ends with **69** and a line that says which, and is never run twice. A failed `prepare` always ends

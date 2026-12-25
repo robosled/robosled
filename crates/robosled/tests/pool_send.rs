@@ -992,3 +992,22 @@ fn env_files_follow_no_link() {
         assert_eq!(h.marker("ran").1, 0, "{}", run.stderr());
     }
 }
+
+/// A Mac that `ssh` woke with its lid closed takes no run, and the same Mac in use does. It is no
+/// refusal for good, so the run says nothing of it. Mutations: do not look there; take its answer
+/// for a refusal.
+#[test]
+fn a_half_awake_mac_takes_nothing() {
+    let (h, _peer) = sent("send-half-awake", ANYWHERE, "");
+    // 9 is what a closed Mac said while `ssh` had it awake, 15 one in use.
+    for (bits, code) in [(9, None), (15, Some(0))] {
+        h.capabilities(bits);
+        let before = h.sessions(Some("alpha"));
+        let run = shell(&h, "echo >> \"$0\"", "ran");
+        until("a session", || h.sessions(Some("alpha")) > before);
+        let bound = if code.is_some() { BOUND } else { SETTLE * 3 };
+        assert_eq!(run.exited(bound), code, "{}", run.stderr());
+        assert_eq!(gos(&h), usize::from(code.is_some()));
+        assert!(!run.stderr().contains("waiting here;"), "{}", run.stderr());
+    }
+}

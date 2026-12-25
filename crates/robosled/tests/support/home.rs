@@ -40,10 +40,12 @@ pub const SETTLE: Duration = Duration::from_millis(1500);
 /// marked with its nonce, an eligible offer or the JSON lines of `<host>.answer` in `DIR`, the
 /// shim's directory, after `<host>.delay` seconds when that file is there; an answer line `sync`
 /// waits for the file `<host>.sync` instead. Then they read stdin to its end: after a `go` line,
-/// its pack's bytes, then, `<host>.hold` seconds later when that file is there, the end mark and
-/// the trailer `exit=0`, or the one `<host>.verdict` holds, which it then removes. Each session
-/// records its environment, argv, pid, request, the answer lines it said, and each later stdin
-/// line with the second it came, `go` lines included; nothing touches the network.
+/// the bytes it announces, its pack's and its files', then, `<host>.hold` seconds later when that
+/// file is there, the end mark and the trailer `exit=0`, or the one `<host>.verdict` holds, which it
+/// then removes. Each session
+/// records its environment, argv, pid, request, the answer lines it said, each later stdin line
+/// with the second it came, `go` lines included, and as `pack` the bytes after `go`; nothing
+/// touches the network.
 const SSH: &str = r#"#!/bin/sh
 d='DIR'
 for a; do host=$last; last=$a; done
@@ -66,7 +68,7 @@ done
 while IFS= read -r line; do
   printf '%s %s\n' "$(date +%s)" "$line" >> "$r.stdin"
   case $line in go\ *)
-    dd bs=1 count="${line##* }" >/dev/null 2>&1
+    set -- $line; dd bs=1 count=$(($3 + $4)) > "$r.pack" 2>/dev/null
     v=exit=0; [ -f "$d/$host.verdict" ] && v=$(cat "$d/$host.verdict") && rm "$d/$host.verdict"
     [ -f "$d/$host.hold" ] && sleep "$(cat "$d/$host.hold")"
     printf '\n%s end\n' "$m"; printf '\n%s %s\n' "$m" "$v" >&2;;
@@ -112,6 +114,7 @@ impl Home {
             hold,
         };
         h.script("shuntman", "#!/bin/sh\nexit 1\n"); // no order, and not this machine's
+        h.capabilities(15); // awake, whatever the Mac is that the test runs on
         h.script("ssh", &SSH.replace("DIR", h.shim.to_str().unwrap()));
         h
     }
@@ -119,6 +122,12 @@ impl Home {
     /// Writes the executable `name` in the shim's directory, first on the runs' `PATH`.
     pub fn script(&self, name: &str, text: &str) {
         script::script(&self.shim.join(name), text);
+    }
+
+    /// What `ioreg` says a Mac can do, for a `pool-serve` with the shim on its `PATH`.
+    pub fn capabilities(&self, bits: u32) {
+        let said = format!("      \"System Capabilities\" = {bits}");
+        self.script("ioreg", &format!("#!/bin/sh\necho '{said}'\n"));
     }
 
     /// The path of the file `name` in the test's directory, and how many lines it has.
@@ -154,6 +163,13 @@ impl Home {
         self.spawn_in(dir, &[&args[..], flags, true_].concat())
     }
 
+    /// The `PATH` with the shim first.
+    pub fn path(&self) -> std::ffi::OsString {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let paths = std::iter::once(self.shim.clone()).chain(std::env::split_paths(&path));
+        std::env::join_paths(paths).unwrap()
+    }
+
     /// `robosled ARGS` in `dir`, as [`Home::wait_in`] starts a run; its stdout is read with
     /// [`stdout`].
     pub fn spawn_in(&self, dir: &Path, args: &[&str]) -> Run {
@@ -162,9 +178,7 @@ impl Home {
         let err = self.s.0.join(format!("stderr-{n}"));
         let release = self.s.0.join("release");
         let mut cmd = self.s.command();
-        let path = std::env::var_os("PATH").unwrap_or_default();
-        let paths = std::iter::once(self.shim.clone()).chain(std::env::split_paths(&path));
-        cmd.env("PATH", std::env::join_paths(paths).unwrap());
+        cmd.env("PATH", self.path());
         cmd.envs(self.env.iter().copied());
         cmd.args(args).current_dir(dir).stdin(Stdio::null());
         cmd.stdout(File::create(self.s.0.join(format!("stdout-{n}"))).unwrap());
