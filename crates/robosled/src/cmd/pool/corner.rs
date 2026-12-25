@@ -52,6 +52,33 @@ pub struct Workspace {
     lock: File,
 }
 
+impl Drop for Workspace {
+    fn drop(&mut self) {
+        let _ = forget(&self.tree);
+    }
+}
+
+/// Deletes the workspace `tree` when its last run was given `.env` files, which its mark names: the
+/// files first, then all the run left, since a build may have written their values into it. The mark
+/// goes last, so that a session that finds one after a crash deletes what is left. The stamp keeps
+/// only how long `prepare` took.
+fn forget(tree: &Path) -> io::Result<()> {
+    let (mark, stamp) = (tree.with_extension("env"), tree.with_extension("stamp"));
+    let Ok(names) = fs::read_to_string(&mark) else {
+        return Ok(());
+    };
+    for name in names.split_terminator('\0') {
+        gone(fs::remove_file(tree.join(name)))?;
+    }
+    gone(fs::remove_dir_all(tree.with_extension("tmp")))?;
+    gone(fs::remove_dir_all(tree))?;
+    if let Ok(was) = fs::read_to_string(&stamp) {
+        let took = was.split_whitespace().nth(1).unwrap_or_default();
+        fs::write(&stamp, format!("- {took}\n"))?;
+    }
+    fs::remove_file(mark)
+}
+
 /// A session's own directory, its lock held for its life; dropping it removes the directory.
 pub struct RunDir {
     pub path: PathBuf,
@@ -205,6 +232,7 @@ impl Corner {
                     let Some(_ws) = try_lock(&at(".lock"))? else {
                         return Ok(());
                     };
+                    forget(&at(""))?;
                     if older(&at(".lock"), now, WORKSPACE_AGE) {
                         gone(fs::remove_dir_all(at("")))?;
                         gone(fs::remove_dir_all(at(".tmp")))?;
@@ -347,6 +375,12 @@ impl Workspace {
         git(at, &["clean", "-ffdq"]).map(drop)
     }
 
+    /// Marks the workspace as given the `.env` files `names`, before the first of them is there.
+    pub fn mark<'a>(&self, names: impl Iterator<Item = &'a String>) -> io::Result<()> {
+        let names: String = names.map(|n| format!("{n}\0")).collect();
+        fs::write(self.tree.with_extension("env"), names)
+    }
+
     /// The key the `prepare` stamp starts with, when it is one.
     pub fn stamp_key(&self) -> Option<String> {
         let stamp = fs::read_to_string(&self.stamp).ok()?;
@@ -421,7 +455,7 @@ fn said(path: &Path, e: &io::Error) {
 }
 
 /// A removal of what is already gone succeeds.
-fn gone(removed: io::Result<()>) -> io::Result<()> {
+pub fn gone(removed: io::Result<()>) -> io::Result<()> {
     match removed {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         removed => removed,
@@ -660,7 +694,8 @@ mod tests {
         let s = Scratch::new("stuck");
         let corner = Corner::new(&s.state());
         let now = SystemTime::now();
-        let tmp = corner.take(REPO, "plain", Want::default()).unwrap().tmp;
+        let tmp = corner.take(REPO, "plain", Want::default()).unwrap();
+        let tmp = tmp.tmp.clone();
         aged(&tmp.with_extension("lock"), now, DAY * 8);
         let left = s.state().join("pool/run/x");
         std::fs::create_dir_all(&left).unwrap();

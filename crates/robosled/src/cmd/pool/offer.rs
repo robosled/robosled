@@ -73,6 +73,7 @@ mod tests {
             timeout_s: None,
             age_ms: 0,
             needs: vec![],
+            env_files: false,
             prepare: Some("make deps".into()),
             key: Some("ab".repeat(32)),
             stage: false,

@@ -23,7 +23,7 @@ use serde_json::json;
 
 use super::corner::class;
 use super::order;
-use super::send::{prepare_key, repo_id};
+use super::send::{prepare_key, read_env_files, repo_id};
 use super::wire::{MarkReader, OfferRequest, POOL, PeerEvent, nonce};
 use crate::cli::{RunOpts, Where as Place};
 use crate::cmd::run::request::{Asked, container_program};
@@ -335,6 +335,8 @@ pub struct Pool<'a> {
     again: BTreeMap<String, Instant>,
     /// The machine order, asked for at the first offer when there is a choice of hosts.
     order: Option<Vec<String>>,
+    /// The label's `.env` files.
+    env_files: Vec<String>,
 }
 
 impl<'a> Pool<'a> {
@@ -372,6 +374,14 @@ impl<'a> Pool<'a> {
                 say::<()>(&format!("{IN_CONFIG}: no host {n}; ignoring it"));
             }
         }
+        let env_files = asked.entry.env_files.clone().unwrap_or_default();
+        // Adversary: a label that may go anywhere, its secret readable by whoever else works on that
+        // machine. Anchor: the configuration directory, which no repository writes.
+        for (n, _) in &hosts {
+            if !env_files.is_empty() && !pool.env_files_to.contains(n) {
+                kept.declined.insert(n.as_str().to_owned());
+            }
+        }
         if hosts.is_empty() {
             return None;
         }
@@ -380,6 +390,9 @@ impl<'a> Pool<'a> {
             Ok(id) => id,
             Err(e) => return say(&format!("robosled: this run stays here: {}", e.0)),
         };
+        if let Err(why) = read_env_files(&dir, &env_files) {
+            return say(&format!("robosled: this run stays here: {why}"));
+        }
         let argv = opts.argv.iter().map(|a| a.to_str().map(str::to_owned));
         let restart = opts.restart == Some(true);
         let offer = OfferRequest {
@@ -395,6 +408,7 @@ impl<'a> Pool<'a> {
             timeout_s: None,
             age_ms: 0,
             needs: asked.entry.needs.clone(),
+            env_files: !env_files.is_empty(),
             prepare: asked.entry.prepare.clone(),
             key: (asked.entry.prepare.as_deref().map(|p| class(Some(p))))
                 .and_then(|class| prepare_key(&dir, &class, &asked.entry.prepare_key).ok()),
@@ -419,6 +433,7 @@ impl<'a> Pool<'a> {
             d_here: Some(asked.request.typical_s).filter(|&s| s > 0),
             again: BTreeMap::new(),
             order: None,
+            env_files,
         })
     }
 
@@ -720,6 +735,7 @@ impl Around for Pool<'_> {
             session,
             first_arrival,
             staged,
+            env_files: self.env_files.clone(),
             ask,
         })
     }

@@ -1,5 +1,6 @@
 //! The granted run sent: its snapshot and pack, then the command's output and verdict.
 
+use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
 use std::io::{self, BufRead, PipeWriter, Read, Seek, Write};
@@ -19,7 +20,9 @@ use robosled_sys::spawn::{Exit, Input, Output, capture, set_nonblocking};
 use serde::Deserialize;
 
 use super::caller::{BEAT_EVERY, Session, drain, ssh_command};
-use super::wire::{LINE_MAX, OfferRequest, StreamFilter, Verdict, go_line, nonce, valid_id};
+use super::wire::{
+    ENV_FILES_MAX, LINE_MAX, OfferRequest, StreamFilter, Verdict, go_line, nonce, valid_id,
+};
 use crate::cmd::run::label::repo_name;
 use crate::cmd::run::signals;
 use crate::cmd::run::wait::Taken;
@@ -108,6 +111,45 @@ pub fn repo_id(dir: &Path) -> Result<(String, String), NotSendable> {
     let name = PoolName::lossy(&String::from_utf8_lossy(&name), 50);
     let id = name.map_or_else(|| root.to_owned(), |n| format!("{}-{root}", n.as_str()));
     Ok((id, prefix.to_owned()))
+}
+
+/// The text of each of `names`, `.env` files by path from the top of the work tree `dir` is in; one
+/// that is not there is left out, as the command misses it here too. An error names the file and
+/// never what is in it.
+pub fn read_env_files(dir: &Path, names: &[String]) -> Result<BTreeMap<String, String>, String> {
+    let mut files = BTreeMap::new();
+    if names.is_empty() {
+        return Ok(files);
+    }
+    let end = Instant::now() + GIT_DEADLINE;
+    let top = git(dir, &["rev-parse", "--show-toplevel"], &[], end);
+    let top = top.ok_or("its repository's top could not be read")?;
+    let top = Path::new(top.trim_end_matches('\n'));
+    let mut room = ENV_FILES_MAX;
+    for name in names {
+        // No part of the path may be a link: it could lead out of the repository. A pipe, as some
+        // password managers make, would hold the run up.
+        let path = top.join(name);
+        let link = |p: &Path| p.symlink_metadata().is_ok_and(|m| m.is_symlink());
+        if path.ancestors().take_while(|&p| p != top).any(link) {
+            return Err(format!("{name} is behind a symbolic link"));
+        }
+        let file = match path.metadata() {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            Ok(m) if m.is_file() => File::open(&path),
+            _ => Err(io::ErrorKind::InvalidInput.into()),
+        };
+        let file = file.map_err(|_| format!("{name} is not a file that can be read"))?;
+        let mut text = String::new();
+        let read = file.take(room as u64 + 1).read_to_string(&mut text);
+        room = match (read, room.checked_sub(text.len())) {
+            (Err(_), _) => return Err(format!("{name} is not a file of UTF-8 text")),
+            (_, None) => return Err(format!("{name} is too large (64 KiB in all)")),
+            (_, Some(left)) => left,
+        };
+        files.insert(name.clone(), text);
+    }
+    Ok(files)
 }
 
 /// The working tree at `dir` as a commit on `HEAD`, built through a copy of the index in
@@ -314,9 +356,10 @@ pub fn go(mut t: Taken, label: &Label, corner: &Path, events: &mut EventLoop, io
         let dir = std::env::current_dir().ok()?;
         let snap = snapshot(&dir, corner).ok()?;
         let (pack, n) = pack(&dir, corner, &snap.commit, &bases).ok()?;
-        Some((snap, pack, n))
+        let files = read_env_files(&dir, &t.env_files).ok()?;
+        Some((snap, pack, n, files))
     });
-    let Some((snap, mut pack, n)) = built else {
+    let Some((snap, mut pack, n, files)) = built else {
         return requeue(io, &t.host, true);
     };
     let mut said = LEFT_SAID.lock().unwrap_or_else(PoisonError::into_inner);
@@ -328,10 +371,15 @@ pub fn go(mut t: Taken, label: &Label, corner: &Path, events: &mut EventLoop, io
         );
         let _ = io.err(&escaped(line));
     }
+    let json = match files.is_empty() {
+        true => Vec::new(),
+        false => serde_json::to_vec(&files).unwrap_or_default(),
+    };
     let mut to = &stdin;
     let written = set_nonblocking(stdin.as_fd(), false)
-        .and_then(|()| to.write_all(&go_line(&snap.commit, n)))
-        .and_then(|()| io::copy(&mut pack, &mut to));
+        .and_then(|()| to.write_all(&go_line(&snap.commit, n, json.len())))
+        .and_then(|()| io::copy(&mut pack, &mut to))
+        .and_then(|_| to.write_all(&json));
     if written.is_err() {
         return requeue(io, &t.host, false);
     }
