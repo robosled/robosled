@@ -2,6 +2,7 @@
 
 use std::fs::{self, File};
 use std::io::{self, Read};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::time::Duration;
 
@@ -87,15 +88,20 @@ impl HostFigures {
 }
 
 /// The host's figures in the file at `path`, for a machine of `total` KiB; `None` when they are
-/// missing, malformed, impossible, more than `HOST_FRESH` old or from the future.
+/// missing, malformed, impossible, more than `HOST_FRESH` old or from the future. It never waits
+/// on a FIFO, and reads at most 4 KiB.
 ///
-/// It keeps another local user from holding back this user's queue; its anchor is `/run`, which
-/// that user cannot write because only the superuser can. A wrong figure never raises the headroom.
+/// Another local user cannot hold back this user's queue with it; its anchor is `/run`, which that
+/// user cannot write because only the superuser can. A wrong figure never raises the headroom.
 fn host_figures(path: &Path, total: u64) -> Option<HostFigures> {
-    let mut file = File::open(path).ok()?;
+    let file = File::options()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(path)
+        .ok()?;
     let age = file.metadata().ok()?.modified().ok()?.elapsed().ok()?;
     let mut text = Vec::new();
-    file.read_to_end(&mut text).ok()?;
+    file.take(4096).read_to_end(&mut text).ok()?;
     let host = HostFigures {
         total_kib: kib_field(&text, b"HostTotal")?,
         used_kib: kib_field(&text, b"HostUsed")?,
@@ -415,15 +421,17 @@ mod tests {
 
     // Figures that cannot be trusted read as none, so the machine is the guest as `/proc` shows it.
     // Mutation: dropping a check reddens its row; so does taking the age of a file from the future
-    // as 0.
+    // as 0, and reading without a limit ("too long"). Opening the FIFO without O_NONBLOCK hangs.
     #[test]
     fn host_figures_are_fresh_and_possible_or_none() {
         let path = std::env::temp_dir().join(format!("robosled-sys-host-{}", std::process::id()));
         assert_eq!(host_figures(&path, 1), None, "missing");
         let good = "HostTotal: 1000 kB\nHostUsed: 300 kB\n";
+        let long = "\n".repeat(4096) + good;
         for (row, text, age_s, some) in [
             ("fresh", good, 170, true),
             ("old", good, 190, false),
+            ("too long", &long, 0, false),
             ("from the future", good, -60, false),
             ("no use", "HostTotal: 1000 kB\n", 0, false),
             ("a unit", "HostTotal: 1000 MB\nHostUsed: 300 MB\n", 0, false),
@@ -452,6 +460,10 @@ mod tests {
             });
             assert_eq!(host_figures(&path, 900), want, "{row}");
         }
+        fs::remove_file(&path).expect("remove");
+        let made = std::process::Command::new("mkfifo").arg(&path).status();
+        assert!(made.expect("mkfifo").success());
+        assert_eq!(host_figures(&path, 900), None, "a FIFO");
         fs::remove_file(&path).expect("remove");
     }
 

@@ -392,8 +392,8 @@ pub fn gap(prev: &HostSample, cur: &HostSample) -> bool {
 }
 
 /// The memory the kernel can hand out without paging anything anonymous out (macOS), or
-/// `MemAvailable` (Linux), and there the room under this process's cgroup limits when that is
-/// smaller. In a test build the test hook's headroom replaces the kernel's.
+/// `MemAvailable` (Linux), and there what a virtual machine's host has left, where its figures are
+/// given, or the room under this process's cgroup limits when either is smaller. In a test build the test hook's headroom replaces the kernel's.
 pub fn headroom() -> Option<Mib> {
     headroom_sample().map(|(mib, _)| mib)
 }
@@ -444,7 +444,8 @@ impl Drop for Roomy {
     }
 }
 
-/// The machine's physical memory, never a cgroup's limit.
+/// The machine's physical memory, or its host's in a virtual machine given the host's figures;
+/// never a cgroup's limit.
 pub fn mem_total() -> Option<Mib> {
     Some(Mib(host::mem_total_kib().ok()? >> 10))
 }

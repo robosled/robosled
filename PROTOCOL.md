@@ -14,7 +14,8 @@ with them. A reset recreates a directory of another format as format 8, keeping 
 Format 8's names, bodies and layout are never redefined once released: a release that needs
 different metadata introduces a new format number instead (section 15). Within a format the only
 additions are an optional key that every reader may ignore (section 7.2) and an optional file that
-no admission reads, as the needs file is (section 5.4). Until `v1.0.0` a minor release may
+no admission reads, as the needs file is (section 5.4). The host's memory figures (section 5.1) are no
+file of the format, only a reading of the machine that a client may take. Until `v1.0.0` a minor release may
 introduce such a number, and may change what format 8 means elsewhere, such as the configuration's
 defaults and size grammar (section 5); from `v1.0.0` on, either needs a new major version.
 
@@ -318,8 +319,19 @@ it in `/run/robosled/host-memory`: the lines `HostTotal: <n> kB`, the host's mem
 kB`, what the host uses outside this virtual machine. Then `memory` is `HostTotal`, and `MemAvailable`
 above is at most `HostTotal − HostUsed − (MemTotal − MemAvailable)`, never below 0. A client MUST ignore
 the file when it is more than 180 s old by its mtime or from the future, when a line is missing or
-malformed, when `HostTotal` is below `MemTotal`, and when `HostUsed` is above `HostTotal`. The watchdog's
-sample (section 23.2) never reads it. The file is outside the state directory and its format.
+malformed, when `HostTotal` is below `MemTotal`, and when `HostUsed` is above `HostTotal`; it MUST NOT wait
+on the file, a FIFO for example. The first line of each key counts, and other lines are ignored; a client may
+read only the first 4 KiB. The file is outside the state directory and its format.
+
+- The headroom is never more than without the file. But the file moves everything derived from the two
+  readings: a larger `memory` raises the reserve, the cold start need and the bound above which a need is
+  oversized (section 12.5), and a lower headroom raises the shortage a stop round covers (section 23.5).
+  The watchdog's levels (section 23.4) do not use it, so it never makes a round due.
+- A wrong file can therefore hold jobs back or let a round that is due stop more of them, for every user of
+  the machine: only the superuser should be able to write it or its directory.
+- What the virtual machine may not take of its host counts as in use. When its own limit is well below the
+  host's memory, a reserve can exceed any headroom, and then only a forced start (section 13.4) starts a
+  job: in a machine of 32 GiB on a host of 64, a reserve of 50 % does.
 
 A client reads both at every admission attempt (section 12.1). The **cold start** need, for a label
 nothing is known of, is `max(1, min(4096, memory / 4))` MiB.
@@ -1130,7 +1142,7 @@ has already passed step 4 on the written footprints, and every other rule (step 
 of section 10.3, `status`) keeps that room. A hold whose `pid` is not the parent of its command's
 processes is measured at 0 and so charged its whole need; a client MUST write as `pid` the process
 whose descendants run the command. No hostile party is in view: the confirmation reads only the
-kernel, inside the section, and no hold body moves it beyond its own `need_mib`.
+kernel and the host's figures (section 5.1), which only lower its headroom, inside the section, and no hold body moves it beyond its own `need_mib`.
 
 > **Implementation note.** The CLI's head does not delay its idle start (its bound is 0).
 

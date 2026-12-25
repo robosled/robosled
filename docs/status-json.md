@@ -105,7 +105,7 @@ From the section's informational body. `pid` and `held_for_s` are 0 when the bod
 ## `mem`
 
 The memory budget. `free_mib` and `room_mib` are the room a new job may take: the headroom (the
-memory the kernel can hand out now without paging,
+memory the kernel can hand out now without paging, or less in a virtual machine given its host's figures,
 [`PROTOCOL.md` section 5.1](../PROTOCOL.md#51-the-machines-memory)), less `reserve_mib` (what
 admission keeps free), less what each live hold reserves and its run has not used yet
 (`need_mib − footprint_mib`, never below 0).
@@ -128,7 +128,7 @@ head starts whatever its need, so robosled may admit more.
 | `headroom_mib` | int | the headroom admission read |
 | `room_mib` | int | `headroom_mib` less `reserve_mib` less the holds' unused needs; may be below 0 |
 | `admits_mib` | int | the largest need a new request is admitted with now, never below 0; see above |
-| `outside_mib` | int | the memory in use outside robosled: `machine_mib` less `headroom_mib` less the live holds' footprints, never below 0 |
+| `outside_mib` | int | the memory in use outside robosled: `machine_mib` less `headroom_mib` less the live holds' footprints, never below 0; with a host's figures it includes the host's own use and what the virtual machine may not take |
 | `outside_pct` | int | `outside_mib` as a whole percent of `machine_mib`, rounded down |
 
 ## `watch`

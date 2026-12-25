@@ -23,8 +23,8 @@ pub enum Confirm {
 /// test passed on the written footprints, so it only ever refuses. It stops a request taking
 /// memory that a hold freed and another took again, or that a hold freed and the headroom already
 /// counts, between that hold's last write and this admission; its anchor is the kernel's process
-/// table and headroom, read by this process inside the section, which no hold body or other
-/// party's file feeds.
+/// table and headroom, read by this process inside the section, which no hold body feeds; a
+/// virtual machine's host figures, the superuser's file, can only lower that headroom.
 pub fn confirm_room(
     sampler: &mut Sampler,
     holds: &[LiveHold],
