@@ -407,6 +407,8 @@ pub enum Output<'a> {
 /// A captured program's end; `stdout` is empty for `Output::Fd`.
 pub struct Captured {
     pub exit: Exit,
+    /// Its process group, which what it left running is still in.
+    pub group: i32,
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
 }
@@ -515,6 +517,7 @@ pub fn capture(
     let exit = child.try_reap()?.ok_or(io::ErrorKind::Other)?.0;
     Ok(Captured {
         exit,
+        group: child.pid(),
         stdout,
         stderr,
     })

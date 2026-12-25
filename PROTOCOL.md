@@ -2348,8 +2348,8 @@ once: `robosled: waiting here; alpha: missing node`.
 **Needs.** Each machine checks the label's `needs` (section 5.4) itself: the home before the first
 wait of a run it may offer, a peer when it answers. A program is looked up on `PATH`. The command
 lines run side by side, each as `/bin/sh -c`, in `/`, in a process group of its own, with `/dev/null`
-as its stdin, stdout and stderr. A group still running after 10 s is killed, and what a line leaves
-running gets SIGTERM when the line ends. Exit 0 passes and 1 to 128 fails; any other end, the 10 s
+as its stdin, stdout and stderr. A group is killed after 10 s, or with what
+is left in it when the line ends. Exit 0 passes and 1 to 128 fails; any other end, the 10 s
 included, is **no answer**. Nothing is kept between runs, and the time the home's checks take is not
 counted in `--timeout`.
 
