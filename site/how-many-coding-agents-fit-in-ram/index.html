@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How many coding agents fit in 16, 24 or 32 GB of RAM?</title>
+  <meta name="description" content="The session is the small part, the heaviest command decides. A table for 16, 24 and 32 GB of RAM from our own measurements, and the sum to do with your numbers.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#F3F6F9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0E1A2B" media="(prefers-color-scheme: dark)">
+  <link rel="canonical" href="https://robosled.dev/how-many-coding-agents-fit-in-ram/">
+  <link rel="icon" href="/favicon.ico" sizes="32x32">
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+  <link rel="stylesheet" href="/style.css">
+
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Robosled">
+  <meta property="og:url" content="https://robosled.dev/how-many-coding-agents-fit-in-ram/">
+  <meta property="og:title" content="How many coding agents fit in 16, 24 or 32 GB of RAM?">
+  <meta property="og:description" content="The session is the small part, the heaviest command decides. A table for 16, 24 and 32 GB of RAM from our own measurements, and the sum to do with your numbers.">
+  <meta property="og:image" content="https://robosled.dev/assets/social.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="Robosled: run every agent at once. It learns what each build needs, so none of them freezes your machine.">
+  <meta name="twitter:card" content="summary_large_image">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "TechArticle",
+        "@id": "https://robosled.dev/how-many-coding-agents-fit-in-ram/#article",
+        "headline": "How many coding agents fit in 16, 24 or 32 GB of RAM?",
+        "description": "The session is the small part, the heaviest command decides. A table for 16, 24 and 32 GB of RAM from our own measurements, and the sum to do with your numbers.",
+        "url": "https://robosled.dev/how-many-coding-agents-fit-in-ram/",
+        "mainEntityOfPage": "https://robosled.dev/how-many-coding-agents-fit-in-ram/",
+        "inLanguage": "en",
+        "datePublished": "2026-12-25",
+        "dateModified": "2026-12-25",
+        "image": "https://robosled.dev/assets/social.png",
+        "author": {
+          "@type": "Person",
+          "name": "Mikhail Nezhinsky",
+          "url": "https://github.com/Nezhinskiy"
+        },
+        "isPartOf": {
+          "@type": "WebSite",
+          "name": "Robosled",
+          "url": "https://robosled.dev/"
+        }
+      },
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          {
+            "@type": "ListItem",
+            "position": 1,
+            "name": "Robosled",
+            "item": "https://robosled.dev/"
+          },
+          {
+            "@type": "ListItem",
+            "position": 2,
+            "name": "How many coding agents fit",
+            "item": "https://robosled.dev/how-many-coding-agents-fit-in-ram/"
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<nav class="top" aria-label="Site">
+  <a class="brand" href="/"><img src="/assets/icon.svg" width="28" height="28" alt="">Robosled</a>
+  <a href="/#guides">Guides</a>
+  <a href="/#install">Install</a>
+  <a href="https://github.com/robosled/robosled">GitHub</a>
+</nav>
+
+<main id="main" class="guide">
+
+  <header class="guide-head">
+    <h1>How many coding agents fit in 16, 24 or 32 GB of RAM?</h1>
+    <p class="lede">It depends on the heaviest command they run, not on the agents. A session takes about half a GB of RAM, a test suite 1.6 to 2.4 GB, one type check of a large project almost 9 GB. If all agents test at once, 16 GB is enough for about 4 with a middling test suite, and for 1 with such a type check. More fit when the heavy commands take turns.</p>
+    <p class="meta"><time datetime="2026-12-25">2026-12-25</time> · from the author of <a href="/">Robosled</a>, a free queue that holds the heavy commands of Claude Code and Codex sessions until there is enough free RAM</p>
+  </header>
+
+  <section aria-labelledby="table">
+    <h2 id="table">If all agents run their heaviest command at once</h2>
+    <div class="table">
+    <table>
+      <caption>Agents that fit when the system and your own apps use 6 GB and each session takes 0.5 GB. Worked out from measured sizes. We did not try these numbers of agents.</caption>
+      <thead><tr><th scope="col">Heaviest command</th><th scope="col">Our example</th><th scope="col">16 GB</th><th scope="col">24 GB</th><th scope="col">32 GB</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">A small check</th><td><code>mypy</code> on FastAPI, 0.35 GB</td><td>11</td><td>21</td><td>30</td></tr>
+        <tr><th scope="row">A test suite</th><td>Vitest on Vue core, 1.6 GB</td><td>4</td><td>8</td><td>12</td></tr>
+        <tr><th scope="row">A larger test suite</th><td>FastAPI's own tests, 2.4 GB</td><td>3</td><td>6</td><td>8</td></tr>
+        <tr><th scope="row">A large type check</th><td><code>tsc</code> on VS Code, 8.6 GB</td><td>1</td><td>1</td><td>2</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p>Agents that nothing holds back do meet sooner or later, and all test in the same minute. The numbers are the upper end, with almost no room to spare, so stay below them where you can. And 6 GB is little if your agents run in a desktop app: <a href="#session">ours took 3.4 GiB by itself</a>.</p>
+  </section>
+
+  <section aria-labelledby="turns">
+    <h2 id="turns">If you want more agents than that</h2>
+    <p>Then the question changes: how many heavy commands can run at the same time? The sessions stay open, and those that find no room wait.</p>
+    <div class="table">
+    <table>
+      <caption>Heavy commands that fit at the same time beside 8 open sessions, with the same 6 GB in use. 8 means that nobody has to wait.</caption>
+      <thead><tr><th scope="col">Heaviest command</th><th scope="col">Our example</th><th scope="col">16 GB</th><th scope="col">24 GB</th><th scope="col">32 GB</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">A small check</th><td><code>mypy</code> on FastAPI, 0.35 GB</td><td>8</td><td>8</td><td>8</td></tr>
+        <tr><th scope="row">A test suite</th><td>Vitest on Vue core, 1.6 GB</td><td>3</td><td>8</td><td>8</td></tr>
+        <tr><th scope="row">A larger test suite</th><td>FastAPI's own tests, 2.4 GB</td><td>2</td><td>5</td><td>8</td></tr>
+        <tr><th scope="row">A large type check</th><td><code>tsc</code> on VS Code, 8.6 GB</td><td>0</td><td>1</td><td>2</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p>So with 8 agents and a test suite like Vue's, a 16 GB machine takes 3 runs at a time. The large type check does not fit there at all beside 8 sessions, and a 24 GB machine takes one.</p>
+  </section>
+
+  <section aria-labelledby="own">
+    <h2 id="own">Put in your own numbers</h2>
+    <ol class="steps">
+      <li><strong>Free RAM.</strong> Take the RAM of the machine, less what is in use before you start an agent. On a Mac, Activity Monitor shows it as Memory Used.</li>
+      <li><strong>The heaviest command.</strong> Run it alone and watch how far the memory in use rises. <a href="/ram-for-parallel-coding-agents/#measure">How to measure it</a>.</li>
+      <li><strong>One session.</strong> Take 0.5 GB, or look up your own.</li>
+    </ol>
+    <p>If nothing makes the agents take turns:</p>
+    <p class="aside">agents = free RAM ÷ (session + heaviest command)</p>
+    <p>If they do take turns, the heavy commands that may run at the same time:</p>
+    <p class="aside">commands = (free RAM − agents × session) ÷ heaviest command</p>
+    <p>Round both down. For example, a 24 GB Mac with 6 GB in use has 18 GB free. With a test suite of 1.6 GB, that is 18 ÷ (0.5 + 1.6), so 8 agents that may all test at once.</p>
+    <p>Leave some room. A browser tab, a dev server for each worktree or a container in Docker counts as well, and is in neither formula until you add it.</p>
+  </section>
+
+  <section aria-labelledby="session">
+    <h2 id="session">What a session takes</h2>
+    <p>We looked at the Claude Code sessions that were open on one Mac: the process of each session with the MCP servers and small helpers it had started. The tests and builds that an agent runs are not in these numbers. They are the other half of the sum.</p>
+    <div class="table">
+    <table>
+      <caption>Claude Code in its desktop app: memory of one session, without the commands it runs.</caption>
+      <thead><tr><th scope="col">What</th><th scope="col">Median</th><th scope="col">Range</th><th scope="col">Sessions</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">A session with its MCP servers</th><td>480 MiB</td><td>150 to 681</td><td>30</td></tr>
+        <tr><td>Its own process alone</td><td>153 MiB</td><td>136 to 335</td><td>30</td></tr>
+        <tr><td>One MCP server</td><td>116 MiB</td><td>108 to 126</td><td>29</td></tr>
+        <tr><td>With 2 MCP servers</td><td>402 MiB</td><td>361 to 516</td><td>15</td></tr>
+        <tr><td>With 3 MCP servers</td><td>518 MiB</td><td>500 to 681</td><td>14</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <ul class="plain">
+      <li><strong>The MCP servers take more than the session itself,</strong> and every session starts its own copies.</li>
+      <li><strong>Working or idle makes little difference:</strong> 4 MiB at the median, in 14 sessions that we saw both ways. What an agent starts makes the difference.</li>
+      <li><strong>Older sessions were larger.</strong> The process alone took 145 MiB at the median in the first hour, and 286 MiB after more than a day.</li>
+      <li><strong>The desktop app comes on top, once for all sessions.</strong> Here it took about 3.4 GiB, after four days without a restart and with 17 to 20 sessions open. Count it as memory that is in use before the first agent.</li>
+    </ul>
+    <p><strong>Codex:</strong> we have a few short trials and no everyday sessions. In three runs of <code>codex exec</code>, Codex itself took 420 to 426 MiB at work, and its helpers about 74 MiB more. In one run, a Codex server with one session took up to 607 MiB at work, helpers included, and 218 MiB at the median once the task was done.</p>
+    <p class="aside">Measured on 2026-12-25 on a MacBook Pro (M4 Pro, 48 GB) with macOS 27.3, Claude Code 2.1.354 and Codex 0.177.1. The figure is macOS's physical footprint, which includes compressed memory. All 30 sessions are one person's, with that person's MCP servers. No language server ran, and we did not measure sessions in a terminal. <a href="https://github.com/robosled/evidence/tree/main/session-memory">The record</a>.</p>
+  </section>
+
+  <section aria-labelledby="command">
+    <h2 id="command">What the commands take</h2>
+    <p>The four sizes in the table come from a MacBook Air with 16 GiB. Each command ran three times alone, and the number is the highest peak of the three, with all its child processes. <a href="https://github.com/robosled/evidence/tree/main/1.0/air-16/record/learn-stats.txt">The record</a>. <a href="/ram-for-parallel-coding-agents/#count">Seven more measurements, from WSL2</a>.</p>
+    <p>A command also changes with the machine. Most test runners start one worker for each CPU core, so the same suite needs more RAM on a Mac with more cores. Measure on the machine that you ask about.</p>
+  </section>
+
+  <section aria-labelledby="more">
+    <h2 id="more">How to fit more, with no new tool</h2>
+    <ul class="plain">
+      <li><strong>Let heavy commands take turns.</strong> With a lock file, one runs and the others wait:</li>
+    </ul>
+    <p>On macOS:</p>
+    <div class="code">
+      <pre><code>lockf -k /tmp/heavy.lock npm test</code></pre>
+      <button class="copy" type="button" hidden>Copy</button>
+    </div>
+    <p>On Linux and in WSL2:</p>
+    <div class="code">
+      <pre><code>flock /tmp/heavy.lock npm test</code></pre>
+      <button class="copy" type="button" hidden>Copy</button>
+    </div>
+    <ul class="plain">
+      <li><strong>Make the heaviest command smaller.</strong> Fewer workers, or only the tests that belong to the change: <a href="/vitest-jest-several-worktrees/">Vitest and Jest</a>, <a href="/cargo-build-out-of-memory-several-agents/">cargo</a>.</li>
+      <li><strong>Close what is idle.</strong> A session that waits for you keeps its memory, and so do its MCP servers. Start only the servers that the project needs.</li>
+      <li><strong>In WSL2,</strong> the agents have only the part of the RAM that Windows gives them, half unless you change it. <a href="/wsl2-out-of-memory-several-agents/">How to set it</a>.</li>
+    </ul>
+  </section>
+
+  <section aria-labelledby="robosled">
+    <h2 id="robosled">What Robosled adds</h2>
+    <p>A lock runs one command at a time even when four small ones would fit. <a href="/">Robosled</a> is a free, open-source queue that does the sum of the second table for you, all the time. It learns what each heavy command needs, and runs as many at once as the free RAM allows. The rest wait.</p>
+    <div class="code">
+      <pre><code>robosled run --restart=yes -- npm test</code></pre>
+      <button class="copy" type="button" hidden>Copy</button>
+    </div>
+    <p>We tried it with 16 agents on a 16 GiB MacBook Air, each with one real check. The checks did not all run at once: at the longest, 5 to 12 of them waited in the queue. None of the 160 checks failed, and swap did not grow. Without the queue 30 failed, and swap grew by 2.2 to 4.6 GiB in each set. Six of Vue's tests, which check the clock, are counted separately: they fail under CPU load either way. <a href="https://github.com/robosled/robosled/blob/main/docs/measured.md">How it was measured, with every limit</a>.</p>
+    <p>The checks in that run were started by a script. The sessions themselves were not part of it, so it says nothing about how many sessions fit.</p>
+    <p><a class="button primary" href="/#install">Install Robosled</a></p>
+  </section>
+
+  <section aria-labelledby="related">
+    <h2 id="related">Related</h2>
+    <ul class="plain">
+      <li><a href="/ram-for-parallel-coding-agents/">How much RAM do parallel coding agents need, and why does the Mac freeze?</a></li>
+      <li><a href="/wsl2-out-of-memory-several-agents/">How do I stop WSL2 from running out of memory when several coding agents run tests?</a></li>
+      <li><a href="/vitest-jest-several-worktrees/">How do I stop Vitest or Jest from running out of memory in several worktrees?</a></li>
+    </ul>
+  </section>
+
+</main>
+
+<footer class="footer">
+  <nav aria-label="Project links">
+    <ul>
+      <li><a href="/#guides">Guides</a></li>
+      <li><a href="https://github.com/robosled/robosled">GitHub</a></li>
+      <li><a href="https://github.com/robosled/robosled#readme">README</a></li>
+      <li><a href="https://github.com/robosled/robosled/blob/main/CHANGELOG.md">Changelog</a></li>
+      <li><a href="https://github.com/robosled/robosled/blob/main/docs/measured.md">Measured</a></li>
+      <li><a href="https://github.com/robosled/robosled#how-robosled-compares">How it compares</a></li>
+      <li><a href="https://github.com/robosled/robosled-menubar">Menu bar app</a></li>
+      <li><a href="/robosled-and-shuntman/">With shuntman, for GitHub Actions</a></li>
+      <li><a href="https://github.com/robosled/robosled/blob/main/SECURITY.md">Security</a></li>
+      <li><a href="https://github.com/robosled/robosled/blob/main/LICENSE">MIT license</a></li>
+    </ul>
+  </nav>
+  <p>Made by <a href="https://github.com/Nezhinskiy">Mikhail Nezhinsky</a>. Write to <a href="mailto:hello@robosled.dev">hello@robosled.dev</a>, or open an issue on GitHub.</p>
+</footer>
+
+<script src="/script.js"></script>
+</body>
+</html>

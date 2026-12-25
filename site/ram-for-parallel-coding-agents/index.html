@@ -94,7 +94,7 @@
     <h2 id="free">What helps, with no new tool</h2>
     <ul class="plain">
       <li><strong>Run fewer heavy commands at once.</strong> Tell the agents to run only the tests that belong to their change, and the whole suite once at the end.</li>
-      <li><strong>Give each command fewer workers.</strong> <code>--maxWorkers=2</code>, <code>pytest -n 2</code> or <code>cargo test -j 2</code> takes longer alone, and can still be faster than swapping. <a href="/vitest-jest-several-worktrees/">More on Vitest and Jest</a>, <a href="/cargo-build-out-of-memory-several-agents/">on cargo</a>.</li>
+      <li><strong>Give each command fewer workers.</strong> <code>--maxWorkers=2</code>, <code>pytest -n 2</code> or <code>cargo test -j 2 -- --test-threads=2</code> takes longer alone, and can still be faster than swapping. <a href="/vitest-jest-several-worktrees/">More on Vitest and Jest</a>, <a href="/cargo-build-out-of-memory-several-agents/">on cargo</a>.</li>
       <li><strong>Let heavy commands take turns with a lock.</strong> macOS has <code>lockf</code>, most Linux systems have <code>flock</code>. With it, one of them runs and the others wait:</li>
     </ul>
     <p>On macOS:</p>
@@ -181,6 +181,7 @@
   <section aria-labelledby="related">
     <h2 id="related">Related</h2>
     <ul class="plain">
+      <li><a href="/how-many-coding-agents-fit-in-ram/">How many coding agents fit in 16, 24 or 32 GB of RAM?</a></li>
       <li><a href="/vitest-jest-several-worktrees/">How do I stop Vitest or Jest from running out of memory in several worktrees?</a></li>
       <li><a href="/exit-code-137-on-a-laptop/">Exit code 137 on your laptop: what killed the process?</a></li>
       <li><a href="/robosled-and-shuntman/">Coding agents and CI jobs on one machine: Robosled and shuntman together</a></li>
