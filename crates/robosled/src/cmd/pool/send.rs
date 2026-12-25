@@ -26,7 +26,7 @@ use super::wire::{
 };
 use crate::cmd::run::label::repo_name;
 use crate::cmd::run::signals;
-use crate::cmd::run::wait::Taken;
+use crate::cmd::run::wait::{Taken, signal};
 use crate::exit::{ExitStatus, Io};
 use crate::support::{self, RealClock};
 use crate::text::{duration_text, escaped};
@@ -402,6 +402,7 @@ pub fn go(
             label: String::from_utf8_lossy(label.as_bytes()).into_owned(),
             host: host.to_owned(),
             since_ns: now,
+            asking: false,
         },
     );
     let _ = io.err(&sent_line(host, (&waited, &t.session.env), n));
@@ -468,10 +469,10 @@ pub fn go(
 /// The file `corner/away/<pid>-<seq>` of a run sent, locked while it lives, removed when it is
 /// dropped. A file in `away/` whose lock is free, and that has a body, is a killed run's: the
 /// next one made removes it. An empty one may be another run's, made and not yet locked.
-struct Away(PathBuf, File);
+pub(super) struct Away(PathBuf, File);
 
 impl Away {
-    fn publish(corner: &Path, run: &SentRun) -> Option<Away> {
+    pub(super) fn publish(corner: &Path, run: &SentRun) -> Option<Away> {
         static SEQ: AtomicU32 = AtomicU32::new(0);
         let away = corner.join("away");
         fs::create_dir_all(&away).ok()?;
@@ -507,10 +508,8 @@ fn pause(events: &mut EventLoop, time: Duration) -> Result<(), i32> {
     let nanos = i64::try_from(time.as_nanos()).unwrap_or(i64::MAX);
     let until = RealClock.now().wall.0.saturating_add(nanos);
     while RealClock.now().wall.0 < until {
-        match events.wait(Some(Duration::from_millis(250))) {
-            Ok(Some(Event::Signal(sig))) if signals::between_steps(sig) => return Err(sig),
-            Ok(_) => {}
-            Err(_) => std::thread::sleep(Duration::from_millis(100)),
+        if let Some(sig) = signal(events, Duration::from_millis(250)) {
+            return Err(sig);
         }
     }
     Ok(())

@@ -402,8 +402,8 @@ at every admission attempt.
 The needs file is `needs.toml` in the configuration's directory: `<home>/.config/robosled/needs.toml`,
 or `$S/needs.toml` under the override. It says what a labelled request needs, and which labels a
 stop round must spare. No client is required to read it, and none of the protocol's decisions
-depends on it; a client that reads it MUST NOT refuse a run because of it: a file or an entry that
-cannot be read is a notice, and the request goes on without it. It is read through symbolic links,
+depends on it; a client that reads it MUST NOT refuse a run because the file or an entry cannot be
+read: that is a notice, and the request goes on without it. It is read through symbolic links,
 as the real configuration is, and is not checked as in section 4.2, also under the override.
 
 ```toml
@@ -2341,10 +2341,37 @@ at its top, or with an `.env*` file that would not travel (section 25.5). Such a
 
 At each waiting line (section 22) where its position is at most 8, the run opens one **session** to
 each such peer that has none, has not declined the run and is not backed off. A session that
-cannot start, ends, or has not answered within 15 s is closed, and the peer is skipped for 60 s,
-doubled at each further failure up to 10 min; an answered offer clears that. A peer that
-declines (section 25.3) is not offered the run again, and the run says so once:
-`robosled: waiting here; alpha: missing node`.
+cannot start, ends, has not answered within 15 s, or names in `missing` only checks that gave no
+answer is closed, and the peer is skipped for 60 s, doubled at each further failure up to 10 min; an answered offer
+clears that. A peer that declines (section 25.3) is not offered the run again, and the run says so
+once: `robosled: waiting here; alpha: missing node`.
+
+**Needs.** Each machine checks the label's `needs` (section 5.4) itself: the home before the first
+wait of a run it may offer, a peer when it answers. A program is looked up on `PATH`. The command
+lines run side by side, each as `/bin/sh -c`, in `/`, in a process group of its own, with `/dev/null`
+as its stdin, stdout and stderr. A group is killed after 10 s, or with what
+is left in it when the line ends. Exit 0 passes and 1 to 128 fails; any other end, the 10 s
+included, is **no answer**. Nothing is kept between runs, and the time the home's checks take is not
+counted in `--timeout`.
+
+A failed check on the home sends the run **away**: it takes no place in the home's queue and never
+starts there, `--on-timeout run` and a run handed back included. It is offered to every peer at once,
+and a peer whose proxy is admitted takes it by section 25.5 as if the wait on the home had no end.
+A peer that declines, whose first session ends without an answer, or that does not take the run at
+`go` is not asked again. One that is slow (its offer unanswered for 15 s, or its `missing` naming only checks
+that gave no answer), whose `ssh` cannot start, or lost after it answered is asked again, a session at most every 5 s, until 60 s
+after that began, whatever ends those sessions; a session that answered and lasted 60 s ends the count. The run says
+`robosled: cannot run here: docker info failed; asking alpha, beta` at once and then every 30 s, and
+once of each peer it asks again. When no peer is left, or `--timeout` ends, or it can no longer be
+offered, it is refused with 75, and the line names each peer's reason:
+`robosled: cannot run here: docker info failed; alpha: asleep, unreachable or without Robosled; beta: missing node`.
+A run that may not leave either, for a variable in `--needs-env` or an `.env*` file, is refused so before any
+peer is asked: `robosled: cannot run here: docker info failed; it may not leave: with files that do not travel: .env`.
+One made while the run waits is found at the send, and refuses it then. One lost with its machine asks the
+peers left, `--restart=yes` alone (section 25.5).
+
+No answer on the home is said and not counted: the run waits there as any other, and may be sent as
+any other.
 
 ### 25.2 The session
 
@@ -2390,7 +2417,7 @@ other line (a login shell's output), a marked line of another nonce, and a line 
 
 | `ev` | Keys | Meaning |
 |---|---|---|
-| `offer` | `missing`, `bases`, `prepared`, `prepare_s`, `machine`, `system` | `missing` names each of `needs`, and the program of a command without `/`, that `PATH` does not find; the peer can take the run when it is empty. `bases` are the commits the peer's store of `repo` names in `refs/robosled/last/*`, `prepared` that a free workspace is stamped with `key`; `prepare_s` the longest that `prepare` took of those the stamps of the class's workspaces tell (section 25.7), null when none does; `machine` the peer's short name (the first 12 ASCII letters and digits of its host name up to the first dot, in upper case), null without one; `system` the peer's operating system |
+| `offer` | `missing`, `bases`, `prepared`, `prepare_s`, `machine`, `system` | `missing` names each of `needs` that is not found, fails or gives no answer there (section 25.1), and the program of a command without `/` that `PATH` does not find; the peer can take the run when it is empty. `bases` are the commits the peer's store of `repo` names in `refs/robosled/last/*`, `prepared` that a free workspace is stamped with `key`; `prepare_s` the longest that `prepare` took of those the stamps of the class's workspaces tell (section 25.7), null when none does; `machine` the peer's short name (the first 12 ASCII letters and digits of its host name up to the first dot, in upper case), null without one; `system` the peer's operating system |
 | `queued` | `exp_s` | the proxy waits; its expected wait in seconds, null when unknown; at each of its waiting lines |
 | `ready` | `d_s`, `prepared`, `forced` | the proxy is admitted and holds its reservation; `d_s` the label's typical run time there, `forced` for a `robosled start` there |
 | `withdrawn` | `why` | `protocol` (another `pool`), `invalid` (a request outside section 25.2's rules, an empty `argv`, or a `label` `robosled run` would refuse), `system` (a request for another one), `state`, or the name of the proxy's refusal (section 25.4) |
@@ -2493,7 +2520,7 @@ its second and third part only when they name something. After the pack's last b
 `; <n> MB sent: untracked files travel unless ignored` before the parenthesis closes when the pack
 is over 50,000,000 bytes, and a line for each 69. A failure before that byte, its snapshot or pack failing here included, and `refused`
 put the run back in its queue at its first arrival, in the same attempt and under the same
-`--timeout` end, with the peer backed off as in section 25.1. After that byte a run
+`--timeout` end, with the peer backed off as in section 25.1; a run sent away asks the peers left. After that byte a run
 that a stop round may restart, `--restart=yes` without the label's `no_restart`, goes back in the same
 way when the peer is lost, but is not offered to it again, and says so. After `lost=lease` and `lost=worker`
 its command has ended there. Without a trailer the home first waits 40 s of wall clock, the lease, the

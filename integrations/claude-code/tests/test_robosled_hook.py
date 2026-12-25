@@ -73,7 +73,7 @@ def documented_hook(agent: str) -> tuple[str, dict]:
 
 
 def offered(command: str, *labels: str) -> str | None:
-    return hook.offer(command, SHAPES, labels)
+    return hook.offer(command, SHAPES, labels or None)
 
 
 class Splitting(unittest.TestCase):
@@ -157,11 +157,31 @@ class Offering(unittest.TestCase):
         for command, want in cases.items():
             with self.subTest(command=command):
                 self.assertEqual(offered(command, ""), want)
-        for command in ["A=1 robosled run --needs-env A -- x", "A=1 robosled run --where=local x",
+        for command in ["A=1 B=2 robosled run --restart=yes --needs-env B,A -- x", "A=1 robosled run --where=local x",
                         "ROBOSLED_X=1 robosled run -- x", "robosled run -- x; . ./y",
                         "cd x && robosled run -- x", "A=1 robosled status"]:
             with self.subTest(command=command):
                 self.assertIsNone(offered(command, ""))
+
+    def test_a_name_too_few_keeps_the_run_here(self) -> None:
+        """An option of the command, or of another run on the line, is no answer either. Mutations:
+        take any `--needs-env` for an answer -> `B` is not there; read past the run's own options ->
+        the command's `--where local` is one."""
+        run = "robosled run"
+        for line in ["A=1 B=2 RUN --restart=yes --needs-env A -- npm test",
+                     "export A=1 > \u043b\u043e\u0433; RUN -- npm test",
+                     "A=$(x) RUN -- npm test --where local",
+                     "A=$(x) RUN npm test --where local",
+                     'A=$(x) "robosled" run -- npm test']:
+            with self.subTest(line=line):
+                at = line.replace("RUN", run)
+                self.assertEqual(offered(at, "npm test@proj"),
+                                 at.replace("run ", "run --where local ", 1))
+        self.assertEqual(offered("A=1 robosled run npm test --where local", ""),
+                         "A=1 robosled run --needs-env A npm test --where local")
+        self.assertEqual(offered("A=$(x) robosled run --needs-env A -- a; robosled run -- a", ""),
+                         "A=$(x) robosled run --needs-env A -- a; robosled run --where local -- a")
+        self.assertIsNotNone(offered("A=1 robosled run -- $CMD", "npm test@proj"))
 
     def test_a_line_not_understood_keeps_its_run_here(self) -> None:
         """Mutations: pass a line that cannot be split -> `A=$(x)` leaves without `A`; count every
@@ -297,8 +317,12 @@ class Responding(unittest.TestCase):
         self.assertIn("\nA=1 robosled run --needs-env A --restart=no -- npm test\n", reason)
         self.assertNotIn("heavy", reason)
         self.assertIn("`--where local` keeps", self.reason("A=$(x) robosled run -- npm test"))
+        needs.write_text('[needs.make]\nwhere = "anywhere"\n')
+        self.assertIsNone(self.respond(payload("B=1 robosled run -- go vet")))
         needs.write_text('[needs]\n"go vet" = { where = ["alpha"] }\n')
-        self.assertIsNotNone(self.respond(payload("A=1 robosled run -- go vet")))
+        for n, pool in enumerate(['pool.hosts.alpha = "a"\n', 'pool = { hosts = { alpha = "a" } }\n']):
+            config.write_text(pool)
+            self.assertIsNotNone(self.respond(payload(f"A{n}=1 robosled run -- go vet")))
 
     def test_the_refusal_speaks_of_memory_and_a_time_limit(self) -> None:
         """Mutation: drop the memory wording or the time-limit advice from the refusal -> red."""

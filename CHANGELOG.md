@@ -19,6 +19,10 @@ release could change anything, and this file says what it changed.
   memory, the free memory and the reserve are the host's
   ([`PROTOCOL.md` section 5.1](PROTOCOL.md#51-the-machines-memory)). Without the file nothing changes.
   Where the virtual machine may take much less than its host has, a high reserve can hold back every job.
+- `needs` in `needs.toml` takes commands that must succeed (`docker info`) beside programs' names, and
+  this machine checks them too. A run that may go to another machine and fails a check here goes there
+  at once, or is refused with a line that says what is missing where
+  ([`PROTOCOL.md` section 25.1](PROTOCOL.md#251-offers)).
 - A run sent to another machine of the pool ends with a line on stderr that says where it ran, which
   secret-looking files stayed here, and which files the command changed there.
 - The variables that a label's `env` in `needs.toml` names travel with its runs. `run --needs-env A,B`
@@ -32,9 +36,6 @@ release could change anything, and this file says what it changed.
 - A `--restart=yes` run whose machine is lost goes back into the queue here, where it ended with 69, once
   its command there has ended.
 - The pool's protocol is 3: machines of one pool need the same version of it.
-
-### Changed
-
 - A waiting run goes to another machine of the pool as soon as sending it and running it there takes less time
   than waiting here, or, where the wait here is unknown, once it has waited as long as sending takes. It
   used to wait at least 60 s first. What sending takes is the peer's answer and its own time for

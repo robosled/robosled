@@ -70,8 +70,10 @@ PREFIX = b"robosled run --restart=yes -- "
 
 _ASSIGNMENT = re.compile(rb"[A-Za-z_][A-Za-z0-9_]*=")
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-_RUN = re.compile(rb"\brobosled[ \t]+run(?=[ \t])")
-_ANSWERED = re.compile(rb"--needs-env\b|--where[= ]local\b")
+# A `robosled run` in a line, and its own options: each a word, with a value after `=` or a blank.
+_RUN = re.compile(
+    rb"""\brobosled["']?[ \t]+run(?=[ \t])((?:[ \t]+--\w[\w-]*(?:=\S*|[ \t]+[^\s-]\S*)?)*)"""
+)
 _BLANK = b" \t"
 
 
@@ -293,34 +295,47 @@ def matches(values: list[str], shapes: tuple[Shape, ...]) -> bool:
     return False
 
 
-def leavers(home: Path) -> tuple[str, ...]:
+def leavers(home: Path) -> tuple[str, ...] | None:
     """The labels whose runs may go to another machine: those of `needs.toml` with a `where` that is
-    not "local", none without a pool. An entry written in a way this does not read counts as the
+    not "local"; None without a pool. An entry written in a way this does not read counts as the
     label "", which is every run's."""
     config, needs = home / CONFIG, home / NEEDS
-    if not config.exists() or "[pool" not in config.read_text(encoding="utf-8") or not needs.exists():
+    if not config.exists() or not re.search(r"(?m)^\s*\[?\s*pool\b", config.read_text(encoding="utf-8")):
+        return None
+    if not needs.exists():
         return ()
     label, found = "", []
     for line in needs.read_text(encoding="utf-8").splitlines():
         if line.lstrip().startswith("["):
-            entry = re.fullmatch(r"""\s*\[needs\.(?:"([^"\\]*)"|'([^']*)')\]\s*(?:#.*)?""", line)
-            label = (entry[1] or entry[2] or "") if entry else ""
+            entry = re.fullmatch(r"""\s*\[needs\.(?:"([^"\\]*)"|'([^']*)'|([\w-]+))\]\s*(?:#.*)?""", line)
+            label = (entry[1] or entry[2] or entry[3] or "") if entry else ""
         elif re.search(r"""\bwhere\b(?!\s*=\s*["']local["'])""", line.split("#")[0]):
             found.append(label)
     return tuple(found)
 
 
-def _may_leave(command: str, labels: tuple[str, ...]) -> bool:
+def _may_leave(command: str, labels: tuple[str, ...] | None) -> bool:
     """Whether a run in `command` could have one of `labels`: each word of the label, less the
-    repository after its `@`, is somewhere in it."""
-    return re.search(r"--where[= ]auto", command) is not None or any(
+    repository after its `@`, is somewhere in it, or its program is a variable."""
+    if not labels:
+        return labels is not None and "--where auto" in command.replace("=", " ")
+    return re.search(r"""--where[= ]auto|-- +["']?\$""", command) is not None or any(
         all(word in command for word in label.rsplit("@", 1)[0].split())
         for label in labels
     )
 
 
+def _answered(run: re.Match[bytes], names: list[str]) -> bool:
+    """Whether the options of `run` keep it here, or name `names`, those the line is known to set,
+    and any others it may set: the last `--needs-env` counts."""
+    named = re.findall(rb"--needs-env[= \t]+(\S+)", run[1])
+    return re.search(rb"--where[= \t]+local(?!\S)", run[1]) is not None or (
+        bool(named) and {name.encode("utf-8") for name in names} <= set(named[-1].split(b","))
+    )
+
+
 def inserts(
-    command: str, shapes: tuple[Shape, ...], labels: tuple[str, ...] = ()
+    command: str, shapes: tuple[Shape, ...], labels: tuple[str, ...] | None = None
 ) -> list[tuple[int, bytes]] | None:
     """What to insert and at which UTF-8 byte offset: `PREFIX` at the program word of each segment a
     shape matches, and, for a run that could leave this machine, what keeps it from a machine
@@ -331,9 +346,9 @@ def inserts(
     segments = split_segments(raw)
     leaves = _may_leave(command, labels)
     if segments is None:
-        # Not even split: every run named in it stays, unless the line says where it goes.
-        doubts = [] if not leaves or _ANSWERED.search(raw) else _RUN.finditer(raw)
-        return [(run.end(), b" --where local") for run in doubts] or None
+        # Not even split: every run named in it stays, unless its own options say where it goes.
+        doubts = [run for run in _RUN.finditer(raw) if leaves and not _answered(run, [])]
+        return [(run.start(1), b" --where local") for run in doubts] or None
     found_at: list[tuple[int, bytes]] = []
     exported: list[str] = []
     understood = True
@@ -344,28 +359,29 @@ def inserts(
         given = [word.value.split("=")[0] for word in found[:index]]
         if values[:1] in ([], ["export"]):
             names = given + [value.split("=")[0] for value in values[1:]]
-            exported += names
+            exported += [name for name in names if _NAME.fullmatch(name)]
             understood = understood and all(_NAME.fullmatch(name) for name in names)
             continue
         # `PATH` is every machine's own, and robosled's own variables never travel.
         names = [n for n in dict.fromkeys(exported + given) if n != "PATH" and n[:9] != "ROBOSLED_"]
         option = b"--needs-env " + ",".join(names).encode("ascii") if names else b""
         option = option if understood else b"--where local"
-        text = raw[segment.start : segment.end]
-        run = _RUN.search(text)
+        run = _RUN.search(raw, segment.start, segment.end)
         ours = values[0].split("/")[-1] == "robosled" and values[1:2] == ["run"]
         if matches(values, shapes):
             kept = option + b" " if leaves and option else b""
             found_at.append((found[index].start, PREFIX[:-3] + kept + PREFIX[-3:]))
-        elif run and leaves and not _ANSWERED.search(text.split(b" -- ")[0]):
-            option = option if ours else b"--where local"
-            if option:
-                found_at.append((segment.start + run.end(), b" " + option))
+        elif run and leaves and (option or not ours) and not _answered(run, names):
+            # Names given, but too few: a doubt too.
+            named = ours and b"--needs-env" not in run[1]
+            found_at.append((run.start(1), b" " + (option if named else b"--where local")))
         understood = understood and (ours or values[0] == "cd")
     return found_at or None
 
 
-def offer(command: str, shapes: tuple[Shape, ...], labels: tuple[str, ...] = ()) -> str | None:
+def offer(
+    command: str, shapes: tuple[Shape, ...], labels: tuple[str, ...] | None = None
+) -> str | None:
     """The command with what `inserts` finds inserted; None when that is nothing."""
     at = inserts(command, shapes, labels)
     if at is None:
@@ -460,8 +476,8 @@ def respond(stdin: str, home: Path, has_robosled: bool, caller: str = "") -> str
         )
     if any(b"--where local" in text for _, text in at):
         how += (
-            "`--where local` keeps the run on this machine, since this line may set variables that "
-            "another one would not have. If it sets none, or you name them all with "
+            "`--where local` keeps the run on this machine, since this line may set other variables, which "
+            "another one would not have. If it sets none, or you name every one with "
             "`--needs-env A,B`, use that instead.\n"
         )
     if unvetted:

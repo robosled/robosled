@@ -409,7 +409,7 @@ beta = "beta.local"
 # needs.toml
 [needs."npm test@proj"]
 where = "anywhere"             # or ["alpha"]; "local", the default, never sends
-needs = ["node"]               # programs the other machine must have
+needs = ["node", "docker info"]  # programs, and commands that must succeed, on the machine that runs it
 prepare = "npm ci"             # run there first when prepare_key's files change
 prepare_key = ["package-lock.json"]
 env = ["E2E_DEVICE"]           # variables that go with it
@@ -423,7 +423,19 @@ for them, and a file hidden with `git update-index --skip-worktree` goes as comm
 One `config.toml` can serve every machine when it leaves `name` out, so that each machine takes
 its own host name: a host named as the machine reading it is left out.
 
-Each other machine needs Robosled, `git` and key login without a prompt. `needs` are looked up on
+**What a run needs.** One word in `needs` is a program; anything longer is a command that must
+succeed, such as `xcodebuild -version` or `xcrun simctl list runtimes | grep -q 'iOS 27'`. Each
+machine checks for itself, this one too. When a check fails here, the run goes at once to a machine
+that passes, the first in the machine order that has room, and waits there if it must. It never
+starts here, and `status` shows it as asking. A machine that is slow to answer is asked again for a
+minute. With none it is
+refused (75), and the line says what is missing where:
+`robosled: cannot run here: docker info failed; alpha: asleep, unreachable or without Robosled; beta: missing node`. A run that
+may not leave, for a `.env*` file or a variable below, is refused so too. The commands
+run in `/`, not in the repository, each for 10 s at most, before every run that may go to another
+machine, so keep them quick. One that does not answer in time here is named and not counted as missing.
+
+Each other machine needs Robosled, `git` and key login without a prompt. `needs` are checked with
 its **login** `PATH` (`$SHELL -l`), so a `node` that nvm sets up in `~/.zshrc` must be set up in
 `~/.zprofile` (or `~/.profile`) there. A run is offered only from the first 8 places of its queue,
 from a git work tree with a commit (not shallow, no submodules or LFS) by git 2.25 or newer, and
