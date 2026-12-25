@@ -1299,7 +1299,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn a_walk_stands_in_for_the_table_only_when_it_measures() {
-        let mut child = Command::new("sleep").arg("60").spawn().unwrap();
+        let mut child = crate::store::spawn(Command::new("sleep").arg("60"));
         let r = listed(child.id());
         let mut s = Sampler::new();
         crate::store::counted();

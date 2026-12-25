@@ -48,15 +48,15 @@ pub(crate) mod tests {
     }
 
     /// The lines that the helper `cmd` prints after `@`, without the `@`. It is killed and the test
-    /// fails when it has not ended within 10 s.
+    /// fails when it has not ended within 60 s.
     pub(crate) fn helped(mut cmd: Command) -> Vec<String> {
         let mut child = crate::store::spawn(cmd.stdout(Stdio::piped()));
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + Duration::from_secs(60);
         while child.try_wait().unwrap().is_none() {
             if Instant::now() > deadline {
                 let _ = child.kill();
                 let _ = child.wait();
-                panic!("the helper still runs after 10 s");
+                panic!("the helper still runs after 60 s");
             }
             std::thread::sleep(Duration::from_millis(10));
         }

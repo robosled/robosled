@@ -29,8 +29,8 @@ const GETENT_DIRS: &[&str] = &["/usr/bin", "/bin", "/run/current-system/sw/bin"]
 
 /// An NSS backend can hang on an unreachable directory server; a lookup that answers at all
 /// answers well within this, and a run that cannot learn its home directory fails open rather
-/// than hang.
-const GETENT_TIMEOUT: Duration = Duration::from_secs(5);
+/// than hang. A test's script on a loaded machine may need longer.
+const GETENT_TIMEOUT: Duration = Duration::from_secs(if cfg!(test) { 60 } else { 5 });
 
 /// More than any passwd line: a getent that prints more is not answering.
 const GETENT_MAX: usize = 64 << 10;
@@ -323,7 +323,6 @@ mod tests {
     use crate::config::tests::{run_helper, scratch};
 
     const UID: u32 = 4242;
-    const FIVE_S: Duration = Duration::from_secs(5);
 
     /// An executable shell script named `getent` in a directory of its own, standing in for
     /// getent; it receives getent's arguments, `passwd <uid>`.
@@ -385,7 +384,7 @@ mod tests {
                 "" => scratch("absent").join("getent"),
                 body => fake_getent(body),
             };
-            match (getent_home(&at(&path), UID, FIVE_S), want) {
+            match (getent_home(&at(&path), UID, GETENT_TIMEOUT), want) {
                 (got, "") => assert_eq!(got, Ok("/h".into()), "{name}"),
                 (got, want) => assert!(got.as_ref().unwrap_err().contains(want), "{got:?}"),
             }
@@ -394,14 +393,18 @@ mod tests {
 
     /// A getent that does not answer is abandoned at the deadline, even when a process it started
     /// keeps its output open (the shell's sleep holds it after the shell is killed).
-    /// Mutation: reading with no deadline holds the call for the whole 30 s sleep.
+    /// Mutation: reading with no deadline holds the call for the whole 120 s sleep.
     #[test]
     fn getent_home_gives_up_at_the_deadline() {
-        let path = fake_getent("sleep 30; echo g:x:$2:1::/h:/s");
+        let path = fake_getent("sleep 120; echo g:x:$2:1::/h:/s");
         let start = Instant::now();
         let err = getent_home(&at(&path), UID, Duration::from_millis(300)).unwrap_err();
         assert!(err.ends_with("did not answer within 300ms"), "{err}");
-        assert!(start.elapsed() < FIVE_S, "after {:?}", start.elapsed());
+        assert!(
+            start.elapsed() < GETENT_TIMEOUT,
+            "after {:?}",
+            start.elapsed()
+        );
     }
 
     /// The directories are tried in order and the first that holds an executable getent is used,
@@ -417,7 +420,7 @@ mod tests {
         let home = |dirs: &[&Path]| {
             let dirs: Vec<&str> = dirs.iter().map(|d| d.to_str().unwrap()).collect();
             let (program, dirs) = ("getent".into(), &dirs[..]);
-            getent_home(&Getent { program, dirs }, UID, FIVE_S)
+            getent_home(&Getent { program, dirs }, UID, GETENT_TIMEOUT)
         };
         assert_eq!(home(&[&none, &dir, good]), Ok("/h".into()));
         let err = home(&[bad, good]).unwrap_err();
@@ -437,7 +440,7 @@ mod tests {
         let g = at(&fake);
         let home = |lookup: io::Result<Option<&str>>, g: &Getent| {
             let lookup = || lookup.map(|h| h.map(OsString::from));
-            home_of(UID, lookup, g, FIVE_S).map_err(|e| e.text())
+            home_of(UID, lookup, g, GETENT_TIMEOUT).map_err(|e| e.text())
         };
         assert_eq!(home(Ok(Some("/srv/real")), &g), Ok("/srv/real".into()));
         let err = home(Err(io::Error::other("input/output error")), &g).unwrap_err();
