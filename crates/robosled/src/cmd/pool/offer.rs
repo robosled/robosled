@@ -8,9 +8,12 @@ use std::io;
 use std::os::fd::AsFd;
 use std::time::Duration;
 
-use robosled_core::needs::is_check;
+use robosled_core::needs::{is_check, variable};
 use robosled_core::spec::{Label, PoolName};
-use robosled_sys::spawn::{Exit, Input, Output, Search, capture, is_executable, resolve};
+use robosled_sys::signal::SIGKILL;
+use robosled_sys::spawn::{
+    Exit, Input, Output, Search, capture, is_executable, kill_group, resolve,
+};
 
 use super::corner::{Corner, class};
 use super::wire::{OfferRequest, PeerEvent, valid_id, valid_relative};
@@ -33,12 +36,19 @@ pub fn answer_offer(req: &OfferRequest, corner: &Corner) -> PeerEvent {
         && valid_relative(&req.subdir)
         && matches!(req.restart.as_str(), "yes" | "no")
         && Label::new(req.label.clone().into_bytes()).is_ok()
-        && req.key.as_deref().is_none_or(valid_id);
+        && req.key.as_deref().is_none_or(valid_id)
+        && req.env.keys().all(|n| variable(n));
     let Some(program) = req.argv.first().filter(|_| valid) else {
         return PeerEvent::Withdrawn {
             why: "invalid".into(),
         };
     };
+    let system = std::env::consts::OS;
+    if req.system.as_deref().is_some_and(|s| s != system) {
+        return PeerEvent::Withdrawn {
+            why: "system".into(),
+        };
+    }
     let lacks = lacks(&req.needs);
     let mut missing = lacks.failed;
     missing.extend(lacks.silent);
@@ -55,6 +65,7 @@ pub fn answer_offer(req: &OfferRequest, corner: &Corner) -> PeerEvent {
         prepared,
         prepare_s: corner.prepare_s(&req.repo, &class),
         machine: robosled_sys::host::machine_name(),
+        system: system.into(),
     }
 }
 
@@ -95,14 +106,15 @@ fn passes(need: &str) -> io::Result<Exit> {
         return Ok(Exit::Code(i32::from(!found(need))));
     }
     let null = File::options().write(true).open("/dev/null")?;
-    // What it leaves running ends with it.
-    let script = r#"exec 2>/dev/null; trap 's=$?; trap "" TERM; kill 0; exit $s' EXIT
-cd / && eval "$1""#;
+    let script = r#"exec 2>/dev/null; cd / && eval "$1""#;
     let args = ["-c", script, "sh", need].map(Into::into);
     let env: Vec<_> = std::env::vars_os().collect();
     let output = Output::Fd(null.as_fd());
     let sh = OsStr::new("/bin/sh");
-    capture(sh, &args, &env, Input::Null, output, CHECK_DEADLINE, 0).map(|got| got.exit)
+    let got = capture(sh, &args, &env, Input::Null, output, CHECK_DEADLINE, 0)?;
+    // What it left running ends with it.
+    let _ = kill_group(got.group, SIGKILL);
+    Ok(got.exit)
 }
 
 /// Whether `name` is found as the spawn primitive finds a program, and is executable.
@@ -135,6 +147,8 @@ mod tests {
             timeout_s: None,
             age_ms: 0,
             needs: vec![],
+            system: None,
+            env: Default::default(),
             prepare: Some("make deps".into()),
             key: Some("ab".repeat(32)),
             stage: false,
@@ -186,10 +200,12 @@ mod tests {
         assert_eq!(check(&has), Lacks::default());
         let crash = "sh -c 'kill -9 $$'; exit $?";
         assert_eq!(check(crash).silent, [format!("{crash} gave no answer")]);
-        let pid = s.state().join("pid");
-        let helper = format!("sleep 300 & echo $! > {}", pid.display());
-        assert_eq!(check(&helper), Lacks::default());
-        until(|| !alive(&pid));
+        // Many at once: a signal can miss a helper that is only starting.
+        let pids: Vec<_> = (0..64).map(|n| s.state().join(format!("pid{n}"))).collect();
+        let helper = |p: &std::path::PathBuf| format!("sleep 300 & echo $! > {}", p.display());
+        let helpers: Vec<_> = pids.iter().map(helper).collect();
+        assert_eq!(lacks(&helpers), Lacks::default());
+        until(|| !pids.iter().any(|p| alive(p)));
     }
 
     /// Checks that hang are ended side by side at the deadline, their children too, and a peer names

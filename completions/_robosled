@@ -43,6 +43,7 @@ case $cmd in
       '--no-wait[refuse unless the request is admitted at once]' \
       '--strict[refuse instead of running unbudgeted]' \
       '--where=[whether the run may go to another machine of the pool]:where:(local auto)' \
+      '--needs-env=[variables the command depends on, such as A,B]:names:' \
       '1:command:_command_names -e' \
       '*::arguments:_normal'
     ;;

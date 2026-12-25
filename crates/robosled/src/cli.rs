@@ -56,6 +56,8 @@ pub struct RunOpts {
     pub no_wait: bool,
     pub strict: bool,
     pub place: Where,
+    /// `--needs-env`: variables the command depends on.
+    pub needs_env: Vec<String>,
     /// The hidden options of a run another machine of the pool offered here: the machine it came
     /// from, how long ago it arrived there, the pipes at 3 and 4 it reports on and starts by, and
     /// the directory its `pgid` and `verdict` go to.
@@ -192,13 +194,13 @@ https://github.com/robosled/robosled";
 
 pub const RUN_USAGE: &str =
     "usage: robosled run --restart=yes|no [--mem SIZE] [--label L] [--timeout D]
-       [--on-timeout run|fail] [--no-wait] [--strict] [--where local|auto]
+       [--on-timeout run|fail] [--no-wait] [--strict] [--where local|auto] [--needs-env A,B]
        -- COMMAND...";
 
 /// What `run --help` prints: the synopsis, then each option with its default.
 pub const RUN_HELP: &str =
     "usage: robosled run --restart=yes|no [--mem SIZE] [--label L] [--timeout D]
-       [--on-timeout run|fail] [--no-wait] [--strict] [--where local|auto]
+       [--on-timeout run|fail] [--no-wait] [--strict] [--where local|auto] [--needs-env A,B]
        -- COMMAND...
 
 Runs COMMAND once the budget grants it the memory it needs.
@@ -233,7 +235,9 @@ Runs COMMAND once the budget grants it the memory it needs.
                         configuration cannot be used
   --where local|auto    local keeps the run on this machine whatever its label's where in
                         needs.toml says; auto lets it go to any machine of the pool (default
-                        the label's where)";
+                        the label's where)
+  --needs-env A,B       variables the command depends on: it goes to another machine only if
+                        its label's env in needs.toml names them all";
 
 const STATUS_USAGE: &str = "usage: robosled status [--json] [--docker]
 
@@ -355,7 +359,7 @@ fn command(a: &mut Args) -> Result<Command, Stop> {
     let bad_stop = "stop takes one hold id (the id robosled status shows on a hold's line)";
     Ok(match name.to_str().unwrap_or_default() {
         "run" => {
-            let spec = "restart= mem= label= timeout= on-timeout= no-wait strict where= from= \
+            let spec = "restart= mem= label= timeout= on-timeout= no-wait strict where= needs-env= from= \
                         age= arrival= await run-dir= lock=";
             let g = a.given(RUN_USAGE, spec, true)?;
             if g.operands.is_empty() {
@@ -381,6 +385,9 @@ fn command(a: &mut Args) -> Result<Command, Stop> {
                 strict: g.flag("strict"),
                 place: a
                     .convert(&g, "where", place, "want local or auto")?
+                    .unwrap_or_default(),
+                needs_env: a
+                    .convert(&g, "needs-env", names, "want names such as A,B")?
                     .unwrap_or_default(),
                 from,
                 age: a
@@ -688,6 +695,13 @@ fn place(v: &OsStr) -> Option<Where> {
     }
 }
 
+/// Names of variables, separated by commas: any, since one that may never travel keeps a run here.
+fn names(v: &OsStr) -> Option<Vec<String>> {
+    let each = v.to_str()?.split(',');
+    each.map(|n| (!n.is_empty()).then(|| n.to_owned()))
+        .collect()
+}
+
 fn on_timeout(v: &OsStr) -> Option<OnTimeout> {
     match v.as_encoded_bytes() {
         b"run" => Some(OnTimeout::Run),
@@ -849,15 +863,15 @@ pub mod tests {
     }
 
     const COMMANDS: &str = r#"
-        run --restart=yes --mem 3G --label=a_b --timeout 1h30m --on-timeout run --no-wait --strict -- make -j8 => RunOpts { restart: Some(true), mem: Some(Mib(3072)), label: Some(Label([97, 95, 98])), timeout: Some(5400s), on_timeout: Run, no_wait: true, strict: true, place: Default, from: None, age: None, arrival: None, awaits: false, run_dir: None, lock: None, argv: ["make", "-j8"] }
-        run --restart no --label= --timeout=0 --on-timeout=fail true => RunOpts { restart: Some(false), mem: None, label: None, timeout: None, on_timeout: Fail, no_wait: false, strict: false, place: Default, from: None, age: None, arrival: None, awaits: false, run_dir: None, lock: None, argv: ["true"] }
-        run --restart=yes --restart=no --mem 1G make --mem 2G -- --json => RunOpts { restart: Some(false), mem: Some(Mib(1024)), label: None, timeout: None, on_timeout: Fail, no_wait: false, strict: false, place: Default, from: None, age: None, arrival: None, awaits: false, run_dir: None, lock: None, argv: ["make", "--mem", "2G", "--", "--json"] }
-        run -- --strict => RunOpts { restart: None, mem: None, label: None, timeout: None, on_timeout: Fail, no_wait: false, strict: false, place: Default, from: None, age: None, arrival: None, awaits: false, run_dir: None, lock: None, argv: ["--strict"] }
-        run --where local --from alpha --age 5000 --await --run-dir /r --lock /l -- true => RunOpts { restart: None, mem: None, label: None, timeout: None, on_timeout: Fail, no_wait: false, strict: false, place: Local, from: Some(PoolName("alpha")), age: Some(5s), arrival: None, awaits: true, run_dir: Some("/r"), lock: Some("/l"), argv: ["true"] }
-        run --where=auto --from examplemac true => RunOpts { restart: None, mem: None, label: None, timeout: None, on_timeout: Fail, no_wait: false, strict: false, place: Auto, from: Some(PoolName("examplemac")), age: None, arrival: None, awaits: false, run_dir: None, lock: None, argv: ["true"] }
-        run --age 5000 -- true => RunOpts { restart: None, mem: None, label: None, timeout: None, on_timeout: Fail, no_wait: false, strict: false, place: Default, from: None, age: Some(5s), arrival: None, awaits: false, run_dir: None, lock: None, argv: ["true"] }
-        run --age 5000 --lock /x -- true => RunOpts { restart: None, mem: None, label: None, timeout: None, on_timeout: Fail, no_wait: false, strict: false, place: Default, from: None, age: Some(5s), arrival: None, awaits: false, run_dir: None, lock: Some("/x"), argv: ["true"] }
-        run --age 5000 --arrival 7 -- true => RunOpts { restart: None, mem: None, label: None, timeout: None, on_timeout: Fail, no_wait: false, strict: false, place: Default, from: None, age: Some(5s), arrival: Some(WallNs(7)), awaits: false, run_dir: None, lock: None, argv: ["true"] }
+        run --restart=yes --mem 3G --label=a_b --timeout 1h30m --on-timeout run --no-wait --strict -- make -j8 => RunOpts { restart: Some(true), mem: Some(Mib(3072)), label: Some(Label([97, 95, 98])), timeout: Some(5400s), on_timeout: Run, no_wait: true, strict: true, place: Default, needs_env: [], from: None, age: None, arrival: None, awaits: false, run_dir: None, lock: None, argv: ["make", "-j8"] }
+        run --restart no --label= --timeout=0 --on-timeout=fail true => RunOpts { restart: Some(false), mem: None, label: None, timeout: None, on_timeout: Fail, no_wait: false, strict: false, place: Default, needs_env: [], from: None, age: None, arrival: None, awaits: false, run_dir: None, lock: None, argv: ["true"] }
+        run --restart=yes --restart=no --mem 1G make --mem 2G -- --json => RunOpts { restart: Some(false), mem: Some(Mib(1024)), label: None, timeout: None, on_timeout: Fail, no_wait: false, strict: false, place: Default, needs_env: [], from: None, age: None, arrival: None, awaits: false, run_dir: None, lock: None, argv: ["make", "--mem", "2G", "--", "--json"] }
+        run -- --strict => RunOpts { restart: None, mem: None, label: None, timeout: None, on_timeout: Fail, no_wait: false, strict: false, place: Default, needs_env: [], from: None, age: None, arrival: None, awaits: false, run_dir: None, lock: None, argv: ["--strict"] }
+        run --where local --from alpha --age 5000 --await --run-dir /r --lock /l -- true => RunOpts { restart: None, mem: None, label: None, timeout: None, on_timeout: Fail, no_wait: false, strict: false, place: Local, needs_env: [], from: Some(PoolName("alpha")), age: Some(5s), arrival: None, awaits: true, run_dir: Some("/r"), lock: Some("/l"), argv: ["true"] }
+        run --where=auto --from examplemac true => RunOpts { restart: None, mem: None, label: None, timeout: None, on_timeout: Fail, no_wait: false, strict: false, place: Auto, needs_env: [], from: Some(PoolName("examplemac")), age: None, arrival: None, awaits: false, run_dir: None, lock: None, argv: ["true"] }
+        run --age 5000 -- true => RunOpts { restart: None, mem: None, label: None, timeout: None, on_timeout: Fail, no_wait: false, strict: false, place: Default, needs_env: [], from: None, age: Some(5s), arrival: None, awaits: false, run_dir: None, lock: None, argv: ["true"] }
+        run --age 5000 --lock /x -- true => RunOpts { restart: None, mem: None, label: None, timeout: None, on_timeout: Fail, no_wait: false, strict: false, place: Default, needs_env: [], from: None, age: Some(5s), arrival: None, awaits: false, run_dir: None, lock: Some("/x"), argv: ["true"] }
+        run --age 5000 --arrival 7 -- true => RunOpts { restart: None, mem: None, label: None, timeout: None, on_timeout: Fail, no_wait: false, strict: false, place: Default, needs_env: [], from: None, age: Some(5s), arrival: Some(WallNs(7)), awaits: false, run_dir: None, lock: None, argv: ["true"] }
         status --json --docker => StatusOpts { json: true, docker: true }
         cancel -- @ => cancel @
         cancel --label b => cancel label=b

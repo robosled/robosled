@@ -218,8 +218,9 @@ For jobs in systemd units or under a cgroup's memory limit, see
 ### Can it run my tests on another machine?
 
 Yes, on your own machines over `ssh`, opted in per label: a waiting run also waits in your other
-machines' queues and runs on the first that has room; its output and exit status come back, and it is
-never run twice ([Run on your other machines](#run-on-your-other-machines-a-peer-pool-over-ssh)).
+machines' queues and runs on the first that has room; its output and exit status come back, with a
+line on what it did not do there. Only a `--restart=yes` run whose machine is lost is run again
+([Run on your other machines](#run-on-your-other-machines-a-peer-pool-over-ssh)).
 
 ### My agent's command timed out while it waited. What do I do?
 
@@ -373,7 +374,7 @@ repositories with the same directory name share their automatic labels too.
 ### Exit status
 
 A run exits with its command's own status. Otherwise 75 means refused (`--no-wait`, a timeout,
-cancellation, `--strict`, giving up after 3 stops), 69 a run lost with the machine it was sent to
+cancellation, `--strict`, giving up after 3 stops), 69 a run that is not `--restart=yes` lost with the machine it was sent to
 ([Run on your other machines](#run-on-your-other-machines-a-peer-pool-over-ssh)), 64 a usage error, 130 `Ctrl-C` while waiting,
 126 / 127 a command that is not executable / not found, and 70 an internal error. `status` exits 3
 while runs fail open, and `doctor` 1 when it finds a problem
@@ -411,7 +412,13 @@ where = "anywhere"             # or ["alpha"]; "local", the default, never sends
 needs = ["node", "docker info"]  # programs, and commands that must succeed, on the machine that runs it
 prepare = "npm ci"             # run there first when prepare_key's files change
 prepare_key = ["package-lock.json"]
+env = ["E2E_DEVICE"]           # variables that go with it
+system = "any"                 # a machine of another system may take it; "same" is the default
 ```
+
+A tree with a `.env*` file that is not committed as it is here, whether ignored, new or edited, keeps its
+runs here, and the run says which. A directory that git ignores as a whole, a `node_modules`, is not searched
+for them, and a file hidden with `git update-index --skip-worktree` goes as committed, unsaid. `system = "any"` accepts that tests which exist only on this system are skipped there.
 
 One `config.toml` can serve every machine when it leaves `name` out, so that each machine takes
 its own host name: a host named as the machine reading it is left out.
@@ -423,7 +430,8 @@ that passes, the first in the machine order that has room, and waits there if it
 starts here, and `status` shows it as asking. A machine that is slow to answer is asked again for a
 minute. With none it is
 refused (75), and the line says what is missing where:
-`robosled: cannot run here: docker info failed; alpha: asleep, unreachable or without Robosled; beta: missing node`. The commands
+`robosled: cannot run here: docker info failed; alpha: asleep, unreachable or without Robosled; beta: missing node`. A run that
+may not leave, for a `.env*` file or a variable below, is refused so too. The commands
 run in `/`, not in the repository, each for 10 s at most, before every run that may go to another
 machine, so keep them quick. One that does not answer in time here is named and not counted as missing.
 
@@ -436,21 +444,36 @@ or `podman`.
 
 **What travels:** the repository's objects, the whole history at its first send and only what
 changed after; the working tree as it is, committed or not, as a commit on `HEAD`; the command
-line, its label, `--mem`, what is left of `--timeout`, `needs` and `prepare`. **What does not:**
-ignored files, untracked secret-looking files (`.env*`, `.npmrc`, `.netrc`, `*.pem`, `*.key`,
-`id_*`, `*.p12`, in any letter case) and `.env*` directories, which it names
-(`robosled: left on this machine: .env.local`), and the environment: the
+line, its label, `--mem`, what is left of `--timeout`, `needs`, `prepare` and the variables `env`
+names. **What does not:**
+ignored files, secret-looking files (`.npmrc`, `.netrc`, `*.pem`, `*.key`, `id_*`, `*.p12`) that are new
+or edited, of which the last committed or staged version goes, and the rest of the environment: the
 command runs with the other machine's login environment, in a workspace of its own there. Ignored
 files the command makes there, a `node_modules`, stay in that workspace for the next run. A secret once
 committed travels with the history.
 
-A sent run says `robosled: sent to alpha (waited 2m00s here)`, then passes on the command's output
-and exit status. A pack over 50 MB adds its size to that line, since an unignored build directory
+A sent run says `robosled: sent to alpha (waited 2m00s here)`, with the names of the variables that
+go with it, never their values, then passes on the command's output and exit status. Its last line on
+stderr says what a caller may have counted on and did not get: the secret-looking files that stayed
+here as they are now (no ignored ones), and the files the command changed there, ignored ones aside, which are not brought back:
+
+```text
+robosled: ran on alpha (macos); stayed here: .npmrc; changed there, not brought back: src/a.snap
+```
+
+`--needs-env A,B` says that the command depends on those variables: the run stays here unless its
+label's `env` names them all. With a pool configured, the [agent hook](integrations/claude-code/README.md)
+offers it for the variables a command line sets.
+
+A pack over 50 MB adds its size to the `sent to` line, since an unignored build directory
 travels too. `status` lists it here as `sent: npm test@proj to alpha (12s)`, and there as a job
 `from examplemac`. If the other machine cannot take it, or the send fails before its last byte, the
-run goes back into this queue at its place. After that, a lost machine or session, a crash of
-Robosled there, or a failed `prepare` ends it with **69** and a line that says which; it is never
-run twice. A `robosled run` here that is stopped, asleep, or blocked for 30 s because its caller
+run goes back into this queue at its place. After that, a lost machine or session, or a crash of
+Robosled there, sends a `--restart=yes` run back into this queue too, not to that machine again, once its
+command there has ended: when the connection broke, that takes 40 s. Only a machine that slept meanwhile
+may go on with it for some seconds after it wakes. Any other run
+ends with **69** and a line that says which, and is never run twice. A failed `prepare` always ends
+with 69. A `robosled run` here that is stopped, asleep, or blocked for 30 s because its caller
 stopped reading its output loses its command there the same way. Each machine keeps the
 repositories sent to it and their workspaces under `pool/` in its state directory, and removes a
 workspace unused for 7 days and a repository unused for 30.

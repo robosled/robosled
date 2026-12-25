@@ -50,12 +50,17 @@ boundary and does not enforce anything.
   outside the memory budget, and also where the run then does not go. A peer so runs what an opted-in run of the
   owner's own machines sends, which anyone who can log in there with that key could run anyway.
   The peer receives the repository's objects (its whole history at the first send), the working
-  tree as a commit, the command's argv, label, `needs` and `prepare`. A snapshot leaves ignored
-  files and untracked secret-looking files (`.env*`, `.npmrc`, `.netrc`, `*.pem`, `*.key`, `id_*`,
-  `*.p12`, in any letter case) behind and names the latter; it carries everything else, and a secret
-  once committed travels with the history. What is untracked in an `.env*` directory stays too, but a
-  directory of another such name, `id_map/` or `certs.pem/`, travels like any other. Nothing of the
-  environment travels: `ssh` gets `HOME`, `USER`, `PATH` and `SSH_AUTH_SOCK` alone, with agent and
+  tree as a commit, the command's argv, label, `needs` and `prepare`. A tree with an `.env*` file or
+  directory that is not committed as it is here sends nothing. A snapshot leaves ignored files behind,
+  and untracked or edited secret-looking files (`.npmrc`, `.netrc`, `*.pem`, `*.key`, `id_*`, `*.p12`,
+  untracked ones in any letter case), which it names; it carries everything else, and a secret
+  once committed travels with the history. A
+  directory of another such name, `id_map/` or `certs.pem/`, travels like any other. Of the
+  environment only the variables that the label's `env` in `needs.toml` names travel, on the session's
+  stdin and into the command's environment there, never into an argument list; Robosled
+  prints their names alone. On this machine they pass through a file without a name in the state directory
+  while a workspace is prepared ahead, and a hash of them is in the key that the peer keeps with a workspace,
+  from which a short or guessable value can be found by trying. `ssh` gets `HOME`, `USER`, `PATH` and `SSH_AUTH_SOCK` alone, with agent and
   port forwarding off, and the command runs in the peer's login environment. Opting in is a default, not a control: it lives in the configuration
   directory, which a cloned repository cannot write, and an agent with a shell can run `ssh` itself.
 

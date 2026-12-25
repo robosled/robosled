@@ -1,11 +1,12 @@
 //! The pool's wire: the offer a home sends, the marked lines a peer answers with before `go`, the
 //! `go` line, and the marks that end the command's output after it.
 
+use std::collections::BTreeMap;
 use std::io::Read;
 
 use serde::{Deserialize, Serialize};
 
-pub const POOL: u32 = 2;
+pub const POOL: u32 = 3;
 /// The longest line before `go`, the offer's included, and the longest end mark after it.
 pub const LINE_MAX: usize = 1 << 20;
 const MARK: &[u8] = b"\x1erobosled-pool ";
@@ -43,6 +44,11 @@ pub struct OfferRequest {
     /// and `ahead_of` is the peer's own, echoed back only to that peer, so no skew enters.
     pub age_ms: u64,
     pub needs: Vec<String>,
+    /// The only system that may take the run, as [`std::env::consts::OS`] has it; `None` for any.
+    pub system: Option<String>,
+    /// The variables that travel, `None` for one not set at home. Never printed: a value may be a
+    /// secret.
+    pub env: BTreeMap<String, Option<String>>,
     pub prepare: Option<String>,
     /// The `prepare` stamp's key, an object id computed by the home.
     pub key: Option<String>,
@@ -66,6 +72,8 @@ pub enum PeerEvent {
         prepare_s: Option<u64>,
         /// This machine's short name, for the machine order.
         machine: Option<String>,
+        /// The peer's own.
+        system: String,
     },
     Queued {
         exp_s: Option<u64>,
@@ -77,7 +85,8 @@ pub enum PeerEvent {
         prepared: bool,
         forced: bool,
     },
-    /// The proxy ended there: the name its refusal gave, or `protocol` or `invalid` for an offer.
+    /// The proxy ended there: the name its refusal gave, or `protocol`, `invalid`
+    /// or `system` for an offer.
     Withdrawn { why: String },
 }
 
@@ -125,10 +134,18 @@ pub fn go_line(commit: &str, n: u64) -> Vec<u8> {
     format!("go {commit} {n}\n").into_bytes()
 }
 
+/// The files a command changed in its workspace, which stay there: how many, and the first ones.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Changed {
+    pub total: usize,
+    pub names: Vec<String>,
+}
+
 /// How a sent run ended, as the trailer on the session's stderr says it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Verdict {
-    Exit(i32),
+    /// The command's status, and what it changed there: `None` when that is not known.
+    Exit(i32, Option<Changed>),
     Refused,
     LostLease,
     LostWorker,
@@ -139,7 +156,10 @@ impl Verdict {
     /// A newline, the mark with the verdict, and a newline: one write.
     pub fn trailer(&self, nonce: &str) -> Vec<u8> {
         let text = match self {
-            Verdict::Exit(n) => format!("exit={n}"),
+            Verdict::Exit(n, Some(c)) if c.total == 0 => format!("exit={n}"),
+            Verdict::Exit(n, changed) => {
+                format!("exit={n} {}", serde_json::json!(changed))
+            }
             Verdict::Refused => "refused".into(),
             Verdict::LostLease => "lost=lease".into(),
             Verdict::LostWorker => "lost=worker".into(),
@@ -160,7 +180,14 @@ impl Verdict {
             "lost=worker" => Some(Verdict::LostWorker),
             _ => match text.strip_prefix("lost=prepare exit=") {
                 Some(n) => number(n).map(Verdict::LostPrepare),
-                None => number(text.strip_prefix("exit=")?).map(Verdict::Exit),
+                None => {
+                    let text = text.strip_prefix("exit=")?;
+                    let (n, changed) = match text.split_once(' ') {
+                        Some((n, json)) => (n, serde_json::from_str(json).ok()?),
+                        None => (text, Some(Changed::default())),
+                    };
+                    Some(Verdict::Exit(number(n)?, changed))
+                }
             },
         }
     }
@@ -252,8 +279,15 @@ mod tests {
     #[test]
     fn trailers_parse_under_their_nonce_only() {
         let verdicts = [
-            Verdict::Exit(0),
-            Verdict::Exit(75),
+            Verdict::Exit(0, Some(Changed::default())),
+            Verdict::Exit(75, None),
+            Verdict::Exit(
+                1,
+                Some(Changed {
+                    total: 3,
+                    names: vec!["a b\nc".into()],
+                }),
+            ),
             Verdict::Refused,
             Verdict::LostLease,
             Verdict::LostWorker,
@@ -308,7 +342,7 @@ mod tests {
     #[test]
     fn an_endless_mark_is_given_up() {
         let mut filter = StreamFilter::new(N);
-        let head = Verdict::Exit(0).trailer(N);
+        let head = Verdict::Exit(0, Some(Changed::default())).trailer(N);
         let (_, none) = filter.feed(head.trim_ascii_end());
         assert_eq!(none, None);
         let marks: Vec<_> = (0..64)

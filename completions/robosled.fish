@@ -29,6 +29,7 @@ complete -c robosled -n '__robosled_in run' -l on-timeout -x -a 'run fail' -d 'w
 complete -c robosled -n '__robosled_in run' -l no-wait -d 'refuse unless the request is admitted at once'
 complete -c robosled -n '__robosled_in run' -l strict -d 'refuse instead of running unbudgeted'
 complete -c robosled -n '__robosled_in run' -l where -x -a 'local auto' -d 'whether the run may go to another machine of the pool'
+complete -c robosled -n '__robosled_in run' -l needs-env -x -d 'variables the command depends on, such as A,B'
 
 complete -c robosled -n '__robosled_in status' -f -l json -d 'print JSON'
 complete -c robosled -n '__robosled_in status' -f -l docker -d 'read the VM of Docker Desktop and its running containers'

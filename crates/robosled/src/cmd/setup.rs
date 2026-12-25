@@ -1,6 +1,7 @@
 //! `robosled setup [--apply]`: the commands that install robosled's hook for the coding agents on
 //! `PATH`, and for every other agent the lines for the instructions file it reads; `--apply` runs
-//! those commands, then `doctor`. The agents, their plugin and the hook's `python3`, which `doctor` reports too.
+//! those commands for each agent without the plugin, then `doctor`. The agents, their plugin and the
+//! hook's `python3`, which `doctor` reports too.
 
 use std::ffi::{OsStr, OsString};
 use std::io::{self, ErrorKind};
@@ -40,7 +41,7 @@ pub const CODEX_TRUST: &str =
 
 /// An agent that loads the plugin's hook: its program, the commands that install the plugin, in
 /// order, each split on its spaces, and what to know after them.
-pub type Agent = (&'static str, [&'static str; 2], &'static str);
+pub type Agent = (&'static str, [&'static str; 2], &'static [&'static str]);
 pub const AGENTS: [Agent; 2] = [
     (
         "claude",
@@ -48,7 +49,11 @@ pub const AGENTS: [Agent; 2] = [
             "claude plugin marketplace add robosled/robosled",
             concat!("claude plugin install ", plugin!()),
         ],
-        concat!("undo: claude plugin uninstall ", plugin!()),
+        &[concat!(
+            "undo: claude plugin uninstall ",
+            plugin!(),
+            "; claude plugin marketplace remove robosled"
+        )],
     ),
     (
         "codex",
@@ -56,11 +61,14 @@ pub const AGENTS: [Agent; 2] = [
             "codex plugin marketplace add robosled/robosled",
             concat!("codex plugin add ", plugin!()),
         ],
-        concat!(
-            "undo: codex plugin remove ",
-            plugin!(),
-            "; then: trust it in /hooks (again after each update)"
-        ),
+        &[
+            CODEX_TRUST,
+            concat!(
+                "undo: codex plugin remove ",
+                plugin!(),
+                "; codex plugin marketplace remove robosled"
+            ),
+        ],
     ),
 ];
 
@@ -85,6 +93,9 @@ pub fn detect_agents(path: &OsStr) -> Vec<Agent> {
         .collect()
 }
 
+/// What a program that [`captured`] gave up on is said to have given.
+pub(crate) const TIMED_OUT: &str = "no answer within 10s";
+
 /// `program args` to its end with stdin `/dev/null`, in a process group of its own that is killed
 /// after 10 s: an agent's program can be a wrapper whose own child holds the output open.
 pub(crate) fn captured(program: &OsStr, args: &[OsString], env: &[Env]) -> io::Result<Captured> {
@@ -106,18 +117,21 @@ fn answer(program: &OsStr, args: &[&str], env: &[Env]) -> Result<Captured, Strin
     match captured(program, &args, env) {
         Ok(c) if c.exit == Exit::Code(0) => Ok(c),
         Ok(c) => Err(failed(&c)),
-        Err(e) if e.kind() == ErrorKind::TimedOut => Err("no answer within 10s".into()),
+        Err(e) if e.kind() == ErrorKind::TimedOut => Err(TIMED_OUT.into()),
         Err(e) => Err(e.to_string()),
     }
 }
 
-/// How the program of `c` ended, and the last line it left on stderr.
+/// How the program of `c` ended, and the last line it left on stderr, if any.
 pub(crate) fn failed(c: &Captured) -> String {
     let how = match c.exit {
         Exit::Code(n) => format!("exited {n}"),
         Exit::Signal(n) => format!("was killed by signal {n}"),
     };
-    format!("{how}: {}", last_line(&c.stderr))
+    match last_line(&c.stderr) {
+        line if line.is_empty() => how,
+        line => format!("{how}: {line}"),
+    }
 }
 
 /// The last line of `bytes`, escaped for a terminal.
@@ -169,8 +183,8 @@ pub fn python_line(path: &OsStr) -> String {
 }
 
 /// Prints the commands for the agents found and the snippet for the others; with `apply`, runs the
-/// commands in order, each with stdin `/dev/null`, stops at the first that fails (1), and after
-/// them all runs `doctor`, whose status it exits with.
+/// commands in order for each agent whose plugin is not enabled, each with stdin `/dev/null`, stops
+/// at the first that fails (1), and after them all runs `doctor`, whose status it exits with.
 pub fn run(apply: bool, io: &mut Io) -> ExitStatus {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let agents = detect_agents(&path);
@@ -180,7 +194,9 @@ pub fn run(apply: bool, io: &mut Io) -> ExitStatus {
         for c in commands {
             text += &format!("  {c}\n");
         }
-        text += &format!("  ({after})\n");
+        for line in *after {
+            text += &format!("  ({line})\n");
+        }
     }
     if !agents.is_empty() {
         text += "robosled setup --apply runs these commands.\n";
@@ -195,7 +211,17 @@ pub fn run(apply: bool, io: &mut Io) -> ExitStatus {
     if !apply {
         return ExitStatus::Ok;
     }
-    for (name, commands, _) in agents {
+    let env: Vec<Env> = std::env::vars_os().collect();
+    for agent in agents {
+        let (name, commands, _) = agent;
+        if matches!(plugin_state(agent, &env), PluginState::Enabled) {
+            match io.out(&format!(
+                "{name}: skipped, it has the plugin {PLUGIN} already"
+            )) {
+                Ok(()) => continue,
+                Err(s) => return s,
+            }
+        }
         let program = find(name, &path).unwrap_or_default();
         for c in commands {
             let args = c.split(' ').skip(1);

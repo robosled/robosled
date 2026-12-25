@@ -64,8 +64,8 @@ impl Pool<'_> {
     /// Asks every peer at once and gives the run to the first of the order that admits it, however
     /// long that takes: it `lacks` something here, so nothing is compared with this machine. Without
     /// a peer left, or at the end of `--timeout`, it says what is missing where: `Nowhere`. A
-    /// peer that is slow, or lost while the run waits there, is asked again for a minute in all; any
-    /// other that does not take the run leaves at once.
+    /// peer that is slow, or lost while the run waits there, is asked again for a minute, each time; any
+    /// other that does not take the run leaves at once. A run that may not leave is refused so too.
     pub fn away(
         &mut self,
         lacks: &str,
@@ -97,13 +97,35 @@ impl Pool<'_> {
         let (mut slow, mut next_line) = (BTreeMap::new(), Instant::now());
         loop {
             let now = Instant::now();
-            self.offer(now, false);
-            for (name, s, turn) in self.turns(now) {
+            // Nobody is asked before it is known that the run may leave.
+            let leaves = match self.may_leave() {
+                Some(Err(why)) => {
+                    let why = format!("it may not leave: {why}");
+                    return nowhere(lacks, &[why], self.kept, io);
+                }
+                leaves => leaves.is_some(),
+            };
+            let unstarted = match leaves {
+                true => self.offer(now, false).into_iter(),
+                false => Vec::new().into_iter(),
+            };
+            let unstarted =
+                unstarted.map(|n| (n, now, false, Turn::Slow("ssh did not start here".into())));
+            let ended = self.turns(now).into_iter();
+            let ended = ended.map(|(n, s, turn)| (n, s.opened, s.answered, turn));
+            for (name, opened, answered, turn) in ended.chain(unstarted) {
+                // One that had the run for longer has a minute of its own again.
+                if answered && now - opened >= ASKED_FOR {
+                    slow.remove(&name);
+                }
                 let (why, first) = match turn {
-                    Turn::Slow(why) => (why, Some(s.opened)),
+                    Turn::Slow(why) => (why, Some(opened)),
                     Turn::Declined(why) => (why, None),
-                    _ if s.answered => ("lost while the run waited there".into(), Some(now)),
-                    _ => ("asleep, unreachable or without Robosled".into(), None),
+                    _ if answered => ("lost while the run waited there".into(), Some(now)),
+                    _ => (
+                        "asleep, unreachable or without Robosled".into(),
+                        slow.get(&name).copied(),
+                    ),
                 };
                 let Some(first) = first else {
                     self.kept.decline(&name, why);
@@ -117,7 +139,7 @@ impl Pool<'_> {
                 if now - *slow.entry(name.clone()).or_insert(first) >= ASKED_FOR {
                     self.kept.decline(&name, why);
                 } else {
-                    let next = (s.opened + ASKED_EVERY, ASKED_EVERY);
+                    let next = (opened + ASKED_EVERY, ASKED_EVERY);
                     self.kept.backoff.insert(name, next);
                 }
             }
@@ -127,7 +149,7 @@ impl Pool<'_> {
                 let late: Vec<_> = left.iter().map(|n| format!("{n}: {NO_ROOM}")).collect();
                 return nowhere(lacks, &late, self.kept, io);
             }
-            if now >= next_line {
+            if leaves && now >= next_line {
                 say(lacks, &format!("asking {}", left.join(", ")), io);
                 next_line = now + Duration::from_secs(line_s());
             }

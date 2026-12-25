@@ -188,7 +188,7 @@ fn where_(value: &toml::Value) -> Option<Where> {
 
 /// Whether a shell could set a variable of this name, and it may travel: not one that decides there
 /// which programs are found, how they load, or what Robosled itself does.
-fn variable(name: &str) -> bool {
+pub fn variable(name: &str) -> bool {
     let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
     let there = ["PATH", "HOME"].contains(&name)
         || ["ROBOSLED_", "LD_", "DYLD_"]
