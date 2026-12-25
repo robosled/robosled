@@ -2557,10 +2557,10 @@ else 16 hex of the 64-bit FNV-1a of `prepare`.
 pool/repos/<repo>.git         a bare store, gc.auto 0; refs/robosled/last/<caller> name its bases
 pool/repos/<repo>.lock        held shared while a session uses the store; its mtime, the last use
 pool/ws/<repo>/<class>-<n>    a workspace: a work tree on the store's objects
-pool/ws/<repo>/<class>-<n>.lock, .tmp/, .stamp, .env
+pool/ws/<repo>/<class>-<n>.lock, .tmp/, .stamp
                               held while a run or stage uses it; the command's TMPDIR; the key
 pool/run/<id>/                a session's: .lock, held while it lives; pgid, verdict, prepare,
-                              key, stamp, prepare-failed, files/, tree
+                              key, stamp, prepare-failed; files/, tree, ws-1 (25.9)
 pool/out/                     the home's index copies and unlinked packs
 pool/away/<pid>-<seq>         the home's runs sent and not back, each locked while it lives
 ```
@@ -2576,19 +2576,31 @@ packs older than 1 hour, and the home a file of `out/` older than 1 hour when it
 
 ### 25.9 `.env` files
 
-A label's `env_files` names the `.env` files its command needs. Then such a file of the tree that it does not name no
-longer keeps the run here: it stays, and the report names it. With names in the list the run is offered only to hosts of
-`env_files_to`. The adversary is a label that may go anywhere, taking a secret to a machine where others work; the anchor is
-the home's configuration directory, which no repository writes. A peer gives no consent of its own: the home's login runs
-anything there.
+A label's `env_files` names the `.env` files its command needs. An `.env*` file goes with the commit
+only as `HEAD` has it. One whose index or work tree differs from `HEAD` (staged, edited, deleted)
+keeps the run here, named or not. An untracked or ignored one goes apart when it is named; one that
+is not named stays, and the report names it.
 
-The home reads the files with each snapshot: regular files of UTF-8 text, 64 KiB in all, no part of the path a symbolic link;
-otherwise the run stays here and says which file. One that is not there is left out. The offer says `env_files` true and
-nothing of them. They follow the pack as one JSON object, each path with its text, and are in no commit, argument, message or
-record; the report names them: `went there for the run: .env.test`.
+With names in the list the run is offered only to hosts of `env_files_to`; without one it stays here
+and says so. The adversary is a label that may go anywhere, taking a secret to a machine where
+others work; the anchor is the home's configuration directory, which no repository writes. A peer
+gives no consent of its own: the home's login runs anything there.
 
-`pool-serve` writes their paths to the workspace's `.env`, its mark, removes what has those names in the tree, and writes the
-files to the run directory's `files/`, for the owner only. The go wrapper copies them into the tree after `prepare`, which does
-not find them. When the run is over, however it ends, and before the trailer, it deletes the files, the whole workspace, since
-a build may have written their values into it, and the mark last; the stamp keeps only the time `prepare` took. After a crash of the
-peer or of `pool-serve` the next session there, of any repository, does so for each free workspace with a mark before it answers.
+The home reads the named files with each snapshot: regular files of UTF-8 text, 64 KiB in all, no
+part of the path a symbolic link; otherwise the run stays here and says which file. One that is not
+there is left out. The offer says `env_files` true and nothing of them, and the peer then never
+answers `prepared` and is not staged. They follow the pack as one JSON object, each path with its
+text, and are in no argument, message or record. The report names them, and so does the line of a
+run that was lost: `went there for the run: .env.test`, `went there: .env.test`.
+
+`pool-serve` checks such a run out in a workspace inside its session's run directory, `ws-1`, which
+has a random name and is given to no other run. It leaves the files in `files/` beside it, for the
+owner only. The go wrapper runs `prepare`, once even when the command is restarted, and then unpacks
+them into the tree with `tar`, which replaces what has their name and follows no link; when it
+cannot, the run is lost as by a failed `prepare`.
+
+The run directory is deleted before the trailer, however the run ends: folders the command closed
+are opened, and no link is followed. A failure is a line on stderr, and the next session there, of
+any repository, deletes what is left before it answers, as it does after a crash of the peer or of
+`pool-serve`. A command that outlives its `pool-serve` can make its folder again; a run directory
+without a lock is deleted once it is a minute old.

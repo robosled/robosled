@@ -40,7 +40,7 @@ pub fn answer_offer(req: &OfferRequest, corner: &Corner) -> PeerEvent {
     }
     let class = class(req.prepare.as_deref());
     let key = req.key.as_deref();
-    let prepared = key.is_some_and(|key| corner.prepared(&req.repo, &class, key));
+    let prepared = !req.env_files && key.is_some_and(|key| corner.prepared(&req.repo, &class, key));
     let bases = corner.bases(&req.repo).unwrap_or_default();
     PeerEvent::Offer {
         missing,

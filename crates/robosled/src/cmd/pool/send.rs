@@ -224,8 +224,8 @@ type Paths = Vec<Vec<u8>>;
 /// What a snapshot of the work tree at `top` would not carry as it is here, by path from the top, from
 /// one `git status` against the index `env` names: secret-looking names untracked, edited or deleted,
 /// and repositories inside the tree. An `.env*` file or directory, ignored or staged alone too, is
-/// the error instead, unless the label `says` which it needs: another one stays then, the ignored
-/// ones apart. Adversary: an honest secret that would travel, or run there in an older
+/// the error instead, unless it is untracked and the label `says` which it needs: another one stays
+/// then, the ignored ones apart. Adversary: an honest secret that would travel, or run there in an older
 /// version unsaid; anchor: that index. A committed secret passes it, and a directory ignored as a
 /// whole is not looked into.
 fn stays(
@@ -246,13 +246,12 @@ fn stays(
         let names: Vec<_> = path.split(|&b| b == b'/').collect();
         let env = |name: &&[u8]| secret(".env*", &name.to_ascii_lowercase());
         if let Some(upto) = names.iter().position(env).and_then(|at| names.get(..=at)) {
-            match says {
-                None => {
-                    _ = env_files.insert(String::from_utf8_lossy(&upto.join(&b'/')).into_owned())
-                }
-                Some(needed) if needed.iter().any(|n| n.as_bytes() == path) => {}
-                Some(_) if here == b'!' => ignored.push(path.to_vec()),
-                Some(_) => left_out.push(path.to_vec()),
+            // One in the index would go with the commit, as it is there: what the label needs goes apart.
+            match (says, here) {
+                (Some(needed), b'?' | b'!') if needed.iter().any(|n| n.as_bytes() == path) => {}
+                (Some(_), b'!') => ignored.push(path.to_vec()),
+                (Some(_), b'?') => left_out.push(path.to_vec()),
+                _ => _ = env_files.insert(String::from_utf8_lossy(&upto.join(&b'/')).into_owned()),
             }
             continue;
         }
@@ -467,16 +466,21 @@ pub fn go(
         },
     );
     let _ = io.err(&sent_line(host, (&waited, &t.session.env), n));
+    // They may be there until its next session.
+    let went = match sent.is_empty() {
+        true => String::new(),
+        false => format!("; went there: {}", sent.join(", ")),
+    };
     let failed = |io: &mut Io, why: String| {
         let left = match snap.left_out.len() {
             0 => String::new(),
             n => format!("; stayed here: {}", named(n, &snap.left_out)),
         };
-        let _ = io.err(&escaped(format!("robosled: {why}{left}")));
+        let _ = io.err(&escaped(format!("robosled: {why}{went}{left}")));
         Sent::Exit(ExitStatus::Unavailable)
     };
     let lost = |io: &mut Io, why: String| match restart {
-        true => Sent::Lost(why),
+        true => Sent::Lost(format!("{why}{went}")),
         false => failed(io, why),
     };
     match relay(&mut t.session, &stdin, events, io) {

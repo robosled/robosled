@@ -5,6 +5,7 @@ use std::fs::{self, File};
 use std::io::{self, Read, Seek};
 use std::os::fd::AsFd;
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -18,6 +19,8 @@ use crate::support;
 /// The most changed files a run names.
 pub const NAMED: usize = 20;
 const DAY: u64 = 86_400;
+/// A run directory without a lock is left alone this long: its session may be making it.
+const REMADE: Duration = Duration::from_secs(60);
 /// Unused this long, a workspace is removed; a repository, with its workspaces, after `REPO_AGE`.
 const WORKSPACE_AGE: Duration = Duration::from_secs(7 * DAY);
 const REPO_AGE: Duration = Duration::from_secs(30 * DAY);
@@ -52,33 +55,6 @@ pub struct Workspace {
     pub tmp: PathBuf,
     pub stamp: PathBuf,
     lock: File,
-}
-
-impl Drop for Workspace {
-    fn drop(&mut self) {
-        let _ = forget(&self.tree);
-    }
-}
-
-/// Deletes the workspace `tree` when its last run was given `.env` files, which its mark names: the
-/// files first, then all the run left, since a build may have written their values into it. The mark
-/// goes last, so that a session that finds one after a crash deletes what is left. The stamp keeps
-/// only how long `prepare` took.
-fn forget(tree: &Path) -> io::Result<()> {
-    let (mark, stamp) = (tree.with_extension("env"), tree.with_extension("stamp"));
-    let Ok(names) = fs::read_to_string(&mark) else {
-        return Ok(());
-    };
-    for name in names.split_terminator('\0') {
-        gone(fs::remove_file(tree.join(name)))?;
-    }
-    gone(fs::remove_dir_all(tree.with_extension("tmp")))?;
-    gone(fs::remove_dir_all(tree))?;
-    if let Ok(was) = fs::read_to_string(&stamp) {
-        let took = was.split_whitespace().nth(1).unwrap_or_default();
-        fs::write(&stamp, format!("- {took}\n"))?;
-    }
-    fs::remove_file(mark)
 }
 
 /// A session's own directory, its lock held for its life; dropping it removes the directory.
@@ -234,7 +210,6 @@ impl Corner {
                     let Some(_ws) = try_lock(&at(".lock"))? else {
                         return Ok(());
                     };
-                    forget(&at(""))?;
                     if older(&at(".lock"), now, WORKSPACE_AGE) {
                         gone(fs::remove_dir_all(at("")))?;
                         gone(fs::remove_dir_all(at(".tmp")))?;
@@ -247,7 +222,9 @@ impl Corner {
         }
         for run in ids.iter().map(|id| runs.join(id)) {
             each(&run, || match try_lock(&run.join(".lock"))? {
-                Some(_lock) => fs::remove_dir_all(&run),
+                Some(_lock) => clear(&run),
+                // A command that outlived its session made its folder again.
+                None if !run.join(".lock").exists() && older(&run, now, REMADE) => clear(&run),
                 None => Ok(()),
             });
         }
@@ -273,9 +250,31 @@ impl Corner {
     }
 }
 
+/// Deletes the run directory `run`, with a workspace in it, a folder that its command closed too. No link
+/// is followed, and the lock goes last: the next session finds what is left, and tries again.
+pub fn clear(run: &Path) -> io::Result<()> {
+    for part in ["files", "ws-1", "ws-1.tmp"].map(|part| run.join(part)) {
+        if gone(fs::remove_dir_all(&part)).is_err() {
+            open_up(&part);
+            gone(fs::remove_dir_all(&part))?;
+        }
+    }
+    gone(fs::remove_dir_all(run))
+}
+
+/// Lets the owner into `dir` and each folder under it.
+fn open_up(dir: &Path) {
+    let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
+    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+        if entry.file_type().is_ok_and(|t| t.is_dir()) {
+            open_up(&entry.path());
+        }
+    }
+}
+
 impl Drop for RunDir {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.path);
+        let _ = clear(&self.path);
     }
 }
 
@@ -357,6 +356,14 @@ impl Workspace {
         if tree { 0 } else { 1 }
     }
 
+    /// The workspace of a run that is given `.env` files, in its session's directory `run`: no other run
+    /// ever gets it, and it goes with that directory.
+    pub fn own(run: &Path) -> io::Result<Workspace> {
+        let ws = Workspace::lock(run, "ws", 1)?.ok_or(io::ErrorKind::WouldBlock)?;
+        fs::create_dir(&ws.tmp)?;
+        Ok(ws)
+    }
+
     /// Checks the tree out at `commit`. It is made on first use with the store's objects as its
     /// alternates, and made again when half-made: no worktree registration can go stale.
     pub fn checkout(&self, store: &Store, commit: &str) -> io::Result<()> {
@@ -377,13 +384,7 @@ impl Workspace {
         git(at, &["clean", "-ffdq"]).map(drop)
     }
 
-    /// Marks the workspace as given the `.env` files `names`, before the first of them is there.
-    pub fn mark<'a>(&self, names: impl Iterator<Item = &'a String>) -> io::Result<()> {
-        let names: String = names.map(|n| format!("{n}\0")).collect();
-        fs::write(self.tree.with_extension("env"), names)
-    }
-
-    /// What changed in the tree since `commit` was checked out, ignored files and given ones aside; `None` when
+    /// What changed in the tree since `commit` was checked out, ignored files aside; `None` when
     /// git cannot say.
     pub fn changed(&self, commit: &str) -> Option<Changed> {
         let at = ("-C", self.tree.as_path());
@@ -391,10 +392,8 @@ impl Workspace {
         git(at, &["reset", "-q", "--soft", commit]).ok()?;
         let status = ["status", "--porcelain", "-z", "--no-renames", "-unormal"];
         let out = String::from_utf8_lossy(&git(at, &status).ok()?).into_owned();
-        let given = fs::read_to_string(self.tree.with_extension("env")).unwrap_or_default();
         let names: Vec<_> = (out.split_terminator('\0'))
             .filter_map(|e| e.get(3..))
-            .filter(|name| !given.split('\0').any(|g| g == *name))
             .collect();
         Some(Changed {
             total: names.len(),
@@ -476,7 +475,7 @@ fn said(path: &Path, e: &io::Error) {
 }
 
 /// A removal of what is already gone succeeds.
-pub fn gone(removed: io::Result<()>) -> io::Result<()> {
+fn gone(removed: io::Result<()>) -> io::Result<()> {
     match removed {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         removed => removed,
@@ -715,8 +714,7 @@ mod tests {
         let s = Scratch::new("stuck");
         let corner = Corner::new(&s.state());
         let now = SystemTime::now();
-        let tmp = corner.take(REPO, "plain", Want::default()).unwrap();
-        let tmp = tmp.tmp.clone();
+        let tmp = corner.take(REPO, "plain", Want::default()).unwrap().tmp;
         aged(&tmp.with_extension("lock"), now, DAY * 8);
         let left = s.state().join("pool/run/x");
         std::fs::create_dir_all(&left).unwrap();

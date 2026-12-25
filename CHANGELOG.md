@@ -30,8 +30,8 @@ release could change anything, and this file says what it changed.
 
 ### Changed
 
-- A tree with a `.env*` file that is not committed as it is here keeps its runs here, and the run says which, unless the
-  label has `env_files`.
+- A tree with a `.env*` file that is not committed as it is here keeps its runs here, and the run says which, unless it is
+  untracked and the label has `env_files`.
 - A run goes to a machine of another operating system only when its label says `system = "any"`.
 - A `--restart=yes` run whose machine is lost goes back into the queue here, where it ended with 69, once
   its command there has ended.

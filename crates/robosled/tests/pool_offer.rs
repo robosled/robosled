@@ -331,30 +331,49 @@ fn env_files_go_only_where_allowed() {
         let err = settled(&run, 1);
         let sessions = (h.sessions(Some("alpha")), h.sessions(Some("beta")));
         assert_eq!(sessions, (0, asked), "{err}");
+        let nobody = "this run stays here: no machine may get its .env files (env_files_to)\n";
+        assert_eq!(err.contains(nobody), asked == 0, "{err}");
         let request = h.record("beta", 0, "req");
         assert!(!request.contains(".env.test") && !request.contains("invented"));
     }
 }
 
 /// A named file that is a link, behind one, a pipe, too large or no text keeps the run here, with a
-/// line that names it and not what is in it. Mutations: follow a link; open a pipe, and the run hangs.
+/// line that names it and not what is in it; so does any `.env` file, named or not, whose commit or
+/// index is not what is here, since that one would travel in git. Mutations: follow a link; open a
+/// pipe, and the run hangs; let a staged or a deleted file pass.
 #[test]
 fn odd_env_files_stay() {
     let config = ALPHA.replacen('\n', "\nenv_files_to = [\"alpha\"]\n", 1);
+    let commit = "echo old > .env && git add . && git -c user.name=t -c user.email=t@example.com \
+                  commit -qm b";
+    let in_git = "with files that do not travel: .env";
     for (i, (make, name, why)) in [
-        ("ln -s ../secret .env", ".env", "is behind a symbolic link"),
-        ("ln -s .. web", "web/repo/.env", "is behind a symbolic link"),
-        ("mkfifo .env", ".env", "is not a file that can be read"),
+        (
+            "ln -s ../secret .env",
+            ".env",
+            ".env is behind a symbolic link",
+        ),
+        (
+            "ln -s .. web",
+            "web/repo/.env",
+            "web/repo/.env is behind a symbolic link",
+        ),
+        ("mkfifo .env", ".env", ".env is not a file that can be read"),
         (
             "head -c 65537 /dev/zero > .env",
             ".env",
-            "is too large (64 KiB in all)",
+            ".env is too large (64 KiB in all)",
         ),
         (
             "printf 'a\\377' > .env",
             ".env",
-            "is not a file of UTF-8 text",
+            ".env is not a file of UTF-8 text",
         ),
+        ("echo x > .env; git add .env", ".env.test", in_git),
+        ("echo x > .env; git add .env", ".env", in_git),
+        (&format!("{commit}; rm .env"), ".env", in_git),
+        (&format!("{commit}; echo x > .env"), ".env", in_git),
     ]
     .into_iter()
     .enumerate()
@@ -365,8 +384,10 @@ fn odd_env_files_stay() {
         let sh = sh.args(["-c", make]).current_dir(h.repo()).status();
         assert!(sh.unwrap().success());
         let run = h.wait("t", &[]);
-        let line = format!("robosled: this run stays here: {name} {why}\n");
-        until(&line, || run.stderr().contains(&line));
-        assert_eq!(h.sessions(None), 0);
+        let line = format!("robosled: this run stays here: {why}\n");
+        until(&line, || {
+            run.stderr().contains(&line) || h.sessions(None) > 0
+        });
+        assert_eq!(h.sessions(None), 0, "{make}: {}", run.stderr());
     }
 }

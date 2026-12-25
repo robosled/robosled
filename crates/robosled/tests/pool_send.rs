@@ -694,18 +694,17 @@ fn stats_does_not_count_sent() {
 /// An invented secret.
 const SECRET: &str = "invented-7f3a91";
 
-/// A home whose label `t` needs two `.env` files, which `alpha` may get, one of them ignored, and
-/// whose `prepare` fails when it sees one; and the peer.
-fn with_env_files(name: &str) -> (Home, Scratch) {
-    let needs = "where = \"anywhere\"\nenv_files = [\".env.test\", \"web/.env\", \".env.none\"]\n\
-                 prepare = \"! ls .env.test && ! ls web/.env\"\n";
-    let (h, peer) = sent(name, &format!("[needs.\"t\"]\n{needs}"), "");
+/// A home whose label `t` needs two `.env` files, which `alpha` may get, one of them ignored, and has
+/// this `prepare`; and the peer.
+fn with_env_files(name: &str, prepare: &str) -> (Home, Scratch) {
+    let needs = "where = \"anywhere\"\nenv_files = [\".env.test\", \"web/.env\", \".env.none\"]";
+    let needs = format!("[needs.\"t\"]\n{needs}\nprepare = '''{prepare}'''\n");
+    let (h, peer) = sent(name, &needs, "");
     let config = ALPHA.replacen('\n', "\nenv_files_to = [\"alpha\"]\n", 1);
     std::fs::write(h.s.state().join("config.toml"), config + ROOM).unwrap();
     std::fs::create_dir(h.repo().join("web")).unwrap();
     for (file, body) in [
-        (".gitignore", "web/.env\nout/\n"),
-        ("web/a", ""),
+        (".gitignore", ".env.test\nout/\n"),
         (".env.test", SECRET),
         ("web/.env", SECRET),
         ("web/.env.other", ""),
@@ -746,57 +745,110 @@ fn leaves_nothing(h: &Home, peer: &Scratch, run: &home::Run) {
     assert!(![run.stderr(), stdout(run)].concat().contains(SECRET));
 }
 
+/// The arguments of the process `root` and of all it started.
+fn args_under(root: u32) -> String {
+    let all = sh("ps -axo pid=,ppid=,args=");
+    let mut tree = vec![root.to_string()];
+    let mut args = String::new();
+    // A child may be listed before its parent.
+    for _ in 0..12 {
+        for line in all.lines() {
+            let mut words = line.split_whitespace().map(String::from);
+            let (pid, parent) = (words.next().unwrap(), words.next().unwrap());
+            if tree.contains(&parent) && !tree.contains(&pid) {
+                tree.push(pid);
+                args += line;
+            }
+        }
+    }
+    args
+}
+
 /// The command there finds the named files, for the owner only, and `prepare` does not. Whatever ends
-/// the run, the values are gone there after it, what a build made of them included, and they are in
-/// no output, offer, record or argument. A file that is not here is not made up. Mutations: put the
-/// files in the tree before `prepare`; make them with the usual mode; delete the files alone, and the
-/// build's copy stays; leave the workspace when the run is lost; name the files as changed there;
-/// after a crash, delete them only when the workspace is taken again.
+/// the run, the values are gone there after it, what a build made of them in a folder it closed
+/// included, and they are in no output, offer, record or argument. A file that is not here is not
+/// made up. Mutations: put the files in the tree before `prepare`; make them with the usual mode;
+/// do not open what is closed to delete it; leave them when the run is lost, or after a crash; give
+/// the run a workspace that another gets.
 #[test]
 fn env_files_reach_the_command_and_go() {
-    let (h, peer) = with_env_files("send-env-files");
+    let (h, peer) = with_env_files("send-env-files", "! ls .env.test && ! ls web/.env");
+    let build = "mkdir -p out/ro; cp .env.test out/ro/built; chmod 555 out/ro; echo started";
     let script = "ls -l .env.test web/.env | cut -c1-10 > \"$0\"; cat .env.test web/.env >> \"$0\"
-        ls .env.none; mkdir out; cp .env.test out/built
-        echo; ps -axo args | grep -cFf .env.test; exit 3";
-    let run = shell(&h, script, "got");
+        ls .env.none;";
+    let run = shell(&h, &format!("{script} {build}; sleep 1; exit 3"), "got");
+    let started = |run: &home::Run| until("started", || stdout(run).starts_with("started"));
+    started(&run);
+    let args = args_under(run.child.borrow().id());
+    assert!(
+        args.contains("pool-serve") && !args.contains(SECRET),
+        "{args}"
+    );
     assert_eq!(run.exited(BOUND), Some(3), "{}", run.stderr());
     let got = std::fs::read_to_string(h.marker("got").0).unwrap();
     assert_eq!(got, format!("-rw-------\n-rw-------\n{SECRET}{SECRET}"));
-    assert!(stdout(&run).ends_with("\n0\n"), "{}", stdout(&run));
-    let line = "went there for the run: .env.test, web/.env; stayed here: web/.env.other\n";
-    assert!(run.stderr().ends_with(line), "{}", run.stderr());
+    let line =
+        "(macos); went there for the run: .env.test, web/.env; stayed here: web/.env.other\n";
+    let line = line.replace("macos", std::env::consts::OS);
+    assert!(run.stderr().ends_with(&line), "{}", run.stderr());
     let session = read(&h, 0);
     assert!(!session.split("\ngo ").next().unwrap().contains(SECRET));
     leaves_nothing(&h, &peer, &run);
 
-    let held = "echo started; mkdir out; cp .env.test out/built; sleep 60";
     for (sig, code) in [("-INT", 130), ("-KILL", 69)] {
-        let run = once(&h, held);
-        until("started", || stdout(&run).starts_with("started"));
+        let run = once(&h, &format!("{build}; sleep 60"));
+        started(&run);
         let pid = match sig {
             "-INT" => run.child.borrow().id(),
             _ => u32::try_from(peer.hold_of("t").unwrap().1.pid.get()).unwrap(),
         };
         assert!(kill(sig, &pid.to_string()));
         assert_eq!(run.exited(BOUND), Some(code), "{}", run.stderr());
+        let told = run.stderr().contains("; went there: .env.test, web/.env; ");
+        assert_eq!(told, code == 69, "{}", run.stderr());
         // After the signal here the peer ends the group in 5 s, with nobody to tell.
         let over = || secrets(&peer).is_empty();
         within(Duration::from_secs(9), "the session's end there", over);
         leaves_nothing(&h, &peer, &run);
     }
 
-    // As a crash of that machine: the files stay until its next session, for a label without any.
-    let run = once(&h, "echo started; sleep 3");
-    until("started", || stdout(&run).starts_with("started"));
-    assert!(kill("-KILL", &h.record("alpha", 3, "serve")));
-    assert_eq!(run.exited(BOUND), Some(69), "{}", run.stderr());
-    assert_ne!(secrets(&peer), "");
+    // As a crash of that machine while a run of another label waits there: that one never gets the
+    // files, and the next session deletes them.
+    let run = once(&h, "echo started; sleep 4");
+    started(&run);
     let needs = ANYWHERE.to_owned() + "env_files = []\n";
     std::fs::write(h.s.state().join("needs.toml"), needs).unwrap();
+    let waits = shell(&h, "ls -aR . > \"$0\"", "seen");
+    until("the ticket there", || ticket(&peer, "t").is_some());
+    assert!(kill("-KILL", &h.record("alpha", 3, "serve")));
+    assert_eq!(run.exited(BOUND), Some(69), "{}", run.stderr());
+    assert_eq!(waits.exited(BOUND), Some(0), "{}", waits.stderr());
+    let line = "stayed here: web/.env, web/.env.other, .env.test\n";
+    assert!(waits.stderr().ends_with(line), "{}", waits.stderr());
+    let seen = std::fs::read_to_string(h.marker("seen").0).unwrap();
+    assert!(!seen.contains(".env"), "{seen}");
     let next = shell(&h, "echo started; sleep 2", "x");
-    until("the next command", || stdout(&next).starts_with("started"));
+    started(&next);
     assert_eq!(secrets(&peer), "");
     assert_eq!(next.exited(BOUND), Some(0), "{}", next.stderr());
-    let line = "stayed here: .env.test, web/.env.other, web/.env\n";
-    assert!(next.stderr().ends_with(line), "{}", next.stderr());
+}
+
+/// What `prepare` leaves under a file's name gives way to it, and a folder outside that `prepare` or
+/// the command links into the tree is neither written nor emptied. Mutations: `cp` the files; delete
+/// them by name.
+#[test]
+fn env_files_follow_no_link() {
+    let out = std::env::temp_dir().join(format!("robosled-env-out-{}", std::process::id()));
+    std::fs::create_dir_all(&out).unwrap();
+    std::fs::write(out.join(".env"), "kept").unwrap();
+    let link = format!("rm -rf web; ln -s '{}' web", out.display());
+    let prepare = format!("echo old > .env.test; {link}");
+    let (h, _peer) = with_env_files("send-env-link", &prepare);
+    let script = format!("ls -l .env.test | cut -c1-10; cat .env.test > \"$0\"; {link}");
+    let run = shell(&h, &script, "got");
+    assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
+    assert_eq!(stdout(&run), "-rw-------\n");
+    assert_eq!(std::fs::read_to_string(h.marker("got").0).unwrap(), SECRET);
+    assert_eq!(std::fs::read_to_string(out.join(".env")).unwrap(), "kept");
+    std::fs::remove_dir_all(out).unwrap();
 }

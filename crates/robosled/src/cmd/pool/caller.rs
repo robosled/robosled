@@ -402,15 +402,17 @@ impl<'a> Pool<'a> {
         }
         let env_files = asked.entry.env_files.clone();
         let sends = env_files.as_ref().is_some_and(|files| !files.is_empty());
-        // Adversary: a label that may go anywhere, its secret readable by whoever else works on that
-        // machine. Anchor: the configuration directory, which no repository writes.
-        for (n, _) in &hosts {
-            if sends && !pool.env_files_to.contains(n) {
-                kept.declined.insert(n.as_str().to_owned());
-            }
-        }
         if hosts.is_empty() {
             return None;
+        }
+        if sends {
+            // Adversary: a label that may go anywhere, its secret readable by whoever else works on that
+            // machine. Anchor: the configuration directory, which no repository writes.
+            hosts.retain(|(n, _)| pool.env_files_to.contains(n));
+            if hosts.is_empty() {
+                let why = "no machine may get its .env files (env_files_to)";
+                return say(&format!("robosled: this run stays here: {why}"));
+            }
         }
         let dir = std::env::current_dir().ok()?;
         let (repo, subdir) = match repo_id(&dir) {
@@ -633,7 +635,8 @@ impl<'a> Pool<'a> {
             })
             .collect();
         let (host, s) = self.sessions.get_key_value(predict(self.w_here, &peers)?)?;
-        if s.prepared || self.kept.staged.contains_key(host) {
+        // One that is given `.env` files prepares in a workspace of its own.
+        if s.prepared || self.offer.env_files || self.kept.staged.contains_key(host) {
             return None;
         }
         self.kept.staged.insert(host.clone(), None);
