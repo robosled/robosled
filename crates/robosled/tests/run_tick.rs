@@ -19,6 +19,7 @@ use std::time::Duration;
 use robosled_core::config::Mode;
 use robosled_core::spec::HoldName;
 use robosled_core::store::layout::Entry;
+use robosled_core::store::settings::Change;
 use robosled_core::store::side::hold_id;
 use support::{BOUND, Run, Scratch, until};
 
@@ -280,7 +281,7 @@ fn restart_no_a_mark_and_observe_stop_nothing() {
         let store = s.store();
         let sec = store.enter(BOUND).ok().unwrap();
         assert!(
-            sec.update_settings(|s| s.watch_mode = Some(Mode::Observe))
+            sec.update_settings(Change::WatchMode(Some(Mode::Observe)))
                 .is_ok()
         );
     };
@@ -307,7 +308,7 @@ fn stop_floor_is_its_own() {
         s.ticked("A");
         let store = s.store();
         let sec = store.enter(BOUND).ok().unwrap();
-        assert!(sec.update_settings(|x| x.reserve_pct = pct).is_ok());
+        assert!(sec.update_settings(Change::ReservePct(pct)).is_ok());
         drop(sec);
         if pct > 0 {
             let b = s.start("B", &["--restart=yes", "--no-wait"], WAIT, &env);
