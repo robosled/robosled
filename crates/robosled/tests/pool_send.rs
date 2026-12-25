@@ -797,3 +797,198 @@ fn stats_does_not_count_sent() {
     until("the peer's run log", || !none(&peer));
     assert!(none(&h.s));
 }
+
+/// An invented secret.
+const SECRET: &str = "invented-7f3a91";
+
+/// A home whose label `t` needs two `.env` files, which `alpha` may get, one of them ignored, and has
+/// this `prepare`; and the peer.
+fn with_env_files(name: &str, prepare: &str) -> (Home, Scratch) {
+    let needs = "where = \"anywhere\"\nenv_files = [\".env.test\", \"web/.env\", \".env.none\"]";
+    let needs = format!("[needs.\"t\"]\n{needs}\nprepare = '''{prepare}'''\n");
+    let (h, peer) = sent(name, &needs, "");
+    let config = ALPHA.replacen('\n', "\nenv_files_to = [\"alpha\"]\n", 1);
+    std::fs::write(h.s.state().join("config.toml"), config + ROOM).unwrap();
+    std::fs::create_dir(h.repo().join("web")).unwrap();
+    for (file, body) in [
+        (".gitignore", ".env.test\nout/\n"),
+        (".env.test", SECRET),
+        ("web/.env", SECRET),
+        ("web/.env.other", ""),
+    ] {
+        std::fs::write(h.repo().join(file), body).unwrap();
+    }
+    (h, peer)
+}
+
+/// A run that is not repeated when its machine is lost, whose command is `script`.
+fn once(h: &Home, script: &str) -> home::Run {
+    let args = ["--restart=no", "--", "/bin/sh", "-c", script];
+    h.wait("t", &[&OLD[..], &args].concat())
+}
+
+/// What `/bin/sh -c SCRIPT` prints.
+fn sh(script: &str) -> String {
+    let out = std::process::Command::new("/bin/sh")
+        .args(["-c", script])
+        .output();
+    String::from_utf8(out.unwrap().stdout).unwrap()
+}
+
+/// The files under the peer's `pool/` that hold the secret.
+fn secrets(peer: &Scratch) -> String {
+    sh(&format!("grep -rl {SECRET} '{}'", peer.state().display()))
+}
+
+/// Fails when the secret is in a file of either state directory or in what `run` said, or when the
+/// peer still has a file of a workspace or of a run.
+fn leaves_nothing(h: &Home, peer: &Scratch, run: &home::Run) {
+    let (here, there) = (h.s.state(), peer.state());
+    let pool = there.join("pool");
+    let left = "-type f ! -name '*.lock' ! -name '*.stamp'";
+    let left = sh(&format!("cd '{}' && find ws run {left}", pool.display()));
+    let here = sh(&format!("grep -rl {SECRET} '{}'", here.display()));
+    assert_eq!((&*secrets(peer), &*here, &*left), ("", "", ""));
+    assert!(![run.stderr(), stdout(run)].concat().contains(SECRET));
+}
+
+/// The arguments of the processes that `root` started, all of them; `None` when `ps` gives a name alone,
+/// in parentheses, for one, as it does now and then on macOS.
+fn args_under(root: u32) -> Option<String> {
+    let all = sh("ps -axo pid=,ppid=,args=");
+    let mut tree = vec![root.to_string()];
+    let mut args = String::new();
+    // A child may be listed before its parent.
+    for _ in 0..12 {
+        for line in all.lines() {
+            let words: Vec<_> = line.split_whitespace().collect();
+            let (pid, parent) = (words[0].to_owned(), words[1].to_owned());
+            if tree.contains(&parent) && !tree.contains(&pid) {
+                if words.len() < 3 || words[2].starts_with('(') {
+                    return None;
+                }
+                tree.push(pid);
+                args += line;
+            }
+        }
+    }
+    Some(args)
+}
+
+/// The command there finds the named files, for the owner only, and `prepare` does not. Whatever ends
+/// the run, the values are gone there after it, what a build made of them in a folder it closed
+/// included, and they are in no output, offer, record or argument. A file that is not here is not
+/// made up. Mutations: put the files in the tree before `prepare`; make them with the usual mode;
+/// do not open what is closed to delete it; leave them when the run is lost, or after a crash; give
+/// the run a workspace that another gets.
+#[test]
+fn env_files_reach_the_command_and_go() {
+    let (h, peer) = with_env_files("send-env-files", "! ls .env.test && ! ls web/.env");
+    let build =
+        "for d in out/ro ../beside/ro; do mkdir -p $d; cp .env.test $d/built; chmod 555 $d; done
+        echo started";
+    let script = "ls -l .env.test web/.env | cut -c1-10 > \"$0\"; cat .env.test web/.env >> \"$0\"
+        ls .env.none;";
+    let run = shell(
+        &h,
+        &format!("{script} {build}; until [ -e \"$0.seen\" ]; do sleep 0.2; done; exit 3"),
+        "got",
+    );
+    let started = |run: &home::Run| until("started", || stdout(run).starts_with("started"));
+    started(&run);
+    let mut args = String::new();
+    until("the arguments of all its processes", || {
+        args = args_under(run.child.borrow().id()).unwrap_or_default();
+        args.contains("pool-serve")
+    });
+    assert!(!args.contains(SECRET), "{args}");
+    std::fs::write(h.marker("got").0 + ".seen", "").unwrap();
+    assert_eq!(run.exited(BOUND), Some(3), "{}", run.stderr());
+    let got = std::fs::read_to_string(h.marker("got").0).unwrap();
+    assert_eq!(got, format!("-rw-------\n-rw-------\n{SECRET}{SECRET}"));
+    let line =
+        "(macos); went there for the run: .env.test, web/.env; stayed here: web/.env.other\n";
+    let line = line.replace("macos", std::env::consts::OS);
+    assert!(run.stderr().ends_with(&line), "{}", run.stderr());
+    let session = read(&h, 0);
+    assert!(!session.split("\ngo ").next().unwrap().contains(SECRET));
+    leaves_nothing(&h, &peer, &run);
+
+    for (sig, code) in [("-INT", 130), ("-KILL", 69)] {
+        let run = once(&h, &format!("{build}; sleep 60"));
+        started(&run);
+        let pid = match sig {
+            "-INT" => run.child.borrow().id(),
+            _ => u32::try_from(peer.hold_of("t").unwrap().1.pid.get()).unwrap(),
+        };
+        assert!(kill(sig, &pid.to_string()));
+        assert_eq!(run.exited(BOUND), Some(code), "{}", run.stderr());
+        let told = run.stderr().contains("; went there: .env.test, web/.env; ");
+        assert_eq!(told, code == 69, "{}", run.stderr());
+        // After the signal here the peer ends the group in 5 s, with nobody to tell.
+        let over = || secrets(&peer).is_empty();
+        within(Duration::from_secs(9), "the session's end there", over);
+        leaves_nothing(&h, &peer, &run);
+    }
+
+    // As a crash of that machine while a run of another label waits there: that one never gets the
+    // files, and the next session deletes them.
+    let run = once(&h, "echo started; sleep 4");
+    started(&run);
+    let needs = ANYWHERE.to_owned() + "env_files = []\n";
+    std::fs::write(h.s.state().join("needs.toml"), needs).unwrap();
+    let waits = shell(&h, "ls -aR . > \"$0\"", "seen");
+    until("the ticket there", || ticket(&peer, "t").is_some());
+    assert!(kill("-KILL", &h.record("alpha", 3, "serve")));
+    assert_eq!(run.exited(BOUND), Some(69), "{}", run.stderr());
+    assert_eq!(waits.exited(BOUND), Some(0), "{}", waits.stderr());
+    let line = "stayed here: web/.env, web/.env.other, .env.test\n";
+    assert!(waits.stderr().ends_with(line), "{}", waits.stderr());
+    let seen = std::fs::read_to_string(h.marker("seen").0).unwrap();
+    assert!(!seen.contains(".env"), "{seen}");
+    let next = shell(&h, "echo started; sleep 2", "x");
+    started(&next);
+    assert_eq!(secrets(&peer), "");
+    assert_eq!(next.exited(BOUND), Some(0), "{}", next.stderr());
+}
+
+/// What `prepare` leaves under a file's name gives way to it, and a folder outside that `prepare` or
+/// the command links into the tree is neither written nor emptied, on a machine whose `git` has no
+/// templates too. Files that cannot be put there are said, and the command does not start.
+/// Mutations: `cp` the files; delete them by name; start whatever `tar` did, first or second.
+#[test]
+fn env_files_follow_no_link() {
+    let out = std::env::temp_dir().join(format!("robosled-env-out-{}", std::process::id()));
+    std::fs::create_dir_all(&out).unwrap();
+    std::fs::write(out.join(".env"), "kept").unwrap();
+    let link = format!("rm -rf web; ln -s '{}' web", out.display());
+    let prepare = format!("echo old > .env.test; {link}");
+    let (h, _peer) = with_env_files("send-env-link", &prepare);
+    slow(
+        &h,
+        "init",
+        "set -- -c init.templateDir=ATnone \"$@\"; touch ATinit",
+    );
+    let script = format!("ls -l .env.test | cut -c1-10; cat .env.test > \"$0\"; {link}");
+    let run = shell(&h, &script, "got");
+    assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
+    assert_eq!(stdout(&run), "-rw-------\n");
+    assert_eq!(std::fs::read_to_string(h.marker("got").0).unwrap(), SECRET);
+    assert_eq!(std::fs::read_to_string(out.join(".env")).unwrap(), "kept");
+    std::fs::remove_dir_all(out).unwrap();
+    assert!(h.s.0.join("init").exists());
+
+    for (i, prepare) in ["mkdir -p .env.test/x", "rm -r ../files"]
+        .iter()
+        .enumerate()
+    {
+        let (h, _peer) = with_env_files(&format!("send-env-unput-{i}"), prepare);
+        let run = shell(&h, "echo >> \"$0\"", "ran");
+        let line = "robosled: cannot put the .env files there\n";
+        until(line, || run.stderr().contains(line));
+        until("its return", || {
+            run.stderr().contains("alpha did not take the run")
+        });
+        assert_eq!(h.marker("ran").1, 0, "{}", run.stderr());
+    }
+}

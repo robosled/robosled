@@ -37,6 +37,9 @@ pub struct Entry {
     pub any_system: bool,
     /// The variables that travel with a sent run.
     pub env: Vec<String>,
+    /// The `.env` files the command needs, by path from the repository's top, which travel to the
+    /// machines `env_files_to` allows; `None` when the entry does not say.
+    pub env_files: Option<Vec<String>>,
     /// Run in that machine's workspace when the files of `prepare_key` changed.
     pub prepare: Option<String>,
     pub prepare_key: Vec<String>,
@@ -142,6 +145,12 @@ impl Needs {
             let want = "want a list of variable names, not PATH, HOME, LD_*, DYLD_* or ROBOSLED_*";
             entry.env = strings(value, variable).ok_or_else(|| bad("env", want.into()))?;
         }
+        if let Some(value) = table.get("env_files") {
+            let want =
+                "want a list of exact paths of .env or .env.* files, from the repository's top";
+            let files = strings(value, env_file).ok_or_else(|| bad("env_files", want.into()))?;
+            entry.env_files = Some(files);
+        }
         if let Some(value) = table.get("prepare") {
             let line = value.as_str().filter(|s| !s.is_empty());
             let line = line.ok_or_else(|| bad("prepare", "want a command line".into()))?;
@@ -184,6 +193,19 @@ fn where_(value: &toml::Value) -> Option<Where> {
             })
         }
     }
+}
+
+/// Whether `path` names one `.env` or `.env.*` file under the repository's top: it is the permission
+/// for a secret to travel, so no pattern, folder or other name fits.
+fn env_file(path: &str) -> bool {
+    let plain = |c: char| !c.is_control() && !"*?[]{}\\:".contains(c);
+    let name = path.rsplit('/').next().unwrap_or_default();
+    path.chars().all(plain)
+        && path.split('/').all(|part| !["", ".", ".."].contains(&part))
+        && (name == ".env"
+            || name
+                .strip_prefix(".env.")
+                .is_some_and(|rest| !rest.is_empty()))
 }
 
 /// Whether a shell could set a variable of this name, and it may travel: not one that decides there
@@ -369,7 +391,8 @@ mem = 1
 
     // The pool keys: `where` is "anywhere", "local", or a list of host names, empty for never;
     // `needs` program names and command lines; `system` "same" or "any"; `env` variable names;
-    // `prepare` a command line; `prepare_key` paths inside the repository. Mutations: read
+    // `env_files` exact `.env` files, an empty list told from none; `prepare` a command line;
+    // `prepare_key` paths inside the repository. Mutations: read
     // `where = []` as anywhere → "d" red; accept a path above the repository in `prepare_key`, a
     // name with a space after it in `needs`, a name of digits first or one of those that stay in
     // `env` → its bad row red.
@@ -382,6 +405,7 @@ where = "anywhere"
 needs = ["node", "test -d /opt/x"]
 system = "any"
 env = ["E2E_DEVICE", "_x1"]
+env_files = [".env", "web/.env.test"]
 prepare = "npm ci"
 prepare_key = ["package-lock.json", "sub/x.lock"]
 [needs."b"]
@@ -391,6 +415,7 @@ where = "local"
 system = "same"
 [needs."d"]
 where = []
+env_files = []
 "#,
         )
         .unwrap();
@@ -400,6 +425,7 @@ where = []
             needs: strings(&["node", "test -d /opt/x"]),
             any_system: true,
             env: strings(&["E2E_DEVICE", "_x1"]),
+            env_files: Some(strings(&[".env", "web/.env.test"])),
             prepare: Some("npm ci".into()),
             prepare_key: strings(&["package-lock.json", "sub/x.lock"]),
             ..Entry::default()
@@ -410,7 +436,16 @@ where = []
             ..Entry::default()
         };
         let got = ["a", "b", "c", "d"].map(|n| needs.lookup(&label(n)).unwrap().unwrap());
-        assert_eq!(got, [a, b, Entry::default(), Entry::default()]);
+        let d = Entry {
+            env_files: Some(vec![]),
+            ..Entry::default()
+        };
+        assert_eq!(got, [a, b, Entry::default(), d]);
+        let refused = "|.|/|*|.env*|.env.?|.env.[a]|**/.env|:/.env|.env/|.envs/x|.envrc|.env.|/.env|\
+                       ../.env|a/../.env|./.env|a//.env|id_rsa|a/x.pem|a\\.env|.env\n|.env/id_rsa";
+        for path in refused.split('|') {
+            assert!(!env_file(path), "{path:?}");
+        }
         for key in [
             r#"where = "somewhere""#,
             "where = 1",
@@ -434,6 +469,8 @@ where = []
             r#"env = ["LD_PRELOAD"]"#,
             r#"env = ["DYLD_INSERT_LIBRARIES"]"#,
             r#"env = ["ROBOSLED_STATE_DIR"]"#,
+            "env_files = true",
+            r#"env_files = [".env", ".env*"]"#,
             "prepare = 1",
             r#"prepare = """#,
             &format!("prepare = \"{}\"", "x".repeat(128 << 10)),

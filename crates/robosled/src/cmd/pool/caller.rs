@@ -387,6 +387,8 @@ pub struct Pool<'a> {
     again: BTreeMap<String, Instant>,
     /// The machine order, asked for at the first offer when there is a choice of hosts.
     order: Option<Vec<String>>,
+    /// The label's.
+    env_files: Option<Vec<String>>,
 }
 
 impl<'a> Pool<'a> {
@@ -424,8 +426,20 @@ impl<'a> Pool<'a> {
                 say::<()>(&format!("{IN_CONFIG}: no host {n}; ignoring it"));
             }
         }
+        let env_files = asked.entry.env_files.clone();
+        let sends = env_files.as_ref().is_some_and(|files| !files.is_empty());
         if hosts.is_empty() {
             return None;
+        }
+        // Adversary: a label that may go anywhere, its secret readable by whoever else works on that
+        // machine. Anchor: the configuration directory, which no repository writes.
+        let gets = |n: &PoolName| !sends || pool.env_files_to.contains(n);
+        let nobody = !hosts.iter().any(|(n, _)| gets(n));
+        if !nobody {
+            for (n, _) in hosts.iter().filter(|(n, _)| !gets(n)) {
+                kept.decline(n.as_str(), "may not get .env files (env_files_to)".into());
+            }
+            hosts.retain(|(n, _)| gets(n));
         }
         let dir = std::env::current_dir().ok()?;
         let (repo, subdir) = match repo_id(&dir) {
@@ -435,6 +449,9 @@ impl<'a> Pool<'a> {
         let entry = &asked.entry;
         let bound = opts.needs_env.iter().find(|n| !entry.env.contains(n));
         let bound = bound.map(|n| format!("{n} does not travel (env in needs.toml)"));
+        // With this, or the above, nobody is asked.
+        let nobody = nobody.then(|| "no machine may get its .env files (env_files_to)".into());
+        let bound = bound.or(nobody);
         // One that is not UTF-8 cannot travel, as an argv that is not.
         let env = entry.env.iter().map(|n| match std::env::var_os(n) {
             Some(value) => Some((n.clone(), Some(value.into_string().ok()?))),
@@ -456,6 +473,7 @@ impl<'a> Pool<'a> {
             timeout_s: None,
             age_ms: 0,
             needs: entry.needs.clone(),
+            env_files: sends,
             system: (!entry.any_system).then(|| std::env::consts::OS.to_owned()),
             prepare: asked.entry.prepare.clone(),
             key: (asked.entry.prepare.as_deref().map(|p| class(Some(p))))
@@ -487,6 +505,7 @@ impl<'a> Pool<'a> {
             bound,
             corner: paths.state_dir.join("pool"),
             order: None,
+            env_files,
         })
     }
 
@@ -495,13 +514,13 @@ impl<'a> Pool<'a> {
     /// goes on meanwhile, so `--timeout` and signals end the run as ever.
     fn may_leave(&mut self) -> Option<&Result<(), String>> {
         if self.leaves.is_none() {
-            let (corner, bound) = (&self.corner, &self.bound);
+            let (corner, bound, files) = (&self.corner, &self.bound, &self.env_files);
             let look = self.look.get_or_insert_with(|| {
-                let (corner, bound) = (corner.clone(), bound.clone());
+                let (corner, bound, files) = (corner.clone(), bound.clone(), files.clone());
                 std::thread::spawn(move || {
                     bound.map_or(Ok(()), Err)?;
                     let dir = std::env::current_dir().map_err(|e| e.to_string())?;
-                    snapshot(&dir, &corner).map(drop)
+                    snapshot(&dir, &corner, files.as_deref()).map(drop)
                 })
             });
             if !look.is_finished() {
@@ -668,7 +687,8 @@ impl<'a> Pool<'a> {
             })
             .collect();
         let (host, s) = self.sessions.get_key_value(predict(self.w_here, &peers)?)?;
-        if s.prepared || self.kept.staged.contains_key(host) {
+        // One that is given `.env` files prepares in a workspace of its own.
+        if s.prepared || self.offer.env_files || self.kept.staged.contains_key(host) {
             return None;
         }
         self.kept.staged.insert(host.clone(), None);
@@ -728,7 +748,8 @@ impl<'a> Pool<'a> {
             ahead_of,
             ..self.request(now)
         };
-        let line = json!({"host": host, "request": request, "bases": bases});
+        let line =
+            json!({"host": host, "request": request, "bases": bases, "env_files": self.env_files});
         let mut line = serde_json::to_vec(&line)?;
         line.push(b'\n');
         let ((in_r, in_w), (out_r, out_w)) = (io::pipe()?, io::pipe()?);
@@ -850,6 +871,7 @@ impl Around for Pool<'_> {
             session,
             first_arrival,
             staged,
+            env_files: self.env_files.clone(),
             ask,
         })
     }

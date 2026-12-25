@@ -371,6 +371,7 @@ enabled = false       # true: record the wait of every run and a sample of the m
 
 [pool]
 name = "examplemac"   # this machine's name in its pool
+env_files_to = ["alpha"]  # the peers that may get the files of a label's env_files
 [pool.hosts]
 alpha = "alpha"       # a peer's name, and the destination ssh is given for it
 ```
@@ -387,7 +388,8 @@ alpha = "alpha"       # a peer's name, and the destination ssh is given for it
   or `.lock` at the end), default the host name up to its first dot, lower-cased, every other
   character `-`, leading `-` dropped;
   `[pool.hosts]`, each key a peer's pool name and its value the `ssh` destination, in the same
-  grammar. No admission reads it: only a run that may be offered to a peer does, and one that is
+  grammar. `env_files_to`, a list of names
+  of `[pool.hosts]`, default none (section 25.9). No admission reads it: only a run that may be offered to a peer does, and one that is
   invalid is a line from that run, which then stays on its machine, never an invalid
   configuration.
 - `watch`, when present, MUST be a table; any other value of it is invalid. Other tables and
@@ -418,6 +420,7 @@ where = "anywhere"           # the pool's peers this label's runs may be offered
 needs = ["node", "docker info"]  # programs a machine must have, commands that must succeed there
 system = "any"               # a peer of another operating system may take it too
 env = ["E2E_DEVICE"]         # variables that travel with it
+env_files = [".env.test"]    # the .env files its command needs (section 25.9); [] says none
 prepare = "npm ci"           # run in a peer's workspace when the files of prepare_key change
 prepare_key = ["package-lock.json"]
 ```
@@ -428,7 +431,9 @@ Each key of `[needs]` is a label, matched exactly. An entry's `mem` is a size ab
 are each a program's name without `/` or, with whitespace inside it, a command line that a machine which may run the
 label must run with success; `system` is `"same"` (the default) or `"any"`; `env` a list of variable names, letters,
 digits and `_`, no digit first, and not `PATH`, `HOME` or one that starts with `LD_`, `DYLD_` or `ROBOSLED_`; `prepare` a command line that is not empty and under 128 KiB; `prepare_key` a list of paths inside
-the repository, relative to its top, with no `..`. A known key with another value makes the entry
+the repository, relative to its top, with no `..`. `env_files` is a list of exact paths from the
+repository's top, the last part `.env` or `.env.` and more, no part empty, `.` or `..`, with no control character and none
+of `*?[]{}\:`. A known key with another value makes the entry
 unreadable. A key the reader does not know is ignored. `mem` is the need of the command's own process tree on the
 host, a container command's included, which it makes an ordinary request (section 12.1); the memory
 its containers take inside Docker's VM is not counted.
@@ -2487,13 +2492,14 @@ letter case. The report names what so differs there from the tree here: those un
 deleted since they were staged, and an untracked repository inside the tree. It names no ignored file, and
 no file whose changes git was told not to look at (`skip-worktree`, `assume-unchanged`), which goes as staged.
 
-A tree with an `.env*` file or directory, in any letter case, that is not in `HEAD` as it is here (untracked,
-ignored, edited, or staged alone) makes no snapshot: the run stays here and says which. A directory ignored
-as a whole is not looked into. The home makes one snapshot in the background when the run's first waiting line
-would open a session, and opens none before it is there; the one at `go` looks again. The **pack** is
-`git pack-objects --revs --thin` of the snapshot less the bases this repository has: the whole
-history at a repository's first send, 0 bytes when the snapshot is a base. The home writes
-`go <commit> <n>` and the pack's `n` bytes.
+A tree with an `.env*` file or directory, in any letter case, that is not in `HEAD` as it is here
+(untracked, ignored, edited, or staged alone) makes no snapshot: the run stays here and says which,
+unless its label has `env_files` (section 25.9). A directory ignored as a whole is not looked into.
+The home makes one snapshot in the background when the run's first waiting line would open a
+session, and opens none before it is there; the one at `go` looks again. The **pack** is `git
+pack-objects --revs --thin` of the snapshot less the bases this repository has: the whole history at
+a repository's first send, 0 bytes when the snapshot is a base. The home writes `go <commit> <n>
+<m>`, the pack's `n` bytes and the `m` bytes of section 25.9, 0 without any.
 
 `pool-serve` reads exactly `n` bytes, indexes them (`index-pack --fix-thin`, none for 0), points
 `refs/robosled/last/<caller>` at the commit, which refuses one the store lacks, checks a workspace
@@ -2595,7 +2601,7 @@ pool/ws/<repo>/<class>-<n>    a workspace: a work tree on the store's objects
 pool/ws/<repo>/<class>-<n>.lock, .tmp/, .stamp
                               held while a run or stage uses it; the command's TMPDIR; the key
 pool/run/<id>/                a session's: .lock, held while it lives; pgid, verdict, prepare,
-                              key, stamp, prepare-failed
+                              key, stamp, prepare-failed; files/, tree, ws-1 (25.9)
 pool/out/                     the home's index copies and unlinked packs
 pool/away/<id>[.cancel]       the home's runs sent and not back or asking, each locked while it lives
 ```
@@ -2608,3 +2614,35 @@ gets its lock alone. At each session start `pool-serve` evicts, each lock taken 
 a locked entry kept: a workspace unused for 7 days, a repository, store and workspaces, unused for
 30, and every run directory whose lock is free. A session that opens a store removes its temporary
 packs older than 1 hour, and the home a file of `out/` older than 1 hour when it next uses `out/`.
+
+### 25.9 `.env` files
+
+A label's `env_files` names the `.env` files its command needs. An `.env*` file goes with the commit
+only as `HEAD` has it. One whose index or work tree differs from `HEAD` (staged, edited, deleted)
+keeps the run here, named or not. An untracked or ignored one goes apart when it is named; one that
+is not named stays, and the report names it.
+
+With names in the list the run is offered only to hosts of `env_files_to`; another is named with
+that reason where a run says who cannot take it, and without any the run may not leave (section
+25.1). The adversary is a label that may go anywhere, taking a secret to a machine where others
+work; the anchor is the home's configuration directory, which no repository writes. A peer gives no
+consent of its own: the home's login runs anything there.
+
+The home reads the named files with each snapshot: regular files of UTF-8 text, 64 KiB in all, no
+part of the path a symbolic link; otherwise the run stays here and says which file. One that is not
+there is left out. The offer says `env_files` true and nothing of them, and the peer then never
+answers `prepared` and is not staged. They follow the pack as one JSON object, each path with its
+text, and are in no argument, message or record. The report names them, and so does the line of a
+run that was lost: `went there for the run: .env.test`, `went there: .env.test`.
+
+`pool-serve` checks such a run out in a workspace inside its session's run directory, `ws-1`, which
+has a random name and is given to no other run. It leaves the files in `files/` beside it, for the
+owner only. The go wrapper runs `prepare`, once even when the command is restarted, and then unpacks
+them into the tree with `tar`, which replaces what has their name and follows no link; when it
+cannot, it says so, the command does not start, and the run ends as `refused`.
+
+The run directory is deleted before the trailer, however the run ends: folders the command closed
+are opened, and no link is followed. A failure is a line on stderr. The next session there, of any
+repository, tries again before it answers, as it does after a crash of the peer or of `pool-serve`.
+A command that outlives its `pool-serve` can make its folder again; a run directory without a lock
+is deleted once it is a minute old.

@@ -261,6 +261,8 @@ pub struct Pool {
     /// Each host's name and what ssh is given, in name order: a tie between hosts goes by name.
     /// A host named as this machine is left out.
     pub hosts: Vec<(PoolName, PoolName)>,
+    /// The hosts that may get a label's `env_files`.
+    pub env_files_to: Vec<PoolName>,
 }
 
 /// What a name or a host in `[pool]` must be.
@@ -300,10 +302,23 @@ pub fn pool(paths: &Paths) -> Result<Option<Pool>, String> {
         pair.ok_or_else(|| format!("host {k:?} = {v}: {POOL_NAME}"))
     };
     let mut hosts = hosts.into_iter().map(host).collect::<Result<Vec<_>, _>>()?;
+    let listed = |v: &toml::Value| {
+        let to = PoolName::new(v.as_str()?)?;
+        hosts.iter().any(|(n, _)| *n == to).then_some(to)
+    };
+    let env_files_to = match pool.get("env_files_to") {
+        None => Some(Vec::new()),
+        Some(to) => to.as_array().and_then(|to| to.iter().map(listed).collect()),
+    };
+    let env_files_to = env_files_to.ok_or("env_files_to: want a list of names in [pool.hosts]")?;
     // One file may list every machine, this one included: a run is never offered to itself.
     hosts.retain(|(n, _)| *n != name);
     hosts.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
-    Ok(Some(Pool { name, hosts }))
+    Ok(Some(Pool {
+        name,
+        hosts,
+        env_files_to,
+    }))
 }
 
 /// The host name up to its first dot, made a pool name; `None` when nothing is left.
@@ -601,7 +616,8 @@ mod tests {
         let read_pool = |body: &str| pool(&at(&write_config(body.as_bytes()).1, false));
         assert_eq!(read_pool(""), Ok(None));
         assert_eq!(read_pool("[memory]\nlevel = \"max\"\n"), Ok(None));
-        let body = "[pool]\nname = \"examplemac\"\n[pool.hosts]\nbeta = \"beta.local\"\nalpha = \"alpha\"\n\
+        let body = "[pool]\nname = \"examplemac\"\nenv_files_to = [\"beta\", \"examplemac\"]\n\
+                    [pool.hosts]\nbeta = \"beta.local\"\nalpha = \"alpha\"\n\
                     examplemac = \"examplemac.local\"\n";
         let got = read_pool(body).unwrap().unwrap();
         let hosts: Vec<_> = got
@@ -611,10 +627,14 @@ mod tests {
             .collect();
         assert_eq!(got.name.as_str(), "examplemac");
         assert_eq!(hosts, [("alpha", "alpha"), ("beta", "beta.local")]);
+        let to: Vec<_> = got.env_files_to.iter().map(PoolName::as_str).collect();
+        assert_eq!(to, ["beta", "examplemac"]);
         for body in [
             "pool = 1",
             "[pool]\nhosts = 1",
             "[pool]\nname = \"examplemac\"\n[pool.hosts]\nalpha = 1",
+            "[pool]\nenv_files_to = \"alpha\"\n[pool.hosts]\nalpha = \"alpha\"",
+            "[pool]\nenv_files_to = [\"alpah\"]\n[pool.hosts]\nalpha = \"alpha\"",
             "[pool]\nname = \"Example Mac\"",
             "[pool]\nname = \"a..b\"",
             "[pool]\nname = \"mac.\"",

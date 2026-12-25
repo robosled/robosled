@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 pub const POOL: u32 = 3;
 /// The longest line before `go`, the offer's included, and the longest end mark after it.
 pub const LINE_MAX: usize = 1 << 20;
+/// The most text the `.env` files of a run hold.
+pub const ENV_FILES_MAX: usize = 64 << 10;
 const MARK: &[u8] = b"\x1erobosled-pool ";
 
 /// 16 bytes of `/dev/urandom` in hex, made for one session. The marks' adversary is the command's
@@ -44,6 +46,9 @@ pub struct OfferRequest {
     /// and `ahead_of` is the peer's own, echoed back only to that peer, so no skew enters.
     pub age_ms: u64,
     pub needs: Vec<String>,
+    /// `.env` files come after the pack, for the command only. Their names and values are in no offer.
+    #[serde(default)]
+    pub env_files: bool,
     /// The only system that may take the run, as [`std::env::consts::OS`] has it; `None` for any.
     pub system: Option<String>,
     /// The variables that travel, `None` for one not set at home. Never printed: a value may be a
@@ -129,9 +134,10 @@ impl MarkReader {
     }
 }
 
-/// The home's grant: the snapshot to run, and the length of the pack that follows.
-pub fn go_line(commit: &str, n: u64) -> Vec<u8> {
-    format!("go {commit} {n}\n").into_bytes()
+/// The home's grant: the snapshot to run, the length of the pack that follows, and that of the
+/// `.env` files after it, an object of text by path.
+pub fn go_line(commit: &str, n: u64, files: usize) -> Vec<u8> {
+    format!("go {commit} {n} {files}\n").into_bytes()
 }
 
 /// The files a command changed in its workspace, which stay there: how many, and the first ones.
