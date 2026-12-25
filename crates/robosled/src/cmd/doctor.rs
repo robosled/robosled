@@ -4,7 +4,7 @@
 //! plugin and the hook's `python3`, and each pool peer's robosled. `--clear` removes the degraded record; `--reset` recreates the
 //! directory as this format when nothing in it is live (`Engine::reset` does the removing).
 
-use std::io::ErrorKind::NotFound;
+use std::io::ErrorKind::{NotFound, TimedOut};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::time::Duration;
@@ -390,9 +390,16 @@ fn pool(f: &mut Findings, paths: &Paths) {
     for (name, host) in &pool.hosts {
         let (program, args, env) = ssh_command(host.as_str(), &env, "version");
         let said = match setup::captured(&program, &args, &env) {
+            Err(e) if e.kind() == TimedOut => setup::TIMED_OUT.into(),
             Err(e) => format!("unreachable ({e})"),
             Ok(c) if c.exit == Exit::Code(127) => "no robosled on its PATH".into(),
-            // ssh's own failure; any other status is the far shell's or robosled's.
+            // ssh's own failure, which it names, or a command there ended by a signal, which it
+            // does not; any other status is the far shell's or robosled's.
+            Ok(c) if c.exit == Exit::Code(255) && c.stderr.trim_ascii().is_empty() => {
+                "no answer (ssh exited 255 without a message: the command there may have been \
+                 killed)"
+                    .into()
+            }
             Ok(c) if c.exit == Exit::Code(255) => format!("unreachable ({})", last_line(&c.stderr)),
             Ok(c) if matches!(c.exit, Exit::Signal(_)) => format!("ssh {}", setup::failed(&c)),
             Ok(c) if c.exit != Exit::Code(0) => {
