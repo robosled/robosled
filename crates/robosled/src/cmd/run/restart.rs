@@ -117,19 +117,27 @@ pub fn queued(
                 Event::Sent,
                 compared(&host, &ask).with("forced", ask.forced),
             );
+            let returned = |end: &str, status: ExitStatus| {
+                let took = at.elapsed().as_secs_f64();
+                let f = Fields::default().with("host", &host).with("took_s", took);
+                f.with("end", end).with("exit", status.code())
+            };
             let run = (&req.label, repeatable);
             match send::go(*taken, run, &corner, &mut launch.events, io) {
                 Sent::Exit(status) => {
-                    let took = at.elapsed().as_secs_f64();
                     let end = match status {
                         ExitStatus::Child(_) => "exit",
                         ExitStatus::ChildSignal(_) => "signal",
                         _ => "lost",
                     };
-                    let f = Fields::default().with("host", &host).with("took_s", took);
-                    let f = f.with("end", end).with("exit", status.code());
-                    rec.emit(Event::Returned, &f);
+                    rec.emit(Event::Returned, &returned(end, status));
                     return status;
+                }
+                Sent::Cancelled => {
+                    let f = returned("cancelled", ExitStatus::Refusal);
+                    rec.emit(Event::Returned, &f);
+                    launch.why = Some(super::refusal_name(&Refusal::Cancelled));
+                    return support::refusal(io, "run", &Refusal::Cancelled, None);
                 }
                 Sent::Requeue(why) if away => {
                     let _ = io.err(&format!("robosled: {why}"));
