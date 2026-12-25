@@ -42,7 +42,7 @@ no kill, time within a bound) held in 10 of 10 pairs; the speed-up is described 
 It manages the commands your agents run, not the agents: it does not shrink Claude Code's or Codex's own memory.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/robosled/robosled/v1.0.4/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/robosled/robosled/v1.1.0/install.sh | sh
 # or: brew install robosled/tap/robosled
 # or: pipx install robosled, or uv tool install robosled (uvx robosled runs it without installing)
 # or: cargo install --locked robosled
@@ -217,8 +217,8 @@ For jobs in systemd units or under a cgroup's memory limit, see
 
 ### Can it run my tests on another machine?
 
-Yes, on your own machines over `ssh`, opted in per label: a waiting run also waits in your other
-machines' queues and runs on the first that has room; its output and exit status come back, with a
+Yes, on your own machines over `ssh`, opted in per label: a waiting run goes to the first machine in
+the order that has room, when that is quicker than waiting here; its output and exit status come back, with a
 line on what it did not do there. Only a `--restart=yes` run whose machine is lost is run again
 ([Run on your other machines](#run-on-your-other-machines-a-peer-pool-over-ssh)).
 

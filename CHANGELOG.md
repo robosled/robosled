@@ -43,7 +43,8 @@ release could change anything, and this file says what it changed.
 - The agent hook now also refuses commands that are already under `robosled run`, when their label may leave
   this machine. As before, it refuses once and offers another line. `A=1 robosled run ...` is offered with
   `--needs-env A`. After a command it does not follow, as in `npm ci && robosled run ...`, the offer has
-  `--where local`. `robosled run ...` alone on its line passes. The hook comes with the plugin, which has to be updated too.
+  `--where local`. `robosled run ...` alone on its line passes, unless the
+  line has braces, a comment or `$(...)`. The hook comes with the plugin, which has to be updated too.
 - The pool's protocol is 3: the machines of one pool need the same version of it. One with another
   takes no run.
 - A waiting run goes to another machine of the pool as soon as sending it and running it there takes less

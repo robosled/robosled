@@ -48,7 +48,7 @@ which stays on this machine unless the label's `env` in `needs.toml` names `A`. 
 `cd` are understood: after any other command (`npm ci && ...`, `source x; ...`), in a loop, or on a line with
 `$(...)`, braces or a comment, the offer says `--where local`.
 A command that is already under `robosled run` is refused once too, when the offer for it would have one of the two
-options and it has neither: `npm ci && robosled run --restart=yes -- npm test` is, `robosled run --restart=yes -- npm test`
+options and it has neither, or names too few variables: `npm ci && robosled run --restart=yes -- npm test` is, `robosled run --restart=yes -- npm test`
 is not.
 
 There is nothing to configure: robosled learns how much memory each command needs from its past
