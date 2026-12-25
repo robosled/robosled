@@ -244,6 +244,8 @@ mod tests {
                     .output()
                     .unwrap();
                 assert!(out.status.success(), "{tz}: {out:?}");
+                let said = String::from_utf8_lossy(&out.stdout);
+                assert!(said.contains(" 1 passed;"), "{tz}: no test ran: {said}");
             }
             return;
         };

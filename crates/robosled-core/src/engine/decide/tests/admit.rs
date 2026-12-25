@@ -57,14 +57,13 @@ fn idle_rule_waits_for_the_reserve() {
     }
 }
 
-// With the headroom unknown nothing gates the head by room, a restart included. Mutation: read
-// an unknown headroom as no room, and both wait.
+// With the headroom unknown nothing gates the head by room. Mutation: read an unknown headroom as
+// no room, and both wait.
 #[test]
 fn nothing_gates_the_head_by_room_when_the_headroom_is_unknown() {
     for need in [128, 1 << 20] {
         let s = snap(None, vec![ticket(1, need, 1)], vec![holding(128, 0, 0)], 0);
         let mut me = observer(1, need, 0);
-        me.request.restart = true;
         assert_eq!(step(&s, &mut me, History::default()).0, admit(How::Turn));
     }
 }
@@ -85,7 +84,6 @@ fn the_room_is_tested_before_the_gate() {
         gate: Gate::Hold(GateReason::RestartCalm { left }),
         ..observer(1, 2048, 0)
     };
-    me.request.restart = true;
     assert_eq!(step(&s, &mut me, History::default()).0, SHORT);
 }
 
@@ -154,7 +152,6 @@ fn backfill(a_typical: u64, b_need: u64, c_typical: u64, restart: bool) -> Strin
             ..observer(n, need, typical)
         };
         if n == 1 && restart {
-            me.request.restart = true;
             me.gate = Gate::Hold(GateReason::RestartCalm { left: calm_left });
         }
         if let Decision::Admit(..) = step(&at(&started), &mut me, History::default()).0 {
@@ -257,7 +254,6 @@ fn nothing_passes_a_head_that_starts_by_the_idle_rule() {
         let (d, _) = step(&s, c, History::default());
         assert_eq!(d, BEHIND, "C of {c_need}");
         let mut me = observer(1, 1024, 0);
-        me.request.restart = true;
         assert_eq!(step(&s, &mut me, History::default()).0, admit(How::Idle));
     }
 }

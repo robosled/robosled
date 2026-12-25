@@ -88,6 +88,7 @@ mod tests {
     use crate::spec::Label;
     use crate::store::layout::Entry;
     use crate::store::policy::tests::{Scratch, ok};
+    use crate::store::publish::tests::ticket;
     use crate::store::section::tests::WAIT;
 
     fn order(e: &Engine) -> String {
@@ -150,6 +151,33 @@ mod tests {
             (ok(e.store().r#gen()), ok(e.store().orders())),
             (generation, overrides)
         );
+    }
+
+    /// Next to a ticket at an end of the keys the key written stays from 0 to 2^63 - 1, the largest
+    /// a body carries, also where the reference's name has a larger one. Mutations: let `First` or
+    /// `Before` wrap below 0, and the rows of 0 write the largest; add 1 without its limit, and the
+    /// rows behind `u64::MAX` overflow; drop the limit on what is written, and the last row fails.
+    #[test]
+    fn a_move_at_an_end_of_the_keys_stays_among_them() {
+        type To = fn(TicketId) -> Place;
+        let rows: [(u64, To, u64); 7] = [
+            (0, |_| Place::First, 0),
+            (0, Place::Before, 0),
+            (MAX_KEY, |_| Place::Last, MAX_KEY),
+            (MAX_KEY, Place::After, MAX_KEY),
+            (u64::MAX, |_| Place::Last, MAX_KEY),
+            (u64::MAX, Place::After, MAX_KEY),
+            (u64::MAX, Place::Before, MAX_KEY),
+        ];
+        for (n, (key, place, want)) in rows.into_iter().enumerate() {
+            let s = Scratch::new();
+            let e = engine(&s, "");
+            let _moves = labelled(&e, "a", 0);
+            let moves = queue(&e)[0].1;
+            let (at_end, _lock) = ok(e.store().publish_ticket(&ticket(1), key));
+            go(moved(&e, moves, place(at_end.id)));
+            assert_eq!(ok(e.store().orders()).0, [(moves, want)], "row {n}");
+        }
     }
 
     /// Known defect, ported as the reference client behaves: a move renames its override before
