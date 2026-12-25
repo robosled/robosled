@@ -150,7 +150,7 @@
   <section aria-labelledby="limits">
     <h2 id="limits">What to know before you rely on it</h2>
     <ul class="plain">
-      <li>The two have run together on macOS only. shuntman looks for Robosled on Linux and in WSL2 too, but nobody has tested that pair.</li>
+      <li>The two are tested together on macOS and in WSL2. On plain Linux shuntman looks for Robosled too, but nobody has tried that pair.</li>
       <li>If Robosled refuses shuntman's request, the job runs at once, without waiting for memory.</li>
       <li>GitHub shows a job that waits for memory as running, and its <code>timeout-minutes</code> counts the wait. After 6 hours shuntman gives up on it.</li>
       <li>The agents' side is measured: <a href="https://github.com/robosled/robosled/blob/main/docs/measured.md">numbers and limits</a>. The two together are not. We have no figure for what the common budget saves.</li>
