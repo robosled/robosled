@@ -6,7 +6,7 @@ All notable changes to this project are recorded here. The format follows
 CLI surface are frozen, and a change that breaks either waits for `v2.0.0`; before it, a minor
 release could change anything, and this file says what it changed.
 
-## Unreleased
+## v1.1.0 (2026-12-25)
 
 ### Added
 
