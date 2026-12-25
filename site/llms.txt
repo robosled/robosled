@@ -17,6 +17,8 @@ It runs on macOS (Apple silicon), on Linux (x86_64 and arm64) and in WSL2. It is
 
 ## Guides
 
+- [How many coding agents fit in 16, 24 or 32 GB of RAM?](https://robosled.dev/how-many-coding-agents-fit-in-ram/): The session is the small part, the heaviest command decides. A table for 16, 24 and 32 GB of RAM from our own measurements, and the sum to do with your numbers.
+- [How do I stop WSL2 from running out of memory when several coding agents run tests?](https://robosled.dev/wsl2-out-of-memory-several-agents/): Set memory and swap in .wslconfig, cap the workers of each run, and let heavy commands take turns. What comes back to Windows, and what 19 agents did to 31 GiB.
 - [How much RAM do parallel coding agents need, and why does the Mac freeze?](https://robosled.dev/ram-for-parallel-coding-agents/): Plan RAM for the heavy commands that Claude Code and Codex sessions run, not for the sessions. Measured test suites and type checks, and how to stop the freezes.
 - [How do I stop Vitest or Jest from running out of memory in several worktrees?](https://robosled.dev/vitest-jest-several-worktrees/): Each run starts one worker per CPU core, less one, and does not see your other worktrees. How to cap workers and queue whole runs until there is enough RAM.
 - [Exit code 137 on your laptop: what killed the process?](https://robosled.dev/exit-code-137-on-a-laptop/): 137 is 128 + 9: the process got SIGKILL, on a laptop often because RAM ran out. How to find out who sent it on Linux, macOS, WSL2 and in Docker, and what to do.

@@ -680,7 +680,9 @@ Related: [shuntman](https://github.com/shuntman/shuntman) runs self-hosted GitHu
 your own machines; `robosled status --docker` shows which pool each container belongs to. On one machine
 the two share its memory: [how they work together](https://robosled.dev/robosled-and-shuntman/).
 
-Guides: [RAM for parallel coding agents](https://robosled.dev/ram-for-parallel-coding-agents/) ·
+Guides: [how many coding agents fit in 16, 24 or 32 GB](https://robosled.dev/how-many-coding-agents-fit-in-ram/) ·
+[RAM for parallel coding agents](https://robosled.dev/ram-for-parallel-coding-agents/) ·
+[WSL2 out of memory](https://robosled.dev/wsl2-out-of-memory-several-agents/) ·
 [Vitest and Jest in several worktrees](https://robosled.dev/vitest-jest-several-worktrees/) ·
 [exit code 137 on a laptop](https://robosled.dev/exit-code-137-on-a-laptop/) ·
 [cargo builds with several agents](https://robosled.dev/cargo-build-out-of-memory-several-agents/)
