@@ -30,11 +30,24 @@ pub struct Entry {
     pub mem: Option<Mib>,
     /// The hosts of the pool a waiting run may be offered to.
     pub where_: Where,
-    /// Commands that must be found on the machine that takes the run.
+    /// What the machine that runs it must have, each a program's name or, with a space in it, a
+    /// command line that must succeed there ([`is_check`]).
     pub needs: Vec<String>,
+    /// `system = "any"`: a machine of another operating system may take the run too.
+    pub any_system: bool,
+    /// The variables that travel with a sent run.
+    pub env: Vec<String>,
+    /// The `.env*` files the command needs, by path from the repository's top; `None` when the
+    /// entry does not say.
+    pub env_files: Option<Vec<String>>,
     /// Run in that machine's workspace when the files of `prepare_key` changed.
     pub prepare: Option<String>,
     pub prepare_key: Vec<String>,
+}
+
+/// Whether one of an entry's `needs` is a command line, not a program's name.
+pub fn is_check(need: &str) -> bool {
+    need.contains(char::is_whitespace)
 }
 
 /// A label's `where`: it permits offering a run to those hosts, never pins it to one.
@@ -115,10 +128,24 @@ impl Needs {
             entry.where_ = where_(value).ok_or_else(|| bad("where", want.into()))?;
         }
         if let Some(value) = table.get("needs") {
-            let name = |n: &str| !n.is_empty() && !n.contains('/');
-            let names = strings(value, name);
-            entry.needs =
-                names.ok_or_else(|| bad("needs", "want a list of command names".into()))?;
+            let need = |n: &str| !n.trim().is_empty() && (is_check(n) || !n.contains('/'));
+            let want = "want a list of program names and command lines";
+            entry.needs = strings(value, need).ok_or_else(|| bad("needs", want.into()))?;
+        }
+        if let Some(value) = table.get("system") {
+            entry.any_system = match value.as_str() {
+                Some("any") => true,
+                Some("same") => false,
+                _ => return Err(bad("system", r#"want "same" or "any""#.into())),
+            };
+        }
+        if let Some(value) = table.get("env") {
+            let want = "want a list of variable names";
+            entry.env = strings(value, variable).ok_or_else(|| bad("env", want.into()))?;
+        }
+        if let Some(value) = table.get("env_files") {
+            let files = strings(value, inside).ok_or_else(|| bad("env_files", INSIDE.into()))?;
+            entry.env_files = Some(files);
         }
         if let Some(value) = table.get("prepare") {
             let line = value.as_str().filter(|s| !s.is_empty());
@@ -133,11 +160,8 @@ impl Needs {
             entry.prepare = Some(line.to_owned());
         }
         if let Some(value) = table.get("prepare_key") {
-            let inside =
-                |p: &str| !p.is_empty() && !p.starts_with('/') && !p.split('/').any(|c| c == "..");
-            let want = "want a list of paths inside the repository";
             entry.prepare_key =
-                strings(value, inside).ok_or_else(|| bad("prepare_key", want.into()))?;
+                strings(value, inside).ok_or_else(|| bad("prepare_key", INSIDE.into()))?;
         }
         Ok(Some(entry))
     }
@@ -162,6 +186,18 @@ fn where_(value: &toml::Value) -> Option<Where> {
             })
         }
     }
+}
+
+const INSIDE: &str = "want a list of paths inside the repository";
+
+fn inside(path: &str) -> bool {
+    !path.is_empty() && !path.starts_with('/') && !path.split('/').any(|c| c == "..")
+}
+
+/// Whether a shell could set a variable of this name.
+fn variable(name: &str) -> bool {
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    name.starts_with(|c: char| word(c) && !c.is_ascii_digit()) && name.chars().all(word)
 }
 
 /// A list of strings, each of which `ok` takes.
@@ -335,31 +371,41 @@ mem = 1
     }
 
     // The pool keys: `where` is "anywhere", "local", or a list of host names, empty for never;
-    // `needs` command names; `prepare` a command line; `prepare_key` paths inside the repository.
-    // Mutations: read `where = []` as anywhere → "d" red; accept a path above the repository in
-    // `prepare_key` → its bad row red.
+    // `needs` program names and command lines; `system` "same" or "any"; `env` variable names;
+    // `prepare` a command line; `prepare_key` and `env_files` paths inside the repository, an
+    // empty `env_files` told from none. Mutations: read `where = []` as anywhere → "d" red; accept
+    // a path above the repository → its bad rows red; a name of digits first in `env` → its bad
+    // row red; `env_files = []` as `None` → "d" red.
     #[test]
     fn pool_keys() {
         let needs = parse(
             r#"
 [needs."a"]
 where = "anywhere"
-needs = ["node", "npm"]
+needs = ["node", "test -d /opt/x"]
+system = "any"
+env = ["E2E_DEVICE", "_x1"]
+env_files = [".env.test", "web/.env"]
 prepare = "npm ci"
 prepare_key = ["package-lock.json", "sub/x.lock"]
 [needs."b"]
 where = ["alpha", "beta.local"]
 [needs."c"]
 where = "local"
+system = "same"
 [needs."d"]
 where = []
+env_files = []
 "#,
         )
         .unwrap();
         let strings = |s: &[&str]| s.iter().map(|&s| s.to_owned()).collect::<Vec<_>>();
         let a = Entry {
             where_: Where::Anywhere,
-            needs: strings(&["node", "npm"]),
+            needs: strings(&["node", "test -d /opt/x"]),
+            any_system: true,
+            env: strings(&["E2E_DEVICE", "_x1"]),
+            env_files: Some(strings(&[".env.test", "web/.env"])),
             prepare: Some("npm ci".into()),
             prepare_key: strings(&["package-lock.json", "sub/x.lock"]),
             ..Entry::default()
@@ -370,7 +416,11 @@ where = []
             ..Entry::default()
         };
         let got = ["a", "b", "c", "d"].map(|n| needs.lookup(&label(n)).unwrap().unwrap());
-        assert_eq!(got, [a, b, Entry::default(), Entry::default()]);
+        let d = Entry {
+            env_files: Some(vec![]),
+            ..Entry::default()
+        };
+        assert_eq!(got, [a, b, Entry::default(), d]);
         for key in [
             r#"where = "somewhere""#,
             "where = 1",
@@ -380,6 +430,16 @@ where = []
             "needs = [1]",
             r#"needs = [""]"#,
             r#"needs = ["bin/node"]"#,
+            r#"needs = [" "]"#,
+            r#"system = "linux""#,
+            "system = true",
+            r#"env = "A""#,
+            r#"env = ["1A"]"#,
+            r#"env = ["A=1"]"#,
+            r#"env = [""]"#,
+            r#"env_files = ["../.env"]"#,
+            r#"env_files = ["/x/.env"]"#,
+            "env_files = true",
             "prepare = 1",
             r#"prepare = """#,
             &format!("prepare = \"{}\"", "x".repeat(128 << 10)),

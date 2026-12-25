@@ -415,16 +415,22 @@ no_restart = true   # a stop round never lists this label's runs (section 23.5)
 
 [needs."npm test@proj"]
 where = "anywhere"           # the pool's peers this label's runs may be offered to (section 25)
-needs = ["node"]             # programs a peer must have
+needs = ["node", "docker info"]  # programs a machine must have, commands that must succeed there
+system = "any"               # a peer of another operating system may take it too
+env = ["E2E_DEVICE"]         # variables that travel with it
+env_files = []               # the .env* files it needs: none
 prepare = "npm ci"           # run in a peer's workspace when the files of prepare_key change
 prepare_key = ["package-lock.json"]
 ```
 
 Each key of `[needs]` is a label, matched exactly. An entry's `mem` is a size above
 0, and `no_restart` a boolean. `where` is `"anywhere"` (every host of `[pool.hosts]`), `"local"`
-(the default) or a list of those hosts' names, empty meaning `"local"`; `needs` a list of program
-names without `/`; `prepare` a command line that is not empty and under 128 KiB; `prepare_key` a list of paths inside
-the repository, relative to its top, with no `..`. A known key with another value makes the entry
+(the default) or a list of those hosts' names, empty meaning `"local"`; `needs` a list whose items
+are each a program's name without `/` or, with whitespace in it, a command line that a machine which may run the
+label must run with success; `system` is `"same"` (the default) or `"any"`; `env` a list of variable names, letters,
+digits and `_`, no digit first; `prepare` a command line that is not empty and under 128 KiB; `prepare_key` a list of paths inside
+the repository, relative to its top, with no `..`; `env_files` such a list too, of the `.env*` files the command needs,
+where an empty list says that it needs none and a missing key says nothing. A known key with another value makes the entry
 unreadable. A key the reader does not know is ignored. `mem` is the need of the command's own process tree on the
 host, a container command's included, which it makes an ordinary request (section 12.1); the memory
 its containers take inside Docker's VM is not counted.
