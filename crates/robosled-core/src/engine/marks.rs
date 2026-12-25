@@ -5,7 +5,7 @@ use std::time::Duration;
 use crate::engine::Engine;
 use crate::engine::decide::Clock;
 use crate::engine::errors::Refusal;
-use crate::spec::TicketId;
+use crate::spec::{Mib, TicketId};
 use crate::store::layout::Entry;
 use crate::store::side::hold_id;
 
@@ -29,10 +29,12 @@ pub enum Marked {
 
 impl Engine {
     /// Sets (`on`) or removes the mark `kind` of `target` in the section, entered within `bound`.
-    /// A mark is set only on a live ticket or a live hold. A removal takes the target's own mark
-    /// and, when the target names no live ticket or hold (a ticket admitted meanwhile), the mark
-    /// of every live hold of its run: the same pid, and the ticket's order key as its arrival.
-    /// Nothing live to mark, and nothing to remove, are refused.
+    /// A mark is set only on a live ticket or a live hold, a quiet one only on a hold whose command
+    /// runs in the budget: once it has ended, nothing removes the mark while a descendant keeps the
+    /// hold live. A removal takes the target's own mark and, when the target names no live ticket
+    /// or hold (a ticket admitted meanwhile), the mark of every live hold of its run: the same pid,
+    /// and the ticket's order key as its arrival. Nothing live to mark, and nothing to remove, are
+    /// refused.
     pub fn mark(
         &self,
         target: Target,
@@ -48,11 +50,19 @@ impl Engine {
         let id = target.0;
         let (sec, queue) = self.enter_verb(now, bound)?;
         let (holds, _) = sec.live_holds().map_err(Refusal::Strict)?;
-        let live = holds.iter().any(|h| hold_id(&h.name) == Some(id))
-            || queue.iter().any(|t| t.position > 0 && t.name.id == id);
+        let hold = holds.iter().find(|h| hold_id(&h.name) == Some(id));
+        let live = hold.is_some() || queue.iter().any(|t| t.position > 0 && t.name.id == id);
         if on {
             if !live {
                 return Err(Refusal::NotLive(id));
+            }
+            if let (MarkKind::Quiet, Some(b)) = (kind, hold.and_then(|h| h.body.as_ref())) {
+                if b.child_exited {
+                    return Err(Refusal::NotQuiet(id, "its command has ended"));
+                }
+                if b.need == Mib(0) {
+                    return Err(Refusal::NotQuiet(id, "it runs outside the budget"));
+                }
             }
             let already = sec.mark(e, &id).map_err(Refusal::Strict)?;
             return Ok(Marked::Set { already });
@@ -116,6 +126,33 @@ mod tests {
         }
         assert_eq!(ok(e.store().marks(Entry::Quiet)), [t]);
         assert_eq!(ok(e.store().marks(Entry::NoStop)), [live]);
+    }
+
+    /// A quiet mark is refused on a live hold whose command has ended, which a descendant may keep
+    /// live for long, and on one outside the budget; its removal and a no-stop mark are not.
+    /// Mutation: skip either test, and its row is marked.
+    #[test]
+    fn a_quiet_mark_needs_a_command_running_in_the_budget() {
+        let s = Scratch::new();
+        let e = engine(&s, "");
+        let (mut ended, outside) = (hold(0, 1), hold(1, 0));
+        ended.child_exited = true;
+        for (body, why) in [
+            (ended, "its command has ended"),
+            (outside, "it runs outside the budget"),
+        ] {
+            let sec = entered(e.store().enter(WAIT));
+            let (name, _lock) = ok(sec.publish_hold(&body));
+            let id = hold_id(&name).unwrap();
+            drop(sec);
+            let refused = format!("{} cannot be marked quiet: {why}", id.format());
+            assert_eq!(mark(&e, id, MarkKind::Quiet, true), Err(refused));
+            assert_eq!(ok(e.store().marks(Entry::Quiet)), []);
+            let set = Ok(Marked::Set { already: false });
+            assert_eq!(mark(&e, id, MarkKind::NoStop, true), set);
+            ok(entered(e.store().enter(WAIT)).mark(Entry::Quiet, &id));
+            assert_eq!(mark(&e, id, MarkKind::Quiet, false), Ok(Marked::Removed(1)));
+        }
     }
 
     /// A removal takes the target's own mark and, once its ticket was admitted, the mark of every

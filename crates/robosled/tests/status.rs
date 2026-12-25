@@ -17,6 +17,7 @@ use robosled_core::errors::StateError;
 use robosled_core::spec::{HoldName, Label, Mib, Pid, WallNs};
 use robosled_core::store::Store;
 use robosled_core::store::layout::Entry;
+use robosled_core::store::settings::Change;
 use robosled_core::store::side::hold_id;
 use robosled_core::wire::bodies::{Hold, Ticket};
 use robosled_core::wire::files::Cancel;
@@ -374,7 +375,7 @@ fn status_json_reserve_and_outside() {
     let s = Scratch::new("outside");
     let st = ok(Store::open(&s.state()));
     let sec = st.enter(Duration::from_secs(5)).ok().unwrap();
-    ok(sec.update_settings(|x| x.reserve_pct = 25));
+    ok(sec.update_settings(Change::ReservePct(25)));
     drop(sec);
     let headroom = [("ROBOSLED_TESTHOOK_HEADROOM_MIB", Path::new("1024"))];
     let json = || run(&s.state(), &["--json"], &headroom, Stdio::piped());
