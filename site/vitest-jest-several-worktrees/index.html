@@ -168,7 +168,7 @@
       <li><strong>Other heavy commands stand in the same queue:</strong> type checks, builds, other languages.</li>
       <li><strong>It goes by memory, not by CPU.</strong> Tests that check the clock can still fail when the cores are busy. In our run with 16 agents, six of Vue's tests did, with and without Robosled. For those, lower the workers too.</li>
     </ul>
-    <p>In that run, on a 16 GiB Mac, 30 of 160 checks failed without Robosled and none with it, those six tests counted apart. Eleven of the 30 were Vitest runs. <a href="https://github.com/robosled/robosled/blob/main/docs/measured.md">How it was measured</a>.</p>
+    <p>In that run, on a 16 GiB Mac, 30 of 160 checks failed without Robosled and none with it, those six tests counted separately. Eleven of the 30 were Vitest runs. <a href="https://github.com/robosled/robosled/blob/main/docs/measured.md">How it was measured</a>.</p>
     <p><a class="button primary" href="/#install">Install Robosled</a></p>
   </section>
 

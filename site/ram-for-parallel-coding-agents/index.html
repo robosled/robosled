@@ -118,7 +118,7 @@
       <li><strong>Each agent's own process.</strong> Claude Code <a href="https://code.claude.com/docs/en/setup">asks for a machine with 4 GB of RAM or more</a>. It <a href="https://code.claude.com/docs/en/troubleshooting">warns when one session's heap passes 2.5 GB</a>.</li>
       <li><strong>The heavy commands that run at the same time.</strong> This part is the one that surprises. Four agents may sit quietly for ten minutes, then all start the type check at once.</li>
     </ul>
-    <p>We measured real commands of public projects, each one alone:</p>
+    <p>We measured real commands from public projects, each one alone:</p>
     <div class="table">
     <table>
       <caption>Peak memory of one command with all its child processes, run alone. The first seven rows ran in WSL2 with 12 CPUs, the last two on a MacBook Air (M4, 16 GiB).</caption>
@@ -142,7 +142,7 @@
 
   <section aria-labelledby="freeze">
     <h2 id="freeze">Why the Mac freezes</h2>
-    <p>Test runners, compilers and type checkers size themselves for the whole machine, and none of them knows about the others. When the sum passes the memory, macOS compresses pages and then moves them to disk, which is called swap. Every program that needs such a page waits for the disk. The pointer stutters, the terminal stops answering, and tests hit their time limits although the code is fine.</p>
+    <p>Test runners, compilers and type checkers size themselves for the whole machine, and none of them knows about the others. When the sum exceeds the available memory, macOS compresses pages and then moves them to disk, which is called swap. Every program that needs such a page waits for the disk. The pointer stutters, the terminal stops answering, and tests hit their time limits although the code is fine.</p>
     <p>In our records, 16 agents each started one real check on a 16 GiB MacBook Air. macOS reported raised memory pressure for 256 to 525 seconds of every set, and swap grew by 2.2 to 4.6 GiB each time.</p>
   </section>
 
@@ -151,7 +151,7 @@
     <ol class="steps">
       <li>Close what you do not need. In Activity Monitor, open the Memory tab and note Memory Used and Swap Used.</li>
       <li>Run your heaviest command alone, and watch how far Memory Used rises. Do it once each for the type check, the test suite and the build.</li>
-      <li>Add the peaks of those that can overlap. If the sum passes the free memory, they will swap one day.</li>
+      <li>Add the peaks of those that can overlap. If the sum exceeds the free memory, they will swap one day.</li>
     </ol>
     <p>In a terminal, this shows how much swap is in use now:</p>
     <div class="code">
@@ -170,7 +170,7 @@
     </div>
     <p>On the same 16 GiB Mac, with the same 16 agents, in ten sets with it and ten without:</p>
     <ul class="plain">
-      <li>Without Robosled 30 of 160 checks failed, with it none did. Six of Vue's tests, which check the clock, are counted apart: they fail under CPU load either way.</li>
+      <li>Without Robosled 30 of 160 checks failed, with it none did. Six of Vue's tests, which check the clock, are counted separately: they fail under CPU load either way.</li>
       <li>With it, swap did not grow in any set and memory pressure never left normal.</li>
       <li>A set finished in less than half of the time at the median.</li>
     </ul>
