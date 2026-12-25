@@ -463,6 +463,8 @@ fn cancel_ends_a_sent_run() {
     within(Duration::from_secs(1), "the group's end", gone);
     assert_eq!(pids().lines().count(), 1);
 
+    // The same tree would be the same commit, which the peer has: no pack, and nothing slow.
+    std::fs::write(h.repo().join("new"), "").unwrap();
     slow_git(&h, "sleep 3");
     let run = shell(&h, "echo >> \"$0\"", "ran");
     until("the pack", || shown(&h).1[0]["id"].is_string());
