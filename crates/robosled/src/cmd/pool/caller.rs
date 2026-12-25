@@ -2,7 +2,9 @@
 //! from the run's waiting lines, with its beats, deadline and backoff; the confirm test that
 //! grants a peer's `ready`, and the prediction of the likely taker.
 
-use std::collections::{BTreeMap, BTreeSet};
+pub mod away;
+
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::{self, ErrorKind, PipeReader, PipeWriter, Read, Write};
@@ -22,6 +24,7 @@ use robosled_sys::spawn::{Child, Exit, Group, Search, SpawnSpec, set_nonblocking
 use serde_json::json;
 
 use super::corner::class;
+use super::offer::NO_ANSWER;
 use super::order;
 use super::send::{prepare_key, repo_id};
 use super::wire::{MarkReader, OfferRequest, POOL, PeerEvent, nonce};
@@ -42,6 +45,8 @@ pub(super) const BEAT_EVERY: Duration = Duration::from_secs(5);
 const TURN_READS: usize = 64;
 /// The longest the run skips a failed peer, after doubling from `backoff_s`.
 const BACKOFF_MAX: Duration = Duration::from_secs(600);
+/// Why a peer did not take a run whose `--timeout` ended.
+const NO_ROOM: &str = "no room within the --timeout";
 /// What a line about `[pool]` starts with.
 const IN_CONFIG: &str = "robosled: [pool] in config.toml";
 /// What a `prepare` that has never run on the peer is taken to last there.
@@ -151,7 +156,8 @@ pub fn predict(w_here: Option<Duration>, peers: &[(String, Option<u64>)]) -> Opt
 pub struct Kept {
     /// Per host: skipped until, and the next skip.
     backoff: BTreeMap<String, (Instant, Duration)>,
-    declined: BTreeSet<String>,
+    /// Each peer that will not take this run, and why.
+    declined: BTreeMap<String, String>,
     /// Each peer staged once by this run, with the stage's commit once its child ended with 0.
     staged: BTreeMap<String, Option<String>>,
     /// The run's `--timeout` end, from its first pool: a requeue does not extend it.
@@ -165,6 +171,11 @@ impl Kept {
         let next = self.backoff.get(name).map_or_else(first, |b| b.1);
         let skip = (now + next, (next * 2).min(BACKOFF_MAX));
         self.backoff.insert(name.to_owned(), skip);
+    }
+
+    /// Never offers this run to the host `name` again, for the reason `why`.
+    pub fn decline(&mut self, name: &str, why: String) {
+        self.declined.insert(name.to_owned(), why);
     }
 
     /// Forgets the commit staged on the host `name`, which did not take the run: its later
@@ -205,8 +216,10 @@ pub struct Session {
 /// What a session's turn ended with.
 enum Turn {
     Open,
-    /// It ended, was not answered in time, or could not be written: back off.
+    /// It ended, or could not be written: back off.
     Failed,
+    /// It is up, but has not answered the offer in time, or a check there gave no answer: back off.
+    Slow(String),
     /// The peer will not take this run, for the reason given.
     Declined(String),
 }
@@ -230,7 +243,12 @@ impl Session {
         for event in said {
             match event {
                 PeerEvent::Offer { missing, .. } if !missing.is_empty() => {
-                    return Turn::Declined(format!("missing {}", missing.join(", ")));
+                    let silent = |m: &String| m.ends_with(NO_ANSWER);
+                    let (silent, missing): (Vec<_>, Vec<_>) = missing.into_iter().partition(silent);
+                    return match missing.is_empty() {
+                        true => Turn::Slow(silent.join(", ")),
+                        false => Turn::Declined(format!("missing {}", missing.join(", "))),
+                    };
                 }
                 PeerEvent::Offer {
                     bases,
@@ -247,14 +265,20 @@ impl Session {
                     (self.exp_s, self.arrival, self.queued) = (exp_s, arrival, true);
                 }
                 ready @ PeerEvent::Ready { .. } => self.ready = Some(ready),
-                PeerEvent::Withdrawn { why } => return Turn::Declined(format!("withdrawn: {why}")),
+                PeerEvent::Withdrawn { why } => {
+                    return Turn::Declined(match why.as_str() {
+                        "timeout" => NO_ROOM.into(),
+                        "protocol" => "another version of Robosled there".into(),
+                        _ => format!("withdrawn: {why}"),
+                    });
+                }
             }
         }
         let late = !self.answered && now.duration_since(self.opened) >= OFFER_DEADLINE;
-        if ended || late {
-            Turn::Failed
-        } else {
-            Turn::Open
+        match (ended, late) {
+            (true, _) => Turn::Failed,
+            (_, true) => Turn::Slow("no answer to the offer".into()),
+            _ => Turn::Open,
         }
     }
 
@@ -423,13 +447,15 @@ impl<'a> Pool<'a> {
     }
 
     /// Opens a session to each host without one that has not declined and is not backed off;
-    /// with `again`, only to a host whose early `ready` the confirm test would now pass.
-    fn offer(&mut self, now: Instant, again: bool) {
+    /// with `again`, only to a host whose early `ready` the confirm test would now pass. Returns those
+    /// whose ssh did not start, backed off from.
+    fn offer(&mut self, now: Instant, again: bool) -> Vec<String> {
+        let mut unstarted = Vec::new();
         self.ask_order();
         for (name, host) in self.hosts.clone() {
             let name = name.as_str().to_owned();
             let backed_off = self.kept.backoff.get(&name).is_some_and(|b| now < b.0);
-            let declined = self.kept.declined.contains(&name);
+            let declined = self.kept.declined.contains_key(&name);
             let due = self.again.get(&name).is_some_and(|&at| now >= at);
             if self.sessions.contains_key(&name) || declined || backed_off || (again && !due) {
                 continue;
@@ -440,9 +466,13 @@ impl<'a> Pool<'a> {
                     self.sessions.insert(name.clone(), s);
                     self.fresh.push(name);
                 }
-                Err(_) => self.kept.back_off(&name, now),
+                Err(_) => {
+                    self.kept.back_off(&name, now);
+                    unstarted.push(name);
+                }
             }
         }
+        unstarted
     }
 
     /// Starts ssh to `host` with the request queued, its age counted from the first arrival.
@@ -504,9 +534,8 @@ impl<'a> Pool<'a> {
         }
     }
 
-    /// Each session's turn: one that failed is closed and backed off from; one declined is closed
-    /// and never offered again by this run, its reason said once.
-    fn serve(&mut self, now: Instant) {
+    /// Each session's turn: those that failed or were declined are taken out and returned.
+    fn turns(&mut self, now: Instant) -> Vec<(String, Session, Turn)> {
         let mut done = Vec::new();
         for (name, s) in &mut self.sessions {
             match s.turn(now) {
@@ -515,12 +544,19 @@ impl<'a> Pool<'a> {
                 turn => done.push((name.clone(), turn)),
             }
         }
-        for (name, turn) in done {
-            self.sessions.remove(&name);
+        let done = done.into_iter();
+        done.filter_map(|(name, turn)| self.sessions.remove(&name).map(|s| (name, s, turn)))
+            .collect()
+    }
+
+    /// Each session's turn: one that failed is backed off from; one declined is never offered again
+    /// by this run, its reason said once.
+    fn serve(&mut self, now: Instant) {
+        for (name, _, turn) in self.turns(now) {
             if let Turn::Declined(why) = turn {
                 // Peer to home, a caller bug there and no adversary: its text is escaped.
                 say::<()>(&format!("robosled: waiting here; {name}: {why}"));
-                self.kept.declined.insert(name);
+                self.kept.decline(&name, why);
             } else {
                 self.kept.back_off(&name, now);
             }

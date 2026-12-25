@@ -185,6 +185,11 @@ impl<'s> Record<'s> {
         self.emit(Event::Enqueue, &f);
     }
 
+    /// The attempt takes no ticket, as it cannot run here: its wait elsewhere is recorded by its end.
+    pub fn away(&mut self) {
+        (self.queued, self.t.at, self.t.reason) = (true, Some(self.start.mono), "away");
+    }
+
     /// After each step of the wait, with why it left the ticket waiting, `None` when it did not.
     pub fn stepped(&mut self, why: Option<WaitReason>) {
         self.charge();

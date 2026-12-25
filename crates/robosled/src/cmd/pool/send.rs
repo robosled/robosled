@@ -288,9 +288,9 @@ fn stage(io: &mut Io) -> Option<Exit> {
 /// How a run sent to a peer ended there.
 pub enum Sent {
     Exit(ExitStatus),
-    /// Lost before its command started there, refused, or its snapshot or pack failed here: back
-    /// in the queue at its first arrival, the host backed off.
-    Requeue,
+    /// Lost before its command started there, refused, or its snapshot or pack failed here, as the
+    /// text says: it waits again, at its first arrival.
+    Requeue(String),
 }
 
 /// Sends the run `t` took. Its snapshot and the thin pack against the peer's bases and the
@@ -301,7 +301,7 @@ pub enum Sent {
 /// From the pack's last byte until it returns, an away file shows the run sent, of `label`.
 pub fn go(mut t: Taken, label: &Label, corner: &Path, events: &mut EventLoop, io: &mut Io) -> Sent {
     let Some(stdin) = t.session.stdin.take() else {
-        return requeue(io, &t.host, false);
+        return requeue(&t.host, false);
     };
     let mut bases = std::mem::take(&mut t.session.bases);
     bases.extend(t.staged.take());
@@ -317,7 +317,7 @@ pub fn go(mut t: Taken, label: &Label, corner: &Path, events: &mut EventLoop, io
         Some((snap, pack, n))
     });
     let Some((snap, mut pack, n)) = built else {
-        return requeue(io, &t.host, true);
+        return requeue(&t.host, true);
     };
     let mut said = LEFT_SAID.lock().unwrap_or_else(PoisonError::into_inner);
     if *said != snap.left_out && !snap.left_out.is_empty() {
@@ -333,7 +333,7 @@ pub fn go(mut t: Taken, label: &Label, corner: &Path, events: &mut EventLoop, io
         .and_then(|()| to.write_all(&go_line(&snap.commit, n)))
         .and_then(|()| io::copy(&mut pack, &mut to));
     if written.is_err() {
-        return requeue(io, &t.host, false);
+        return requeue(&t.host, false);
     }
     let now = RealClock.now().wall.0;
     let waited = now.saturating_sub(t.first_arrival.0);
@@ -345,6 +345,7 @@ pub fn go(mut t: Taken, label: &Label, corner: &Path, events: &mut EventLoop, io
             label: String::from_utf8_lossy(label.as_bytes()).into_owned(),
             host: host.to_owned(),
             since_ns: now,
+            asking: false,
         },
     );
     let _ = io.err(&sent_line(host, &waited, n));
@@ -355,7 +356,7 @@ pub fn go(mut t: Taken, label: &Label, corner: &Path, events: &mut EventLoop, io
     match relay(&mut t.session, &stdin, events, io) {
         Err(sig) => Sent::Exit(ExitStatus::ChildSignal(sig)),
         Ok(Some(Verdict::Exit(n))) => Sent::Exit(ExitStatus::Child(n)),
-        Ok(Some(Verdict::Refused)) => requeue(io, host, false),
+        Ok(Some(Verdict::Refused)) => requeue(host, false),
         Ok(Some(Verdict::LostLease)) => lost(
             io,
             format!("{host} ended the run: no word from this machine for 30 s"),
@@ -387,10 +388,10 @@ pub fn go(mut t: Taken, label: &Label, corner: &Path, events: &mut EventLoop, io
 /// The file `corner/away/<pid>-<seq>` of a run sent, locked while it lives, removed when it is
 /// dropped. A file in `away/` whose lock is free, and that has a body, is a killed run's: the
 /// next one made removes it. An empty one may be another run's, made and not yet locked.
-struct Away(PathBuf, File);
+pub(super) struct Away(PathBuf, File);
 
 impl Away {
-    fn publish(corner: &Path, run: &SentRun) -> Option<Away> {
+    pub(super) fn publish(corner: &Path, run: &SentRun) -> Option<Away> {
         static SEQ: AtomicU32 = AtomicU32::new(0);
         let away = corner.join("away");
         fs::create_dir_all(&away).ok()?;
@@ -421,15 +422,12 @@ impl Drop for Away {
     }
 }
 
-/// The line of a run back in the queue: its snapshot or pack failed `here`, or `host` did not
-/// take it.
-fn requeue(io: &mut Io, host: &str, here: bool) -> Sent {
-    let why = match here {
+/// A run not sent after all: its snapshot or pack failed `here`, or `host` did not take it.
+fn requeue(host: &str, here: bool) -> Sent {
+    Sent::Requeue(match here {
         true => format!("the run's snapshot or pack for {host} failed here"),
         false => format!("{host} did not take the run"),
-    };
-    let _ = io.err(&format!("robosled: {why}; back in the queue here"));
-    Sent::Requeue
+    })
 }
 
 /// Writes an empty line on `to` at once and then every 5 s until `stop`; a failed write ends it.
