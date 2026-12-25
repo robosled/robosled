@@ -1516,7 +1516,7 @@ itself.
 | 75 | refusal (section 14), including giving up after 3 stops (section 24); `cancel`: the request was not published (no such waiting ticket, an ambiguous label, a state error, a format it does not implement, or the admission section held for longer than its bound); `start`: the request was not published, for the same reasons, while a run that does not answer within the wait is exit 0; `move`: nothing was moved, for the same reasons or because the ticket it is placed by is not waiting; `trim`: no request was written (no such live hold, a hold whose command has exited, no state directory yet, a state error, a format it does not implement, or the admission section held for longer than its bound), while a hold that reserves nothing, which has nothing to lower, and a run that does not answer within the wait are exit 0; `stop`: nothing was sent (no such live hold, a hold that is not `victim` or whose command has exited, a `pid` not known to be its run's process or a process table that cannot be read, a signal that fails because the process exited meanwhile or is not the user's, no state directory yet, a state error, or a format it does not implement); `watch`: the mode was not changed (no state directory yet, a state error, a format it does not implement, or the admission section held for longer than its bound); `memory`: the setting was not changed (a state error, a format it does not implement, or the admission section held for longer than its bound), while a configuration that is invalid after the change is exit 75 too, with the setting kept; `quiet` and `no-stop`: nothing was marked (no live ticket or hold with that id, a state error, a format it does not implement, or the admission section held for longer than its bound), and with `--off` no such mark was found on the id or on a live hold of its ticket's run; `doctor --clear`: the record is kept because `FORMAT` is malformed or names a format it does not implement; `doctor --reset`: nothing is removed because something is live (a hold, a ticket, a client inside the admission section) |
 | 64 | usage error, including `trim --to` with a SIZE above the need the hold asked (no request is written) and `memory` with anything but one whole percent from `0%` to `100%` |
 | 126 / 127 | the command is not executable / not found |
-| 69 | `run`: a run sent to a peer of its pool and lost after its pack's last byte: the session or the peer lost, its lease ended there, robosled there died, or `prepare` failed there (section 25.5); it is never run again |
+| 69 | `run`: a run sent to a peer of its pool and lost after its pack's last byte: the session or the peer lost, its lease ended there, robosled there died, or `prepare` failed there; a `--restart=yes` run goes back in the queue instead, but for `prepare` (section 25.5) |
 | 70 | internal error: something other than a state error, a refusal or a usage error stopped the command from running |
 | 3 | `status`: runs fail open, because degraded mode is recorded or a state error (an unusable directory, a malformed `FORMAT` or one naming a format this client does not implement, an invalid configuration) stands; `doctor`: degraded mode is recorded and nothing else is wrong |
 | 0 | `doctor --reset`: the reset went ahead, whatever the report after it finds |
@@ -2337,8 +2337,7 @@ a container command (section 5.4), with less than 1 s of `--timeout`, after a me
 24), when its label, its argv or a variable its label's `env` names is not UTF-8, with a variable in
 `--needs-env` that its label's `env` does not name, which it says, or outside a git work tree another
 machine can rebuild: one with a commit at `HEAD`, not shallow, without `.gitmodules` or an LFS filter in `.gitattributes`
-at its top, or with an `.env*` file or directory, in any letter case, that git does not track, ignored
-or not, a wholly ignored directory not looked into: it says which. Such a run waits as any other.
+at its top, or with an `.env*` file that would not travel (section 25.5). Such a run waits as any other.
 
 At each waiting line (section 22) where its position is at most 8, the run opens one **session** to
 each such peer that has none, has not declined the run and is not backed off. A session that
@@ -2436,7 +2435,7 @@ exits before `go` is `withdrawn` by its verdict's `<name>`, `state` without one.
 
 The home handles every `ready` between two steps of its wait. It compares waiting and running here with
 sending and running there. With `W` the run's expected wait here at its last step, 0 when unknown,
-`waited` the time since its first arrival, `d` the label's `d_s` there less its typical run time here (0
+`waited` the time since its first arrival less the time it was with peers it was lost with, `d` the label's `d_s` there less its typical run time here (0
 when either is unknown), and `ship` the time the peer took to answer the offer, plus, unless `ready` says
 `prepared` or the label has no `prepare`, `prepare_s` (120 s when null), the `ready` **passes** when
 `max(W, waited) > d + ship`: a run whose wait nobody can tell goes once it has waited as long as sending
@@ -2456,9 +2455,15 @@ While a thread beats, the home makes a **snapshot** of the working tree: a copy 
 `*.key`, `id_*` and `*.p12` at any depth, `write-tree`, and `commit-tree --no-gpg-sign -p HEAD`
 by `robosled <robosled@localhost>` dated `2000-01-01T00:00:00Z`, so that one tree on one `HEAD` is
 one commit. The user's index, stash and `HEAD` are untouched; the objects go into the repository.
-Ignored files stay here, and of those names only what the index has travels. The untracked ones stay
-in any letter case, with what is untracked in an `.env*` directory but not in one of another such
-name, and the report names them. The **pack** is
+Ignored files stay here, and of those names only what the index has travels, the untracked ones in any
+letter case. The report names what so differs there from the tree here: those untracked, those edited or
+deleted since they were staged, and an untracked repository inside the tree. It names no ignored file, and
+no file whose changes git was told not to look at (`skip-worktree`, `assume-unchanged`), which goes as staged.
+
+A tree with an `.env*` file or directory, in any letter case, that is not in `HEAD` as it is here (untracked,
+ignored, edited, or staged alone) makes no snapshot: the run stays here and says which. A directory ignored
+as a whole is not looked into. The home makes one snapshot in the background when the run's first waiting line
+would open a session, and opens none before it is there; the one at `go` looks again. The **pack** is
 `git pack-objects --revs --thin` of the snapshot less the bases this repository has: the whole
 history at a repository's first send, 0 bytes when the snapshot is a base. The home writes
 `go <commit> <n>` and the pack's `n` bytes.
@@ -2490,8 +2495,11 @@ is over 50,000,000 bytes, and a line for each 69. A failure before that byte, it
 put the run back in its queue at its first arrival, in the same attempt and under the same
 `--timeout` end, with the peer backed off as in section 25.1. After that byte a run
 that a stop round may restart, `--restart=yes` without the label's `no_restart`, goes back in the same
-way when the peer is lost, but is not offered to it again, and says so: its command may run twice, for up to the lease at once. Any other
-is never run again. A signal that ends a wait ends a sent run with 128 + its number, and closes the session.
+way when the peer is lost, but is not offered to it again, and says so. After `lost=lease` and `lost=worker`
+its command has ended there. Without a trailer the home first waits 40 s of wall clock, the lease, the
+grace after it (section 25.6) and 5 s, by when the peer has ended it; only a peer that slept meanwhile may go
+on with it for some seconds after it wakes. The time from `go` to its return is no part of its `--timeout`. Any
+other is never run again. A signal that ends a wait ends a sent run with 128 + its number, and closes the session.
 Until the run returns, `status` lists it as `sent` ([`docs/status-json.md`](docs/status-json.md)).
 
 ### 25.6 The lease
@@ -2533,8 +2541,8 @@ removes the stamp and runs `prepare` inside the reservation, writes a failure's 
 directory's `prepare-failed` and exits with it (`lost=prepare`), and stamps likewise after exit 0; then it
 `exec`s the command. `prepare` is never skipped over a half-made workspace, and `go` never waits
 for a lock. The key is the `git hash-object --stdin` id, in the home's repository, of `<class>\n`
-and the `git hash-object` ids of the `prepare_key` files, so that
-without `prepare_key` a workspace runs `prepare` once; with a file missing there is no key, and
+and the `git hash-object` ids of the `prepare_key` files, and the request's `env` when it has any, so that
+without `prepare_key` a workspace runs `prepare` once for each set of those variables' values; with a file missing there is no key, and
 `prepare` runs at every `go`. The class is `plain` without `prepare`,
 else 16 hex of the 64-bit FNV-1a of `prepare`.
 

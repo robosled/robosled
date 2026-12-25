@@ -13,9 +13,10 @@ memory for it instead of piling onto a machine that is already short; it goes th
 permission rules like any other command. robosled names the command by itself, so the offer carries
 no label.
 
-When `config.toml` names a pool, whose machines may run a waiting command, the offer also names the
-variables the command line sets, `PATH` aside (`--needs-env A,B`), and a `robosled run` without that
-option or `--where` is refused once for it: the run stays here unless its label sends them.
+A run whose label may go to another machine of a pool (`where` in `needs.toml`) leaves only when this
+hook has understood the whole line up to it: assignments, `export` and `cd`. The offer then names the
+variables they set, `PATH` aside (`--needs-env A,B`); with anything else before the run, or a line
+it cannot split, it says `--where local`. A `robosled run` with neither is refused once for it.
 
 `--restart=yes` declares the command safe to kill at any moment and to run again from scratch,
 which robosled does when memory runs short. Every shape must therefore be a test suite, a build
@@ -61,6 +62,7 @@ from typing import NamedTuple
 HERE = Path(__file__).resolve().parent
 DEFAULT_SHAPES = HERE / "shapes.json"
 CONFIG = Path(".config", "robosled", "config.toml")
+NEEDS = Path(".config", "robosled", "needs.toml")
 USER_SHAPES = Path(".config", "robosled", "claude-code-shapes.json")
 STATE = Path(".local", "state", "robosled-claude-code")
 KEEP_SECONDS = 7 * 24 * 3600
@@ -68,6 +70,8 @@ PREFIX = b"robosled run --restart=yes -- "
 
 _ASSIGNMENT = re.compile(rb"[A-Za-z_][A-Za-z0-9_]*=")
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_RUN = re.compile(rb"\brobosled[ \t]+run(?=[ \t])")
+_ANSWERED = re.compile(rb"--needs-env\b|--where[= ]local\b")
 _BLANK = b" \t"
 
 
@@ -289,24 +293,50 @@ def matches(values: list[str], shapes: tuple[Shape, ...]) -> bool:
     return False
 
 
-def _needs_env(names: list[str]) -> bytes:
-    """The option that keeps a run from a machine that would not have the variables `names`; `PATH`
-    is every machine's own, and robosled's never travel."""
-    kept = [n for n in dict.fromkeys(names) if n != "PATH" and not n.startswith("ROBOSLED_")]
-    return b"--needs-env " + ",".join(kept).encode("ascii") + b" " if kept else b""
+def leavers(home: Path) -> tuple[str, ...]:
+    """The labels whose runs may go to another machine: those of `needs.toml` with a `where` that is
+    not "local", none without a pool. An entry written in a way this does not read counts as the
+    label "", which is every run's."""
+    config, needs = home / CONFIG, home / NEEDS
+    if not config.exists() or "[pool" not in config.read_text(encoding="utf-8") or not needs.exists():
+        return ()
+    label, found = "", []
+    for line in needs.read_text(encoding="utf-8").splitlines():
+        if line.lstrip().startswith("["):
+            entry = re.fullmatch(r"""\s*\[needs\.(?:"([^"\\]*)"|'([^']*)')\]\s*(?:#.*)?""", line)
+            label = (entry[1] or entry[2] or "") if entry else ""
+        elif re.search(r"""\bwhere\b(?!\s*=\s*["']local["'])""", line.split("#")[0]):
+            found.append(label)
+    return tuple(found)
 
 
-def inserts(command: str, shapes: tuple[Shape, ...], pool: bool = False) -> list[tuple[int, bytes]] | None:
+def _may_leave(command: str, labels: tuple[str, ...]) -> bool:
+    """Whether a run in `command` could have one of `labels`: each word of the label, less the
+    repository after its `@`, is somewhere in it."""
+    return re.search(r"--where[= ]auto", command) is not None or any(
+        all(word in command for word in label.rsplit("@", 1)[0].split())
+        for label in labels
+    )
+
+
+def inserts(
+    command: str, shapes: tuple[Shape, ...], labels: tuple[str, ...] = ()
+) -> list[tuple[int, bytes]] | None:
     """What to insert and at which UTF-8 byte offset: `PREFIX` at the program word of each segment a
-    shape matches; with a `pool`, there and in a `robosled run` that says nothing of it, the
-    variables the command line sets. None when there is nothing to insert or the command cannot be
-    split."""
+    shape matches, and, for a run that could leave this machine, what keeps it from a machine
+    without the variables the line sets. It leaves only when the whole line before it is
+    understood: assignments, `export` and `cd`. Then the option names the variables; any doubt keeps
+    the run here. None when there is nothing to insert."""
     raw = command.encode("utf-8")
     segments = split_segments(raw)
+    leaves = _may_leave(command, labels)
     if segments is None:
-        return None
+        # Not even split: every run named in it stays, unless the line says where it goes.
+        doubts = [] if not leaves or _ANSWERED.search(raw) else _RUN.finditer(raw)
+        return [(run.end(), b" --where local") for run in doubts] or None
     found_at: list[tuple[int, bytes]] = []
     exported: list[str] = []
+    understood = True
     for segment in segments:
         found = words(raw, segment)
         index = program_index(raw, found)
@@ -314,21 +344,30 @@ def inserts(command: str, shapes: tuple[Shape, ...], pool: bool = False) -> list
         given = [word.value.split("=")[0] for word in found[:index]]
         if values[:1] in ([], ["export"]):
             names = given + [value.split("=")[0] for value in values[1:]]
-            exported += [name for name in names if _NAME.fullmatch(name)]
+            exported += names
+            understood = understood and all(_NAME.fullmatch(name) for name in names)
             continue
-        option = _needs_env(exported + given) if pool else b""
+        # `PATH` is every machine's own, and robosled's own variables never travel.
+        names = [n for n in dict.fromkeys(exported + given) if n != "PATH" and n[:9] != "ROBOSLED_"]
+        option = b"--needs-env " + ",".join(names).encode("ascii") if names else b""
+        option = option if understood else b"--where local"
+        text = raw[segment.start : segment.end]
+        run = _RUN.search(text)
+        ours = values[0].split("/")[-1] == "robosled" and values[1:2] == ["run"]
         if matches(values, shapes):
-            found_at.append((found[index].start, PREFIX[:-3] + option + PREFIX[-3:]))
-        elif option and values[:2] == ["robosled", "run"] and not any(
-            value.startswith(("--needs-env", "--where")) for value in values
-        ):
-            found_at.append((found[index + 1].end, b" " + option[:-1]))
+            kept = option + b" " if leaves and option else b""
+            found_at.append((found[index].start, PREFIX[:-3] + kept + PREFIX[-3:]))
+        elif run and leaves and not _ANSWERED.search(text.split(b" -- ")[0]):
+            option = option if ours else b"--where local"
+            if option:
+                found_at.append((segment.start + run.end(), b" " + option))
+        understood = understood and (ours or values[0] == "cd")
     return found_at or None
 
 
-def offer(command: str, shapes: tuple[Shape, ...], pool: bool = False) -> str | None:
+def offer(command: str, shapes: tuple[Shape, ...], labels: tuple[str, ...] = ()) -> str | None:
     """The command with what `inserts` finds inserted; None when that is nothing."""
-    at = inserts(command, shapes, pool)
+    at = inserts(command, shapes, labels)
     if at is None:
         return None
     offered = command.encode("utf-8")
@@ -393,14 +432,13 @@ def respond(stdin: str, home: Path, has_robosled: bool, caller: str = "") -> str
         user_shapes = home / USER_SHAPES
         own = user_shapes.exists()
         shapes = load_shapes(user_shapes if own else DEFAULT_SHAPES)
-        config = home / CONFIG
-        pool = config.exists() and "[pool" in config.read_text(encoding="utf-8")
-        at = inserts(command, shapes, pool)
+        labels = leavers(home)
+        at = inserts(command, shapes, labels)
         if at is None or refused_before(home / STATE, session, agent, command):
             return ""
-        offered = offer(command, shapes, pool)
+        offered = offer(command, shapes, labels)
         wraps = any(PREFIX[:-3] in text for _, text in at)
-        vetted = inserts(command, load_shapes(DEFAULT_SHAPES), pool) or []
+        vetted = inserts(command, load_shapes(DEFAULT_SHAPES), labels) or []
         unvetted = own and bool(set(at) - set(vetted))
     except Exception:  # noqa: BLE001 -- a nudge never blocks a command on its own failure
         return ""
@@ -420,6 +458,12 @@ def respond(stdin: str, home: Path, has_robosled: bool, caller: str = "") -> str
             "`--needs-env` names the variables this command line sets: the run then goes to another "
             "machine of the pool only if its label's `env` in needs.toml sends them all.\n"
         )
+    if any(b"--where local" in text for _, text in at):
+        how += (
+            "`--where local` keeps the run on this machine, since this line may set variables that "
+            "another one would not have. If it sets none, or you name them all with "
+            "`--needs-env A,B`, use that instead.\n"
+        )
     if unvetted:
         how += (
             "This command matched a shape of your own shape file, not one of robosled's "
@@ -428,7 +472,7 @@ def respond(stdin: str, home: Path, has_robosled: bool, caller: str = "") -> str
     why = (
         "several agents share this machine's memory, and this command is one of the heavy ones."
         if wraps
-        else "this run may go to another machine, which does not have the variables set here."
+        else "this run may go to another machine, without the variables set here."
     )
     reason = (
         f"robosled: {why} {how}"

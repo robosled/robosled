@@ -30,9 +30,9 @@ use crate::support::RealClock;
 
 /// A request that stops this long between two bytes ends the session; so does a home this long
 /// silent on the wall clock, which goes on while the machine sleeps: the lease.
-const SILENCE: Duration = Duration::from_secs(30);
+pub const SILENCE: Duration = Duration::from_secs(30);
 /// How long after the lease's SIGTERM the command's group gets SIGKILL.
-const GRACE: Duration = Duration::from_secs(5);
+pub const GRACE: Duration = Duration::from_secs(5);
 /// The argv before the command of a label with `prepare`, fixed when the offer is answered. It
 /// reads what `go` wrote in the run directory, named by `ROBOSLED_POOL_RUN_DIR`, which is set for
 /// it alone and unset before anything runs. Unless the workspace's stamp has the key, it removes

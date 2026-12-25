@@ -113,7 +113,13 @@ pub fn queued(
                 }
                 Sent::Lost(why) => {
                     let _ = io.err(&format!("robosled: {why}; back in the queue here"));
-                    kept.decline(&host);
+                    let away = at.elapsed();
+                    let f = Fields::default().with("host", &host);
+                    let f = f.with("took_s", away.as_secs_f64()).with("end", "lost");
+                    rec.emit(Event::Returned, &f);
+                    // The time it was away is no time it waited.
+                    kept.lost(&host, away);
+                    end = end.map(|end| after(end, away));
                     req.arrival = Some(first);
                 }
                 Sent::Requeue(why) => {

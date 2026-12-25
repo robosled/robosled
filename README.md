@@ -416,8 +416,9 @@ env = ["E2E_DEVICE"]           # variables that go with it
 system = "any"                 # a machine of another system may take it; "same" is the default
 ```
 
-A tree with a `.env*` file that git does not track, ignored or not, keeps its runs here, and the run says
-which. `system = "any"` accepts that tests which exist only on this system are skipped there.
+A tree with a `.env*` file that is not committed as it is here, whether ignored, new or edited, keeps its
+runs here, and the run says which. A directory that git ignores as a whole, a `node_modules`, is not searched
+for them, and a file hidden with `git update-index --skip-worktree` goes as committed, unsaid. `system = "any"` accepts that tests which exist only on this system are skipped there.
 
 One `config.toml` can serve every machine when it leaves `name` out, so that each machine takes
 its own host name: a host named as the machine reading it is left out.
@@ -433,8 +434,8 @@ or `podman`.
 changed after; the working tree as it is, committed or not, as a commit on `HEAD`; the command
 line, its label, `--mem`, what is left of `--timeout`, `needs`, `prepare` and the variables `env`
 names. **What does not:**
-ignored files, untracked secret-looking files (`.env*`, `.npmrc`, `.netrc`, `*.pem`, `*.key`,
-`id_*`, `*.p12`, in any letter case) and `.env*` directories, and the rest of the environment: the
+ignored files, secret-looking files (`.npmrc`, `.netrc`, `*.pem`, `*.key`, `id_*`, `*.p12`) that are new
+or edited, of which the last committed or staged version goes, and the rest of the environment: the
 command runs with the other machine's login environment, in a workspace of its own there. Ignored
 files the command makes there, a `node_modules`, stay in that workspace for the next run. A secret once
 committed travels with the history.
@@ -442,7 +443,7 @@ committed travels with the history.
 A sent run says `robosled: sent to alpha (waited 2m00s here)`, with the names of the variables that
 go with it, never their values, then passes on the command's output and exit status. Its last line on
 stderr says what a caller may have counted on and did not get: the secret-looking files that stayed
-here, and the files the command changed there, ignored ones aside, which are not brought back:
+here as they are now (no ignored ones), and the files the command changed there, ignored ones aside, which are not brought back:
 
 ```text
 robosled: ran on alpha (macos); stayed here: .npmrc; changed there, not brought back: src/a.snap
@@ -452,11 +453,13 @@ robosled: ran on alpha (macos); stayed here: .npmrc; changed there, not brought 
 label's `env` names them all. With a pool configured, the [agent hook](integrations/claude-code/README.md)
 offers it for the variables a command line sets.
 
- A pack over 50 MB adds its size to that line, since an unignored build directory
+A pack over 50 MB adds its size to the `sent to` line, since an unignored build directory
 travels too. `status` lists it here as `sent: npm test@proj to alpha (12s)`, and there as a job
 `from examplemac`. If the other machine cannot take it, or the send fails before its last byte, the
 run goes back into this queue at its place. After that, a lost machine or session, or a crash of
-Robosled there, sends a `--restart=yes` run back into this queue too, not to that machine again, and says so; any other run
+Robosled there, sends a `--restart=yes` run back into this queue too, not to that machine again, once its
+command there has ended: when the connection broke, that takes 40 s. Only a machine that slept meanwhile
+may go on with it for some seconds after it wakes. Any other run
 ends with **69** and a line that says which, and is never run twice. A failed `prepare` always ends
 with 69. A `robosled run` here that is stopped, asleep, or blocked for 30 s because its caller
 stopped reading its output loses its command there the same way. Each machine keeps the

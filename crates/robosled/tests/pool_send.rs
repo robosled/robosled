@@ -59,13 +59,18 @@ fn sent(name: &str, needs: &str, peer_needs: &str) -> (Home, Scratch) {
 
 /// A `git` first on `PATH` that runs `then` before each `pack-objects` it passes on.
 fn slow_git(h: &Home, then: &str) {
+    slow(h, "pack-objects", then);
+}
+
+/// A `git` first on `PATH` that runs `then` before each `what` it passes on.
+fn slow(h: &Home, what: &str, then: &str) {
     let mut real = std::process::Command::new("/bin/sh");
     let real = real.args(["-c", "command -v git"]).output().unwrap();
     let real = String::from_utf8(real.stdout).unwrap();
     let at = |name: &str| h.s.0.join(name).to_str().unwrap().to_owned();
     let then = then.replace("AT", &at(""));
     let git = format!(
-        "#!/bin/sh\ncase \" $* \" in *\" pack-objects \"*) {then};; esac\nexec '{}' \"$@\"\n",
+        "#!/bin/sh\ncase \" $* \" in *\" {what} \"*) {then};; esac\nexec '{}' \"$@\"\n",
         real.trim()
     );
     h.script("git", &git);
@@ -136,39 +141,55 @@ fn exit_passes_exactly() {
     assert_eq!(gos(&h), 5);
 }
 
-/// A tree with a `.env*` file that does not travel, ignored or not, keeps the run here and says
-/// which; one inside a wholly ignored directory, or committed, does not. Mutations: look at
-/// untracked files alone, and the ignored one is not seen; look into `node_modules`, and a
-/// package's own file keeps every run here.
-#[test]
-fn an_env_file_keeps_the_run_here() {
-    let (mut h, _peer) = sent("send-env-file", ANYWHERE, "");
-    let write = |name: &str, body: &str| {
+/// Files in the repository, made with their directories.
+fn write(h: &Home, files: &[(&str, &str)]) {
+    for (name, body) in files {
         let path = h.repo().join(name);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, body).unwrap();
-    };
-    write(".gitignore", ".env.local\nnode_modules/\n");
-    write("node_modules/p/.env", "");
-    write(".env.example", "");
-    let git = "git add .env.example && git -c user.name=t -c user.email=t@example.com \
-               -c commit.gpgsign=false commit -qm x";
+    }
+}
+
+/// `git` commands in the repository.
+fn git(h: &Home, commands: &str) {
+    let g = "git() { command git -c user.name=t -c user.email=t@example.com \
+             -c commit.gpgsign=false \"$@\"; }; set -e; ";
     let mut sh = std::process::Command::new("/bin/sh");
-    assert!(
-        sh.args(["-c", git])
-            .current_dir(h.repo())
-            .status()
-            .unwrap()
-            .success()
+    sh.args(["-c", &format!("{g}{commands}")]);
+    assert!(sh.current_dir(h.repo()).status().unwrap().success());
+}
+
+/// A tree whose `.env*` files are not all there as they are here keeps the run here and says
+/// which: ignored, untracked, edited or staged alone. One in a
+/// directory ignored as a whole, or committed as it is, does not. Mutations: look at untracked
+/// files alone; look into `node_modules`.
+#[test]
+fn an_env_file_keeps_the_run_here() {
+    let (mut h, _peer) = sent("send-env-file", ANYWHERE, "");
+    write(
+        &h,
+        &[
+            (".gitignore", ".env.local\nnode_modules/\n"),
+            ("node_modules/p/.env", ""),
+            (".env.example", "old"),
+        ],
     );
+    git(&h, "git add . && git commit -qm x");
     let run = h.wait("t", &OLD);
     assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
     assert_eq!(report(&run), "");
     let before = h.sessions(None);
-    write("web/.env.local", "");
-    write("api/.ENV.d/a", "");
+    let new = [
+        "api/.ENV.d/a",
+        "web/.env.local",
+        ".env.example",
+        ".env.staged",
+    ];
+    write(&h, &new.map(|name| (name, "new")));
+    git(&h, "git add .env.staged");
     let run = h.wait("t", &OLD);
-    let line = "robosled: this run stays here, with files that do not travel: api/.ENV.d, web/.env.local\n";
+    let line = "robosled: this run stays here: with files that do not travel: .env.example, \
+                .env.staged, api/.ENV.d, web/.env.local\n";
     until("the reason", || run.stderr().contains(line));
     std::thread::sleep(SETTLE);
     assert_eq!(h.sessions(None), before);
@@ -176,7 +197,46 @@ fn an_env_file_keeps_the_run_here() {
     assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
 }
 
-/// Output without a final newline, and a mark of another nonce, come back byte for byte.
+/// What runs there in its committed version, or not at all, is named: an edited key, a deleted
+/// `.npmrc`, a repository inside the tree. Mutation: name
+/// untracked files alone.
+#[test]
+fn what_differs_there_is_named() {
+    let (h, _peer) = sent("send-differs", ANYWHERE, "");
+    write(
+        &h,
+        &[("app.key", "old"), (".npmrc", "old"), ("same.key", "old")],
+    );
+    git(
+        &h,
+        "git add . && git commit -qm x && \
+         rm .npmrc && git init -q sub && cd sub && git commit -q --allow-empty -m y",
+    );
+    write(&h, &[("app.key", "new")]);
+    let run = shell(&h, "cat app.key .npmrc", "x");
+    assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
+    assert_eq!(stdout(&run), "oldold");
+    assert_eq!(report(&run), "; stayed here: .npmrc, app.key, sub/");
+}
+
+/// The look at the tree is no part of a start here, and holds up neither `--timeout` nor a signal.
+/// Mutation: look before the wait.
+#[test]
+fn a_slow_look_holds_nothing_up() {
+    let (mut h, _peer) = sent("send-slow-look", ANYWHERE, "");
+    slow(&h, "status", "touch 'ATlooked'; sleep 20");
+    let bound = Duration::from_secs(8);
+    let run = h.wait("t", &[&OLD[..], &["--timeout", "2s"]].concat());
+    assert_eq!(run.exited(bound), Some(75), "{}", run.stderr());
+    std::fs::remove_file(h.s.0.join("looked")).unwrap();
+    h.hold = None;
+    let run = h.wait("t", &["--mem", "100M"]);
+    assert_eq!(run.exited(bound), Some(0), "{}", run.stderr());
+    assert!(!h.s.0.join("looked").exists());
+}
+
+/// Output without a final newline, and a mark of another nonce, come back byte for byte; the report
+/// starts a line of its own even where both streams go to one pipe.
 #[test]
 fn bytes_pass_exactly() {
     let (h, _peer) = sent("send-bytes", ANYWHERE, "");
@@ -189,7 +249,7 @@ fn bytes_pass_exactly() {
     let err = run.stderr();
     let ours = err.split_once(" here)\n").unwrap().1;
     assert!(
-        ours.starts_with(&format!("c{forged}robosled: ran on ")),
+        ours.starts_with(&format!("c{forged}\nrobosled: ran on ")),
         "{err:?}"
     );
 }
@@ -277,23 +337,40 @@ fn the_system_is_asked_for_unless_any() {
 }
 
 /// `alpha` lost mid-run: a run that may be stopped and run again is back in the queue here, says
-/// so, is not offered to `alpha` again, whose copy may still run, and runs here once there is room.
-/// Mutations: 69 for it too; back off from `alpha` only.
+/// so, is not offered to `alpha` again and runs here once there is room; the time it was away is
+/// none of its `--timeout`. It is back at once when `alpha` said that its copy has ended, else only
+/// when `alpha` must have ended it. Mutations: 69 for it too; back off from `alpha` only; back at
+/// once always; the `--timeout` goes on meanwhile.
 #[test]
 fn a_repeatable_run_lost_there_runs_here() {
-    let (mut h, _peer) = sent("send-lost-again", ANYWHERE, "");
-    let run = shell(&h, "echo started; [ -e \"$0\" ] || sleep 2", "again");
-    until("started", || stdout(&run).starts_with("started"));
-    std::fs::write(h.marker("again").0, "").unwrap();
-    h.s.readings("BackoffS 1\nLineS 1\n");
-    assert!(kill("-KILL", &h.record("alpha", 0, "serve")));
-    until("the queue here", || {
-        run.stderr().contains("; back in the queue here\n")
-    });
-    std::thread::sleep(2 * SETTLE);
-    h.hold = None;
-    assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
-    assert_eq!((stdout(&run).as_str(), gos(&h)), ("started\nstarted\n", 1));
+    for said in [true, false] {
+        let (mut h, peer) = sent("send-lost-again", ANYWHERE, "");
+        let again = h.marker("again").0;
+        let script = "echo started; [ -e \"$0\" ] || sleep 2";
+        let flags = ["--timeout", "8s", "--", "/bin/sh", "-c", script, &again];
+        let run = h.wait("t", &[&OLD[..], &flags].concat());
+        until("started", || stdout(&run).starts_with("started"));
+        std::fs::write(&again, "").unwrap();
+        h.s.readings("BackoffS 1\nLineS 1\n");
+        let back = || run.stderr().contains("; back in the queue here\n");
+        if said {
+            let proxy = peer.hold_of("t").unwrap().1.pid.get().to_string();
+            assert!(kill("-KILL", &proxy));
+        } else {
+            assert!(kill("-KILL", &h.record("alpha", 0, "serve")));
+            until("the wait", || {
+                run.stderr().contains("; waiting 40 s for its copy there")
+            });
+            std::thread::sleep(4 * SETTLE);
+            assert!(!back(), "{}", run.stderr());
+            h.s.hook("realtime-offset", "41s");
+        }
+        until("the queue here", back);
+        std::thread::sleep(2 * SETTLE);
+        h.hold = None;
+        assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
+        assert_eq!((stdout(&run).as_str(), gos(&h)), ("started\nstarted\n", 1));
+    }
 }
 
 /// A command that leaves `sleep 60` holding the session's stderr: the run ends within 2 s of

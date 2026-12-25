@@ -54,8 +54,9 @@ boundary and does not enforce anything.
   once committed travels with the history. What is untracked in an `.env*` directory stays too, but a
   directory of another such name, `id_map/` or `certs.pem/`, travels like any other. Of the
   environment only the variables that the label's `env` in `needs.toml` names travel, on the session's
-  stdin and into the command's environment there, never into an argument list or a file; Robosled
-  prints their names alone. `ssh` gets `HOME`, `USER`, `PATH` and `SSH_AUTH_SOCK` alone, with agent and
+  stdin and into the command's environment there, never into an argument list; Robosled
+  prints their names alone. On this machine they pass through a file without a name in the state directory
+  while a workspace is prepared ahead, and a hash of them is in the key that the peer keeps with a workspace. `ssh` gets `HOME`, `USER`, `PATH` and `SSH_AUTH_SOCK` alone, with agent and
   port forwarding off, and the command runs in the peer's login environment. Opting in is a default, not a control: it lives in the configuration
   directory, which a cloned repository cannot write, and an agent with a shell can run `ssh` itself.
 

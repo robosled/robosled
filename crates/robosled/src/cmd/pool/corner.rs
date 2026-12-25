@@ -16,7 +16,7 @@ use super::wire::{Changed, nonce, valid_id};
 use crate::support;
 
 /// The most changed files a run names.
-const NAMED: usize = 20;
+pub const NAMED: usize = 20;
 const DAY: u64 = 86_400;
 /// Unused this long, a workspace is removed; a repository, with its workspaces, after `REPO_AGE`.
 const WORKSPACE_AGE: Duration = Duration::from_secs(7 * DAY);

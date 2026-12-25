@@ -20,8 +20,7 @@ use serde_json::{Value, json};
 /// `status`, 0 without one.
 const SSH: &str = "#!/bin/sh\nd=$(dirname \"$0\")\ncat > \"$d/stdin\"\nexit \"$(cat \"$d/status\" 2>/dev/null || echo 0)\"\n";
 /// The names a snapshot leaves on this machine, at the top and deeper, in git's order.
-const SECRETS: &str = ".ENV.Prod .env .env.local .envs/prod/db .netrc .npmrc KEY.PEM a/.env.prod \
-                       a/.netrc a/b/.npmrc a/b/id_ed25519.pub a/b/x.pem a/x.key a/x.p12 id_rsa \
+const SECRETS: &str = ".netrc .npmrc KEY.PEM a/.netrc a/b/.npmrc a/b/id_ed25519.pub a/b/x.pem a/x.key a/x.p12 id_rsa \
                        x.key x.pem";
 
 /// A home whose `ssh` is the stand-in.
@@ -140,19 +139,16 @@ fn snapshot_leaves_index_and_head() {
     assert_eq!(files(&r, &s.commit), ".gitignore\na\nd/new");
 }
 
-/// Each secret-looking name, at the top and deeper, in any case, what is in an `.env*` directory,
-/// and an ignored one stay here, and a name that only looks alike travels. Mutations: drop the
-/// excludes; drop `icase`; drop the directories' pattern.
+/// Each secret-looking name, at the top and deeper, in any case, and an ignored one stay here, and a
+/// name that only looks alike travels; a tree with an `.env*` file is not sent at all. Mutations:
+/// drop the excludes; mind the case of an untracked name.
 #[test]
 fn secret_names_left_out_and_named() {
     let h = home("secrets");
     let r = h.repo();
     let alike = [("env.txt", ""), ("a/monkey.js", ""), ("a/key.pem.txt", "")];
     write(&r, &alike);
-    write(
-        &r,
-        &[(".gitignore", ".env.ignored\n"), (".env.ignored", "")],
-    );
+    write(&r, &[(".gitignore", "ignored.key\n"), ("ignored.key", "")]);
     let named: Vec<_> = SECRETS.split_whitespace().collect();
     write(
         &r,
@@ -165,6 +161,9 @@ fn secret_names_left_out_and_named() {
     assert_eq!(code, 0, "{err}");
     let tree = files(&r, &shipped.unwrap().commit);
     assert_eq!(tree, ".gitignore\na/key.pem.txt\na/monkey.js\nenv.txt");
+    write(&r, &[("a/.envs/prod/db", "secret")]);
+    std::fs::remove_file(h.shim.join("stdin")).unwrap();
+    assert_eq!(stage(&h, &r, &[]).0, 70);
 }
 
 /// Names of over 1 MiB in all are left out as a few are, and the run is still sent. Mutation: bound
@@ -231,6 +230,26 @@ fn linked_worktrees_share_repo_id() {
     assert_eq!(main["key"], linked["key"]);
     write(&wt, &[("k.lock", "2")]);
     assert_ne!(offered(2, &wt)["key"], main["key"]);
+}
+
+/// The `prepare` key changes with a variable that travels, which `prepare` may read. Mutation: make
+/// it of the files alone, and what was made with the old value stays.
+#[test]
+fn prepare_key_knows_the_variables() {
+    let needs = "[needs.\"t\"]\nwhere = \"anywhere\"\nprepare = \"true\"\nenv = [\"NAMED\"]\n";
+    let mut h = Home::new("key-env", ALPHA, needs, true);
+    let mut keys = Vec::new();
+    for (n, value) in ["one", "one", "two"].into_iter().enumerate() {
+        h.env = vec![("NAMED", value)];
+        let _run = h.wait("t", &[]);
+        until("the offer", || !h.record("alpha", n, "req").is_empty());
+        let request: Value = serde_json::from_str(&h.record("alpha", n, "req")).unwrap();
+        keys.push(request["key"].clone());
+    }
+    assert!(
+        keys[0].is_string() && keys[0] == keys[1] && keys[1] != keys[2],
+        "{keys:?}"
+    );
 }
 
 /// A shallow clone, an unborn `HEAD` and submodules are not sent: 70, and no ssh.

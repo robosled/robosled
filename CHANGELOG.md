@@ -22,14 +22,15 @@ release could change anything, and this file says what it changed.
 - A run sent to another machine of the pool ends with a line on stderr that says where it ran, which
   secret-looking files stayed here, and which files the command changed there.
 - The variables that a label's `env` in `needs.toml` names travel with its runs. `run --needs-env A,B`
-  keeps a run here unless its label's `env` names them all, and with a pool configured the agent hook
-  offers it for the variables a command line sets.
+  keeps a run here unless its label's `env` names them all, and the agent hook offers it
+  for the variables a command line sets, or `--where local` when it cannot tell, for labels that may go.
 
 ### Changed
 
-- A tree with a `.env*` file that git does not track keeps its runs here, and the run says which.
+- A tree with a `.env*` file that is not committed as it is here keeps its runs here, and the run says which.
 - A run goes to a machine of another operating system only when its label says `system = "any"`.
-- A `--restart=yes` run whose machine is lost goes back into the queue here, where it ended with 69.
+- A `--restart=yes` run whose machine is lost goes back into the queue here, where it ended with 69, once
+  its command there has ended.
 - The pool's protocol is 3: machines of one pool need the same version of it.
 
 ### Changed
