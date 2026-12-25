@@ -4,11 +4,13 @@
 //! the session carries the command's output, then the end mark and the trailer with the verdict.
 //! A stage session checks a snapshot out and leaves its `prepare` running on its own.
 
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::{self, PipeReader, PipeWriter, Read, Write};
 use std::os::fd::AsFd;
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -21,7 +23,7 @@ use robosled_sys::spawn::{Child, Exit, Group, Search, SpawnSpec, kill_group};
 use serde_json::{Value, json};
 
 use super::caller::OFFER_DEADLINE;
-use super::corner::{Corner, RunDir, Want, Workspace, class};
+use super::corner::{Corner, RunDir, Want, Workspace, class, clear};
 use super::offer::answer_offer;
 use super::wire::{LINE_MAX, OfferRequest, POOL, PeerEvent, Verdict, end_mark, marked, valid_id};
 use crate::cmd::run::signals::SIGTERM;
@@ -33,18 +35,30 @@ use crate::support::RealClock;
 pub const SILENCE: Duration = Duration::from_secs(30);
 /// How long after the lease's SIGTERM the command's group gets SIGKILL.
 pub const GRACE: Duration = Duration::from_secs(5);
-/// The argv before the command of a label with `prepare`, fixed when the offer is answered. It
+/// The argv before the command of a label with `prepare` or `.env` files, fixed when the offer is answered. It
 /// reads what `go` wrote in the run directory, named by `ROBOSLED_POOL_RUN_DIR`, which is set for
 /// it alone and unset before anything runs. Unless the workspace's stamp has the key, it removes
 /// the stamp, runs `prepare` (a failure is written to `prepare-failed` and is its exit) and
-/// stamps after exit 0, the seconds it took behind the key; then it `exec`s the command.
+/// stamps after exit 0, the seconds it took behind the key; then it puts
+/// the `.env` files into the tree, where no link leads them out and `prepare` never finds them, not
+/// in a restart either, and `exec`s the command.
 const GO_WRAPPER: &str = r#"r=$ROBOSLED_POOL_RUN_DIR; unset ROBOSLED_POOL_RUN_DIR
+t=$(cat "$r/tree" 2>/dev/null)
+if [ -e "$r/prepare" ]; then
 k=$(cat "$r/key") s=$(cat "$r/stamp")
 h=$(cat "$s" 2>/dev/null)
 if [ -z "$k" ] || [ "${h%% *}" != "$k" ]; then
   rm -f "$s"; b=$(date +%s)
   "${SHELL:-/bin/sh}" -c "$(cat "$r/prepare")" || { e=$?; echo $e > "$r/prepare-failed"; exit $e; }
   echo "$k $(($(date +%s) - b))" > "$s"
+fi
+fi
+if [ -n "$t" ]; then
+  rm -f "$r/prepare"
+  { tar -C "$r/files" -cf - . || : > "$r/verdict"; } | tar -C "$t" -xpf - || : > "$r/verdict"
+  if [ -e "$r/verdict" ] || [ ! -d "$r" ]; then
+    echo "robosled: cannot put the .env files there" >&2; exit 70
+  fi
 fi
 exec "$@""#;
 /// The command of a stage's `prepare`, given the key, the stamp's path and `prepare`, in the tree
@@ -141,7 +155,8 @@ fn offered(
     };
     let key = req.key.as_deref();
     let class = class(req.prepare.as_deref());
-    let prepared = || key.is_some_and(|key| corner.prepared(&req.repo, &class, key));
+    let prepared =
+        || !req.env_files && key.is_some_and(|key| corner.prepared(&req.repo, &class, key));
     let mut reports = Reports {
         from: Some(from),
         line: Vec::new(),
@@ -185,30 +200,61 @@ fn setup(
     go: &[u8],
     (left, run): (Option<u64>, &Path),
 ) -> io::Result<(Workspace, Vec<u8>)> {
-    let (ws, _) = workspace((req, corner), input, go)?;
+    let own = req.env_files.then_some(run);
+    let (ws, _) = workspace((req, corner), input, go, own)?;
     if let Some(prepare) = &req.prepare {
         // None of it is secret: the key is a digest of `prepare`'s inputs.
         std::fs::write(run.join("prepare"), prepare)?;
         std::fs::write(run.join("key"), req.key.as_deref().unwrap_or_default())?;
         std::fs::write(run.join("stamp"), ws.stamp.as_os_str().as_bytes())?;
     }
+    let files = go.split(|&b| b == b' ').nth(2).unwrap_or(b"0");
+    let files = std::str::from_utf8(files).map_or(None, |n| n.parse().ok());
+    env_files(input, files.ok_or(io::ErrorKind::InvalidInput)?, &ws, run)?;
     let dir = serde_json::to_value(ws.tree.join(&req.subdir))?;
     let tmp = serde_json::to_value(&ws.tmp)?;
     let line = json!({"dir": dir, "tmpdir": tmp, "timeout_s": left});
     Ok((ws, format!("{line}\n").into_bytes()))
 }
 
+/// Reads the `n` bytes of `.env` files and leaves them in the run directory `run` for `GO_WRAPPER`, for
+/// the owner only; the workspace `ws` does not report them as changed there.
+fn env_files(input: &mut Input, n: u64, ws: &Workspace, run: &Path) -> io::Result<()> {
+    if n == 0 {
+        return Ok(());
+    }
+    let mut json = Vec::new();
+    input.take(n.min(LINE_MAX as u64)).read_to_end(&mut json)?;
+    let files: BTreeMap<String, String> =
+        serde_json::from_slice(&json).map_err(|_| io::ErrorKind::InvalidData)?;
+    let unsaid: String = files.keys().map(|name| format!("/{name}\n")).collect();
+    // git's own templates make `info/`, and a machine may have none.
+    let info = ws.tree.join(".git/info");
+    std::fs::create_dir_all(&info)?;
+    std::fs::write(info.join("exclude"), unsaid)?;
+    std::fs::write(run.join("tree"), ws.tree.as_os_str().as_bytes())?;
+    for (name, text) in &files {
+        let at = run.join("files").join(name);
+        std::fs::create_dir_all(at.parent().unwrap_or(run))?;
+        let mut new = File::options();
+        let mut file = new.write(true).create_new(true).mode(0o600).open(at)?;
+        file.write_all(text.as_bytes())?;
+    }
+    Ok(())
+}
+
 /// For `<commit> <n>`, the pack of its `n` bytes in the store, and a workspace of the run's class
 /// checked out at the commit, the one `take` prefers for the key and the commit's tree; and the
-/// tree.
+/// tree. With `own`, the run directory, it is one in there.
 fn workspace(
     (req, corner): (&OfferRequest, &Corner),
     input: &mut Input,
     words: &[u8],
+    own: Option<&Path>,
 ) -> io::Result<(Workspace, String)> {
     let words = String::from_utf8_lossy(words);
     let (commit, n) = match words.split(' ').collect::<Vec<_>>()[..] {
-        [commit, n] if valid_id(commit) => (commit, n.parse().map_err(io::Error::other)?),
+        [commit, n, ..] if valid_id(commit) => (commit, n.parse().map_err(io::Error::other)?),
         _ => return Err(io::ErrorKind::InvalidInput.into()),
     };
     let store = corner.store(&req.repo)?;
@@ -218,7 +264,10 @@ fn workspace(
         key: req.key.as_deref(),
         tree: Some(&tree),
     };
-    let ws = corner.take(&req.repo, &class(req.prepare.as_deref()), want)?;
+    let ws = match own {
+        Some(run) => Workspace::own(run)?,
+        None => corner.take(&req.repo, &class(req.prepare.as_deref()), want)?,
+    };
     ws.checkout(&store, commit)?;
     Ok((ws, tree))
 }
@@ -240,7 +289,7 @@ fn stage(
     let words = line
         .strip_prefix(b"pack ")
         .ok_or(io::ErrorKind::InvalidInput)?;
-    let (ws, tree) = workspace((req, corner), input, words)?;
+    let (ws, tree) = workspace((req, corner), input, words, None)?;
     let due = req
         .key
         .as_ref()
@@ -324,7 +373,14 @@ fn went(
         },
         _ => Verdict::LostWorker,
     };
-    drop((ws, run));
+    drop(ws);
+    if let Err(e) = clear(&run.path) {
+        let at = run.path.display();
+        let _ = io.err(&format!(
+            "robosled: pool: cannot delete {at}, its next session tries again: {e}"
+        ));
+    }
+    drop(run);
     let text = |mark: Vec<u8>| String::from_utf8_lossy(&mark).trim_end().to_owned();
     let _ = io.out(&text(end_mark(nonce)));
     let _ = io.err(&text(verdict.trailer(nonce)));
@@ -354,7 +410,7 @@ fn proxy(req: &OfferRequest, run: &Path) -> io::Result<(Child, PipeReader, PipeW
     args.extend(req.timeout_s.map(|s| format!("--timeout={s}s").into()));
     args.extend(["--label", &req.label, "--"].map(OsString::from));
     let mut env = environment(req);
-    if req.prepare.is_some() {
+    if req.prepare.is_some() || req.env_files {
         args.extend(["/bin/sh", "-c", GO_WRAPPER, "sh"].map(OsString::from));
         env.push(("ROBOSLED_POOL_RUN_DIR".into(), run.into()));
     }

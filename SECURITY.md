@@ -42,6 +42,13 @@ boundary and does not enforce anything.
   filesystems are not host-local, and a second user's processes are not part of the budget.
   robosled refuses a state directory on a network, FUSE or VM-shared filesystem (NFS, SMB, AFP,
   WebDAV, macFUSE, 9p, vboxsf, Ceph, AFS). Multi-user hosts are not supported.
+- **A pool sends `.env` files only where its owner allows.** A label's `env_files` names exact files, and `[pool]
+  env_files_to` the machines that may get them; both are in the configuration directory, which a cloned repository cannot
+  write. They travel over `ssh` outside git, are readable there by the user `ssh` logs in as, and so by anything that runs as that
+  user, and are deleted with the run's workspace when it ends, or after a crash at the next session there. Deleting does not
+  erase the disk, and what the command itself prints or writes elsewhere is its own. It is meant for development and test
+  values between machines of one owner with disk encryption, not for production keys: after a crash the files stay on the
+  other disk until the next session there, which may be long.
 - **A pool runs what its owner's machines send.** With `[pool]` naming other machines, a run whose
   label's `where` or `--where auto` lets it go is sent over `ssh`, as the user `ssh` logs in as
   there, and `robosled pool-serve` there runs what the session asks: the command, and the label's

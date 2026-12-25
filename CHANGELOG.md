@@ -22,6 +22,10 @@ release could change anything, and this file says what it changed.
 - The variables that a label's `env` in `needs.toml` names travel with its runs. `run --needs-env A,B`
   keeps a run here unless its label's `env` names them all. For a label whose runs may leave, the agent
   hook adds it for the variables a command line sets, or `--where local` when it cannot tell.
+- The `.env` files that a label's `env_files` in `needs.toml` names travel with its runs, to the machines
+  that `env_files_to` of `[pool]` names and no other, and are deleted there with the run's workspace
+  ([`PROTOCOL.md` section 25.9](PROTOCOL.md#259-env-files)). Meant for development and test values, not for
+  production keys.
 - In a Linux virtual machine Robosled can count the memory its host uses: a program on the host writes
   two figures to `/run/robosled/host-memory`, and while they are at most 3 minutes old the machine's
   memory, the free memory and the reserve are the host's
@@ -42,7 +46,9 @@ release could change anything, and this file says what it changed.
   the pack is not counted.
 - Of several machines that would take a run, the first in the machine order of
   [shuntman](https://github.com/shuntman/shuntman) gets it (`shuntman order`).
-- A tree with a `.env*` file that is not committed as it is here keeps its runs here, and the run says which.
+- A tree with a `.env*` file that is not committed as it is here keeps its runs here, and the run says
+  which. For a label with `env_files`, even an empty list, an untracked or ignored one no longer does; one
+  that is staged, edited or deleted still does.
 - A run goes to a machine of another operating system only when its label says `system = "any"`.
 - A `--restart=yes` run whose machine is lost goes back into the queue here once its command there has
   ended. It ended with 69.
@@ -68,6 +74,7 @@ release could change anything, and this file says what it changed.
   finished, and no longer names another job of the same process.
 - `robosled watch` and `robosled memory` keep the other setting in the file when they cannot read its
   value, where they dropped it.
+- On Linux an input/output error is reported in the system's own words, "I/O error". It said "i/O error".
 
 ## v1.0.4 (2026-12-24)
 

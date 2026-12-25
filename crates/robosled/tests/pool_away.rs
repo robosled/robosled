@@ -337,6 +337,40 @@ fn a_run_away_is_seen_and_ends() {
     logged("refused");
 }
 
+/// A run that this machine cannot take and whose `.env` files no machine may get is refused, and one
+/// machine that may not get them is named and not asked. Mutation: let such a run wait here.
+#[test]
+fn env_files_that_nobody_may_get_refuse() {
+    for (to, why) in [
+        (
+            "",
+            "it may not leave: no machine may get its .env files (env_files_to)",
+        ),
+        (
+            "beta",
+            "alpha: may not get .env files (env_files_to); beta: missing node",
+        ),
+    ] {
+        let to = if to.is_empty() {
+            "[]".into()
+        } else {
+            format!("[\"{to}\"]")
+        };
+        let pool = POOL.replacen('\n', &format!("\nenv_files_to = {to}\n"), 1);
+        let needs = r#""test -d /no-such-dir", "no-such-program""#;
+        let needs = format!("{ANYWHERE}env_files = [\".env\"]\nneeds = [{needs}]\n");
+        let h = Home::new("away-env", &pool, &needs, false);
+        h.s.readings(&calm(0));
+        h.set(
+            "beta",
+            "answer",
+            r#"{"ev":"offer","missing":["node"],"bases":[],"prepared":false,"system":"x"}"#,
+        );
+        refused(&h, &[], &h.marker("ran").0, why);
+        assert_eq!(h.sessions(Some("alpha")), 0);
+    }
+}
+
 /// A run that asks the other machines is cancelled by the id `status` shows: it ends as a waiting
 /// one does, and its session with it. Mutation: do not look for the cancel while asking.
 #[test]
