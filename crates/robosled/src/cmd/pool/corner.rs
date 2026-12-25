@@ -221,6 +221,7 @@ impl Corner {
             }
         }
         for run in ids.iter().map(|id| runs.join(id)) {
+            enter(&run);
             each(&run, || match try_lock(&run.join(".lock"))? {
                 Some(_lock) => clear(&run),
                 // A command that outlived its session made its folder again.
@@ -253,6 +254,7 @@ impl Corner {
 /// Deletes the run directory `run` with all that is in it, a folder that its command closed too. No
 /// link in it is followed, and the lock goes last: the next session finds what is left, and tries again.
 pub fn clear(run: &Path) -> io::Result<()> {
+    enter(run);
     let mut left = Ok(());
     for entry in fs::read_dir(run).into_iter().flatten().flatten() {
         let (part, dir) = (entry.path(), entry.file_type()?.is_dir());
@@ -272,9 +274,16 @@ pub fn clear(run: &Path) -> io::Result<()> {
     gone(fs::remove_dir_all(run))
 }
 
-/// Lets the owner into `dir` and each folder under it.
+/// Lets the owner into the folder `dir`, which a command may have closed; not through a link.
+fn enter(dir: &Path) {
+    if fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir()) {
+        let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
+    }
+}
+
+/// [`enter`]s `dir` and each folder under it.
 fn open_up(dir: &Path) {
-    let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
+    enter(dir);
     for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
         if entry.file_type().is_ok_and(|t| t.is_dir()) {
             open_up(&entry.path());

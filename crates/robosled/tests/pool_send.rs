@@ -840,9 +840,15 @@ fn secrets(peer: &Scratch) -> String {
     sh(&format!("grep -rl {SECRET} '{}'", peer.state().display()))
 }
 
+/// How many sessions' directories the peer has, a closed one too.
+fn runs(peer: &Scratch) -> usize {
+    std::fs::read_dir(peer.state().join("pool/run")).map_or(0, Iterator::count)
+}
+
 /// Fails when the secret is in a file of either state directory or in what `run` said, or when the
 /// peer still has a file of a workspace or of a run.
 fn leaves_nothing(h: &Home, peer: &Scratch, run: &home::Run) {
+    assert_eq!(runs(peer), 0, "{}", run.stderr());
     let (here, there) = (h.s.state(), peer.state());
     let pool = there.join("pool");
     let left = "-type f ! -name '*.lock' ! -name '*.stamp'";
@@ -879,7 +885,7 @@ fn args_under(root: u32) -> Option<String> {
 /// the run, the values are gone there after it, what a build made of them in a folder it closed
 /// included, and they are in no output, offer, record or argument. A file that is not here is not
 /// made up. Mutations: put the files in the tree before `prepare`; make them with the usual mode;
-/// do not open what is closed to delete it; leave them when the run is lost, or after a crash; give
+/// do not open what is closed to delete it, the session's own directory included; leave them when the run is lost, or after a crash; give
 /// the run a workspace that another gets.
 #[test]
 fn env_files_reach_the_command_and_go() {
@@ -915,7 +921,7 @@ fn env_files_reach_the_command_and_go() {
     leaves_nothing(&h, &peer, &run);
 
     for (sig, code) in [("-INT", 130), ("-KILL", 69)] {
-        let run = once(&h, &format!("{build}; sleep 60"));
+        let run = once(&h, &format!("{build}; chmod 000 ..; sleep 60"));
         started(&run);
         let pid = match sig {
             "-INT" => run.child.borrow().id(),
@@ -926,14 +932,14 @@ fn env_files_reach_the_command_and_go() {
         let told = run.stderr().contains("; went there: .env.test, web/.env; ");
         assert_eq!(told, code == 69, "{}", run.stderr());
         // After the signal here the peer ends the group in 5 s, with nobody to tell.
-        let over = || secrets(&peer).is_empty();
+        let over = || runs(&peer) == 0;
         within(Duration::from_secs(9), "the session's end there", over);
         leaves_nothing(&h, &peer, &run);
     }
 
     // As a crash of that machine while a run of another label waits there: that one never gets the
     // files, and the next session deletes them.
-    let run = once(&h, "echo started; sleep 4");
+    let run = once(&h, "echo started; chmod 000 ..; sleep 4");
     started(&run);
     let needs = ANYWHERE.to_owned() + "env_files = []\n";
     std::fs::write(h.s.state().join("needs.toml"), needs).unwrap();
@@ -948,7 +954,7 @@ fn env_files_reach_the_command_and_go() {
     assert!(!seen.contains(".env"), "{seen}");
     let next = shell(&h, "echo started; sleep 2", "x");
     started(&next);
-    assert_eq!(secrets(&peer), "");
+    assert_eq!((runs(&peer), &*secrets(&peer)), (1, ""));
     assert_eq!(next.exited(BOUND), Some(0), "{}", next.stderr());
 }
 
@@ -990,5 +996,47 @@ fn env_files_follow_no_link() {
             run.stderr().contains("alpha did not take the run")
         });
         assert_eq!(h.marker("ran").1, 0, "{}", run.stderr());
+    }
+}
+
+/// A link that stops halfway through the files, for a cancel and for Ctrl-C: the other machine has
+/// nothing of them on its disk, before the run's end or after it, and the command never starts.
+/// Mutation: keep there what has arrived.
+#[test]
+fn half_sent_env_files_are_nowhere() {
+    let (h, peer) = with_env_files("send-env-half", "true");
+    // Each of these is six bytes on the way: more than the pipes hold.
+    let body = SECRET.to_owned() + &"\u{1}".repeat(60_000);
+    std::fs::write(h.repo().join(".env.test"), body).unwrap();
+    let ssh = std::fs::read_to_string(h.shim.join("ssh")).unwrap();
+    let tee = "tee -a \"$r.stdin\" <&3 2>/dev/null";
+    assert!(ssh.contains(tee));
+    h.script("ssh", &ssh.replace(tee, "link \"$r.half\" <&3"));
+    let link = r#"#!/usr/bin/perl
+while (sysread STDIN, my $b, 4096) {
+    syswrite STDOUT, $b;
+    $all .= $b;
+    my $at = index $all, '{".env.test"';
+    if ($at >= 0 && length($all) - $at > 150_000) { open F, '>', $ARGV[0]; sleep 100 }
+}
+"#;
+    h.script("link", link);
+    for signal in [false, true] {
+        let run = shell(&h, "echo >> \"$0\"", "ran");
+        until("the files on their way", || {
+            let n = h.sessions(Some("alpha"));
+            n > 0 && h.shim.join(format!("alpha.{}.half", n - 1)).exists()
+        });
+        std::thread::sleep(SETTLE);
+        assert_eq!((runs(&peer), &*secrets(&peer)), (1, ""));
+        if signal {
+            assert!(kill("-INT", &run.child.borrow().id().to_string()));
+            assert_eq!(run.exited(BOUND), Some(130), "{}", run.stderr());
+        } else {
+            cancel(&h, &run);
+        }
+        until("the session's end there", || runs(&peer) == 0);
+        leaves_nothing(&h, &peer, &run);
+        assert_eq!(h.marker("ran").1, 0);
     }
 }
