@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 300" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif" font-size="16">
+  <title>Agents' commands and CI jobs in one queue</title>
+  <style>
+    .agent { fill: #22385A; } .ci { fill: #C8401D; } .on { fill: #FFFFFF; font-size: 15px; }
+    .t { fill: #13233A; } .m { fill: #3D516C; font-size: 14px; } .box { fill: none; stroke: #9FB5CB; stroke-width: 2; }
+    .line { stroke: #3D516C; stroke-width: 2.5; fill: none; } .head { fill: #3D516C; }
+    @media (prefers-color-scheme: dark) {
+      .agent { fill: #3A5A8C; } .t { fill: #F3F6F9; } .m { fill: #C9D4E0; }
+      .line { stroke: #C9D4E0; } .head { fill: #C9D4E0; }
+    }
+  </style>
+  <text class="t" x="10" y="42" font-weight="700">Coding agents</text>
+  <rect class="agent" x="10" y="56" width="170" height="38" rx="9"/><text class="on" x="95.0" y="80" text-anchor="middle">test suite</text>
+  <rect class="agent" x="10" y="102" width="170" height="38" rx="9"/><text class="on" x="95.0" y="126" text-anchor="middle">type check</text>
+  <text class="t" x="10" y="190" font-weight="700">GitHub Actions</text>
+  <rect class="ci" x="10" y="204" width="170" height="38" rx="9"/><text class="on" x="95.0" y="228" text-anchor="middle">CI job</text>
+  <path class="line" d="M190 98 C235 98 235 142 272 144"/><path class="line" d="M190 223 C235 223 235 156 272 153"/>
+  <path class="head" d="M284 148 l-14 -7 v14 z"/>
+  <text class="t" x="296" y="42" font-weight="700">One queue (Robosled)</text>
+  <rect class="box" x="296" y="56" width="220" height="186" rx="14"/>
+  <rect class="agent" x="316" y="76" width="180" height="38" rx="9"/><text class="on" x="406.0" y="100" text-anchor="middle">build</text>
+  <rect class="ci" x="316" y="130" width="180" height="38" rx="9"/><text class="on" x="406.0" y="154" text-anchor="middle">CI job</text>
+  <rect class="agent" x="316" y="184" width="180" height="38" rx="9"/><text class="on" x="406.0" y="208" text-anchor="middle">test suite</text>
+  <path class="line" d="M526 148 H604"/><path class="head" d="M618 148 l-14 -7 v14 z"/>
+  <text class="m" x="568" y="124" text-anchor="middle">when it</text><text class="m" x="568" y="178" text-anchor="middle">fits</text>
+  <text class="t" x="630" y="42" font-weight="700">Memory of the machine</text>
+  <rect class="box" x="630" y="56" width="240" height="186" rx="14"/>
+  <rect class="agent" x="642" y="68" width="216" height="62" rx="9"/><text class="on" x="750" y="104" text-anchor="middle">type check</text>
+  <rect class="ci" x="642" y="138" width="216" height="40" rx="9"/><text class="on" x="750" y="163" text-anchor="middle">CI job</text>
+  <text class="m" x="750" y="216" text-anchor="middle">still free</text>
+  <text class="m" x="10" y="284">shuntman brings the CI jobs. Agents' commands come through "robosled run".</text>
+</svg>

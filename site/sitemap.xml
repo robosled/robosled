@@ -1,8 +1,32 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- lastmod: the time of the last commit that changed site/index.html, in UTC. Update it with the page. -->
+<!-- lastmod: the time of the last commit that changed the page's index.html, in UTC. Update it with the page. -->
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://robosled.dev/</loc>
-    <lastmod>2026-12-25T14:12:48Z</lastmod>
+    <lastmod>2026-12-25T15:58:00Z</lastmod>
+  </url>
+  <url>
+    <loc>https://robosled.dev/ram-for-parallel-coding-agents/</loc>
+    <lastmod>2026-12-25T15:58:00Z</lastmod>
+  </url>
+  <url>
+    <loc>https://robosled.dev/vitest-jest-several-worktrees/</loc>
+    <lastmod>2026-12-25T15:58:00Z</lastmod>
+  </url>
+  <url>
+    <loc>https://robosled.dev/exit-code-137-on-a-laptop/</loc>
+    <lastmod>2026-12-25T15:58:00Z</lastmod>
+  </url>
+  <url>
+    <loc>https://robosled.dev/cargo-build-out-of-memory-several-agents/</loc>
+    <lastmod>2026-12-25T15:58:00Z</lastmod>
+  </url>
+  <url>
+    <loc>https://robosled.dev/self-hosted-github-actions-runners/</loc>
+    <lastmod>2026-12-25T15:58:00Z</lastmod>
+  </url>
+  <url>
+    <loc>https://robosled.dev/robosled-and-shuntman/</loc>
+    <lastmod>2026-12-25T15:58:00Z</lastmod>
   </url>
 </urlset>

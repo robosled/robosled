@@ -85,6 +85,14 @@
 <body>
 <a class="skip" href="#main">Skip to content</a>
 
+<nav class="top" aria-label="Site">
+  <a class="brand" href="/"><img src="assets/icon.svg" width="28" height="28" alt="">Robosled</a>
+  <a href="#guides">Guides</a>
+  <a href="#install">Install</a>
+  <a href="/self-hosted-github-actions-runners/">shuntman</a>
+  <a href="https://github.com/robosled/robosled">GitHub</a>
+</nav>
+
 <header class="hero">
   <img class="hero-art" src="assets/header.svg" width="1200" height="500" alt="Robosled: a hooded robot with a stopwatch drives a sled loaded with build jobs, pulled by a server, a laptop and a tiny machine.">
   <div class="hero-text">
@@ -214,6 +222,22 @@ robosled setup --apply    # runs them, then robosled doctor</code></pre>
     <p>You may not need it with one agent on a machine with plenty of memory, or when your agents run in CI or a cloud sandbox.</p>
   </section>
 
+  <section id="guides" aria-labelledby="guides-title">
+    <h2 id="guides-title">Guides</h2>
+    <p>Each one starts with what helps without any new tool.</p>
+    <ul class="plain">
+      <li><a href="/ram-for-parallel-coding-agents/">How much RAM do parallel coding agents need, and why does the Mac freeze?</a></li>
+      <li><a href="/vitest-jest-several-worktrees/">Vitest or Jest runs out of memory in several worktrees at once</a></li>
+      <li><a href="/exit-code-137-on-a-laptop/">Exit code 137 on your laptop: what killed the process?</a></li>
+      <li><a href="/cargo-build-out-of-memory-several-agents/">cargo build runs out of memory with several agents</a></li>
+    </ul>
+    <p>If the same machine also runs your CI:</p>
+    <ul class="plain">
+      <li><a href="/self-hosted-github-actions-runners/">Self-hosted GitHub Actions runners on machines you own, and GitHub&#x27;s when they are off</a></li>
+      <li><a href="/robosled-and-shuntman/">Coding agents and CI jobs on one machine: Robosled and shuntman together</a></li>
+    </ul>
+  </section>
+
   <section id="faq" aria-labelledby="faq-title">
     <h2 id="faq-title">Questions</h2>
 
@@ -244,12 +268,14 @@ robosled setup --apply    # runs them, then robosled doctor</code></pre>
 <footer class="footer">
   <nav aria-label="Project links">
     <ul>
+      <li><a href="/#guides">Guides</a></li>
       <li><a href="https://github.com/robosled/robosled">GitHub</a></li>
       <li><a href="https://github.com/robosled/robosled#readme">README</a></li>
       <li><a href="https://github.com/robosled/robosled/blob/main/CHANGELOG.md">Changelog</a></li>
       <li><a href="https://github.com/robosled/robosled/blob/main/docs/measured.md">Measured</a></li>
       <li><a href="https://github.com/robosled/robosled#how-robosled-compares">How it compares</a></li>
       <li><a href="https://github.com/robosled/robosled-menubar">Menu bar app</a></li>
+      <li><a href="https://github.com/shuntman/shuntman">shuntman: GitHub Actions on your own machines</a></li>
       <li><a href="https://github.com/robosled/robosled/blob/main/SECURITY.md">Security</a></li>
       <li><a href="https://github.com/robosled/robosled/blob/main/LICENSE">MIT license</a></li>
     </ul>

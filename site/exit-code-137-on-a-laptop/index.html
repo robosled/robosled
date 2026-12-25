@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Exit code 137 on your laptop: what killed the process?</title>
+  <meta name="description" content="137 is 128 + 9: the process got SIGKILL. Without Kubernetes there are four usual senders. How to find out which one it was on Linux, macOS, WSL2 and in Docker.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#F3F6F9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0E1A2B" media="(prefers-color-scheme: dark)">
+  <link rel="canonical" href="https://robosled.dev/exit-code-137-on-a-laptop/">
+  <link rel="icon" href="/favicon.ico" sizes="32x32">
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+  <link rel="stylesheet" href="/style.css">
+
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Robosled">
+  <meta property="og:url" content="https://robosled.dev/exit-code-137-on-a-laptop/">
+  <meta property="og:title" content="Exit code 137 on your laptop: what killed the process?">
+  <meta property="og:description" content="137 is 128 + 9: the process got SIGKILL. Without Kubernetes there are four usual senders. How to find out which one it was on Linux, macOS, WSL2 and in Docker.">
+  <meta property="og:image" content="https://robosled.dev/assets/social.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="Robosled: run every agent at once. It learns what each build needs, so none of them freezes your machine.">
+  <meta name="twitter:card" content="summary_large_image">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "TechArticle",
+        "@id": "https://robosled.dev/exit-code-137-on-a-laptop/#article",
+        "headline": "Exit code 137 on your laptop: what killed the process?",
+        "description": "137 is 128 + 9: the process got SIGKILL. Without Kubernetes there are four usual senders. How to find out which one it was on Linux, macOS, WSL2 and in Docker.",
+        "url": "https://robosled.dev/exit-code-137-on-a-laptop/",
+        "mainEntityOfPage": "https://robosled.dev/exit-code-137-on-a-laptop/",
+        "inLanguage": "en",
+        "datePublished": "2026-12-25",
+        "dateModified": "2026-12-25",
+        "image": "https://robosled.dev/assets/social.png",
+        "author": {
+          "@type": "Person",
+          "name": "Mikhail Nezhinsky",
+          "url": "https://github.com/Nezhinskiy"
+        },
+        "isPartOf": {
+          "@type": "WebSite",
+          "name": "Robosled",
+          "url": "https://robosled.dev/"
+        }
+      },
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          {
+            "@type": "ListItem",
+            "position": 1,
+            "name": "Robosled",
+            "item": "https://robosled.dev/"
+          },
+          {
+            "@type": "ListItem",
+            "position": 2,
+            "name": "Exit code 137 on a laptop",
+            "item": "https://robosled.dev/exit-code-137-on-a-laptop/"
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<nav class="top" aria-label="Site">
+  <a class="brand" href="/"><img src="/assets/icon.svg" width="28" height="28" alt="">Robosled</a>
+  <a href="/#guides">Guides</a>
+  <a href="/#install">Install</a>
+  <a href="/self-hosted-github-actions-runners/">shuntman</a>
+  <a href="https://github.com/robosled/robosled">GitHub</a>
+</nav>
+
+<main id="main" class="guide">
+
+  <header class="guide-head">
+    <h1>Exit code 137 on your laptop: what killed the process?</h1>
+    <p class="lede">137 means 128 + 9: signal 9, SIGKILL, ended the process. The code does not say who sent it. On a laptop it is usually the Linux kernel when memory ran out, a container's limit, a tool that ran out of patience, or, on a Mac, a broken code signature.</p>
+    <p class="meta"><time datetime="2026-12-25">2026-12-25</time> · by the author of Robosled and shuntman</p>
+  </header>
+
+  <section aria-labelledby="who">
+    <h2 id="who">Who sent it, and how to see that</h2>
+    <p>A shell reports <a href="https://www.gnu.org/software/bash/manual/html_node/Exit-Status.html">128 plus the signal's number</a> for a command that a signal ended. Signal 9 cannot be caught, so the program could not leave a message of its own. Look at these places.</p>
+
+    <h3>The Linux kernel, because memory ran out (also in WSL2)</h3>
+    <div class="code">
+      <pre><code>journalctl -k | grep -i 'killed process'
+sudo dmesg | grep -i 'killed process'        # where there is no journal</code></pre>
+      <button class="copy" type="button" hidden>Copy</button>
+    </div>
+    <p>A line such as <code>Out of memory: Killed process 4711 (node)</code> settles it. <code>Memory cgroup out of memory</code> means that the limit of a container or a systemd unit was reached, not the whole machine's. Some distributions also run <code>systemd-oomd</code>, which acts earlier. It has its own log:</p>
+    <div class="code">
+      <pre><code>journalctl -u systemd-oomd</code></pre>
+      <button class="copy" type="button" hidden>Copy</button>
+    </div>
+    <p>The kernel mostly picks a large process, not the one that asked for too much. The test run that died may simply have been the biggest at that moment.</p>
+
+    <h3>A container's memory limit</h3>
+    <div class="code">
+      <pre><code>docker inspect -f '{{.State.OOMKilled}} {{.State.ExitCode}}' my-container</code></pre>
+      <button class="copy" type="button" hidden>Copy</button>
+    </div>
+    <p><code>true 137</code> means that the kernel killed something in the container for memory. On a Mac, all containers together live in Docker's virtual machine. When that is full, a container can be killed although the Mac has memory left. In Docker Desktop, the size is under Settings, Resources.</p>
+
+    <h3>A tool or an agent that gave up waiting</h3>
+    <p>CI scripts, test runners and coding agents end a command that takes too long. Many send SIGTERM first (code 143) and SIGKILL a little later (137). Check the tool's own log, and whether the run always ends after the same number of seconds. A machine that swaps makes this likely: the command is not broken, only slow.</p>
+
+    <h3>macOS, because of the program's signature</h3>
+    <p>If a program dies at once, every time, with <code>zsh: killed</code>, memory is not the reason. On Apple silicon the system kills a program whose code signature is missing or no longer matches, for instance after the file was changed in place. The crash report in Console names the signature. Install or build the program again.</p>
+    <p>When a Mac runs short of memory it mostly swaps and becomes very slow, and in the end asks you to quit applications. So on a Mac, look at the container and the tool first.</p>
+  </section>
+
+  <section aria-labelledby="similar">
+    <h2 id="similar">Codes that look similar</h2>
+    <div class="table">
+    <table>
+      <thead><tr><th scope="col">Code</th><th scope="col">Meaning</th></tr></thead>
+      <tbody>
+        <tr><td>130</td><td>SIGINT: someone pressed Ctrl-C</td></tr>
+        <tr><td>134</td><td>SIGABRT: the program ended itself. Node.js does so after <code>JavaScript heap out of memory</code>, which is one process at its own limit, not the machine</td></tr>
+        <tr><td>137</td><td>SIGKILL: ended from outside</td></tr>
+        <tr><td>139</td><td>SIGSEGV: a crash in native code</td></tr>
+        <tr><td>143</td><td>SIGTERM: asked to stop</td></tr>
+      </tbody>
+    </table>
+    </div>
+  </section>
+
+  <section aria-labelledby="fix">
+    <h2 id="fix">If it was memory</h2>
+    <ul class="plain">
+      <li><strong>Run the same command alone.</strong> If it passes, the command is not too big. Too much ran at once.</li>
+      <li><strong>Start less at the same time:</strong> fewer agents that test at once, fewer workers for each run. <a href="/vitest-jest-several-worktrees/">Vitest and Jest</a>, <a href="/cargo-build-out-of-memory-several-agents/">cargo</a>.</li>
+      <li><strong>If it fails alone too,</strong> give it more: a larger Docker VM, a higher <code>memory=</code> in <code>.wslconfig</code>, or a smaller job.</li>
+      <li><strong>On Linux without swap,</strong> a small swap file often gives you a slow machine in place of a killed process. That is easier to notice in time.</li>
+    </ul>
+  </section>
+
+  <section aria-labelledby="robosled">
+    <h2 id="robosled">What Robosled adds</h2>
+    <p><a href="/">Robosled</a> is for one of these causes: several heavy commands at once. It is a free, open-source queue that starts each command when the memory it needed before is free.</p>
+    <div class="code">
+      <pre><code>robosled run --restart=yes -- npm test</code></pre>
+      <button class="copy" type="button" hidden>Copy</button>
+    </div>
+    <p>In WSL2 with 31 GiB we let 19 agents each start one real check, in ten sets with it and ten without. Without Robosled the kernel's out-of-memory killer acted 15 times, and 55 of 190 checks failed. With it the kernel killed nothing. Two checks failed, neither because of memory. <a href="https://github.com/robosled/robosled/blob/main/docs/measured.md#nineteen-agents-in-wsl2-on-a-windows-pc">How it was measured</a>.</p>
+    <p><strong>What it cannot do:</strong> it sets no hard limit. A command that suddenly needs far more than before can still meet the kernel, above all without swap. Such a run ends with 137 under Robosled too, and is not run again. Only the runs that Robosled itself stopped come back.</p>
+    <p><a class="button primary" href="/#install">Install Robosled</a></p>
+  </section>
+
+  <section aria-labelledby="related">
+    <h2 id="related">Related</h2>
+    <ul class="plain">
+      <li><a href="/ram-for-parallel-coding-agents/">How much RAM do parallel coding agents need, and why does the Mac freeze?</a></li>
+      <li><a href="/vitest-jest-several-worktrees/">Vitest or Jest runs out of memory in several worktrees at once</a></li>
+      <li><a href="/cargo-build-out-of-memory-several-agents/">cargo build runs out of memory with several agents</a></li>
+    </ul>
+  </section>
+
+</main>
+
+<footer class="footer">
+  <nav aria-label="Project links">
+    <ul>
+      <li><a href="/#guides">Guides</a></li>
+      <li><a href="https://github.com/robosled/robosled">GitHub</a></li>
+      <li><a href="https://github.com/robosled/robosled#readme">README</a></li>
+      <li><a href="https://github.com/robosled/robosled/blob/main/CHANGELOG.md">Changelog</a></li>
+      <li><a href="https://github.com/robosled/robosled/blob/main/docs/measured.md">Measured</a></li>
+      <li><a href="https://github.com/robosled/robosled#how-robosled-compares">How it compares</a></li>
+      <li><a href="https://github.com/robosled/robosled-menubar">Menu bar app</a></li>
+      <li><a href="https://github.com/shuntman/shuntman">shuntman: GitHub Actions on your own machines</a></li>
+      <li><a href="https://github.com/robosled/robosled/blob/main/SECURITY.md">Security</a></li>
+      <li><a href="https://github.com/robosled/robosled/blob/main/LICENSE">MIT license</a></li>
+    </ul>
+  </nav>
+  <p>Made by <a href="https://github.com/Nezhinskiy">Mikhail Nezhinsky</a>. Write to <a href="mailto:hello@robosled.dev">hello@robosled.dev</a>, or open an issue on GitHub.</p>
+</footer>
+
+<script src="/script.js"></script>
+</body>
+</html>
