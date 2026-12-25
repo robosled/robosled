@@ -96,12 +96,12 @@
 
     <h3>The Linux kernel, because memory ran out (also in WSL2)</h3>
     <div class="code">
-      <pre><code>journalctl -k | grep -i 'killed process'</code></pre>
+      <pre><code>sudo journalctl -k | grep -i 'killed process'</code></pre>
       <button class="copy" type="button" hidden>Copy</button>
     </div>
-    <p>This shows the time since the last start of the machine. If it froze and you restarted it, look at the time before:</p>
+    <p>Without <code>sudo</code>, many systems show an ordinary user nothing here. The command covers the time since the last start of the machine. If it froze and you restarted it, look at the time before:</p>
     <div class="code">
-      <pre><code>journalctl -k -b -1 | grep -i 'killed process'</code></pre>
+      <pre><code>sudo journalctl -k -b -1 | grep -i 'killed process'</code></pre>
       <button class="copy" type="button" hidden>Copy</button>
     </div>
     <p>If that finds nothing, the journal may not be kept across restarts on your system. Then the messages from before are gone.</p>
@@ -112,7 +112,7 @@
     </div>
     <p>A line such as <code>Out of memory: Killed process 4711 (node)</code> settles it. <code>Memory cgroup out of memory</code> means that the limit of a container or a systemd unit was reached, not the whole machine's. Some distributions also run <code>systemd-oomd</code>, which acts earlier. It has its own log:</p>
     <div class="code">
-      <pre><code>journalctl -u systemd-oomd</code></pre>
+      <pre><code>sudo journalctl -u systemd-oomd</code></pre>
       <button class="copy" type="button" hidden>Copy</button>
     </div>
     <p>The kernel mostly picks a large process, not the one that asked for too much. The test run that died may simply have been the biggest at that moment.</p>

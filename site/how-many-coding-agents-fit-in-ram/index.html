@@ -97,14 +97,14 @@
       <caption>Agents that fit when the system and your own apps use 6 GB and each session takes 0.5 GB. Worked out from measured sizes. We did not try these numbers of agents.</caption>
       <thead><tr><th scope="col">Heaviest command</th><th scope="col">Our example</th><th scope="col">16 GB</th><th scope="col">24 GB</th><th scope="col">32 GB</th></tr></thead>
       <tbody>
-        <tr><th scope="row">A small check</th><td><code>mypy</code> on FastAPI, 0.3 GB</td><td>11</td><td>21</td><td>30</td></tr>
+        <tr><th scope="row">A small check</th><td><code>mypy</code> on FastAPI, 0.35 GB</td><td>11</td><td>21</td><td>30</td></tr>
         <tr><th scope="row">A test suite</th><td>Vitest on Vue core, 1.6 GB</td><td>4</td><td>8</td><td>12</td></tr>
         <tr><th scope="row">A larger test suite</th><td>FastAPI's own tests, 2.4 GB</td><td>3</td><td>6</td><td>8</td></tr>
         <tr><th scope="row">A large type check</th><td><code>tsc</code> on VS Code, 8.6 GB</td><td>1</td><td>1</td><td>2</td></tr>
       </tbody>
     </table>
     </div>
-    <p>This is the safe number. Agents that nothing holds back do meet sooner or later, and all test in the same minute.</p>
+    <p>Agents that nothing holds back do meet sooner or later, and all test in the same minute. The numbers are the upper end, with almost no room to spare, so stay below them where you can. And 6 GB is little if your agents run in a desktop app: <a href="#session">ours took 3.4 GiB by itself</a>.</p>
   </section>
 
   <section aria-labelledby="turns">
@@ -115,7 +115,7 @@
       <caption>Heavy commands that fit at the same time beside 8 open sessions, with the same 6 GB in use. 8 means that nobody has to wait.</caption>
       <thead><tr><th scope="col">Heaviest command</th><th scope="col">Our example</th><th scope="col">16 GB</th><th scope="col">24 GB</th><th scope="col">32 GB</th></tr></thead>
       <tbody>
-        <tr><th scope="row">A small check</th><td><code>mypy</code> on FastAPI, 0.3 GB</td><td>8</td><td>8</td><td>8</td></tr>
+        <tr><th scope="row">A small check</th><td><code>mypy</code> on FastAPI, 0.35 GB</td><td>8</td><td>8</td><td>8</td></tr>
         <tr><th scope="row">A test suite</th><td>Vitest on Vue core, 1.6 GB</td><td>3</td><td>8</td><td>8</td></tr>
         <tr><th scope="row">A larger test suite</th><td>FastAPI's own tests, 2.4 GB</td><td>2</td><td>5</td><td>8</td></tr>
         <tr><th scope="row">A large type check</th><td><code>tsc</code> on VS Code, 8.6 GB</td><td>0</td><td>1</td><td>2</td></tr>
@@ -162,13 +162,13 @@
       <li><strong>Older sessions were larger.</strong> The process alone took 145 MiB at the median in the first hour, and 286 MiB after more than a day.</li>
       <li><strong>The desktop app comes on top, once for all sessions.</strong> Here it took about 3.4 GiB, after four days without a restart and with 17 to 20 sessions open. Count it as memory that is in use before the first agent.</li>
     </ul>
-    <p><strong>Codex:</strong> we have one trial run and no everyday sessions. One Codex server with one session, helpers included, took up to 607 MiB at work, and 218 MiB at the median once the task was done.</p>
-    <p class="aside">Measured on 2026-12-25 on a MacBook Pro (M4 Pro, 48 GB) with macOS 27.3, Claude Code 2.1.354 and Codex 0.177.1. The figure is macOS's physical footprint, which includes compressed memory. All 30 sessions are one person's, with that person's MCP servers. No language server ran, and we did not measure sessions in a terminal.</p>
+    <p><strong>Codex:</strong> we have a few short trials and no everyday sessions. In three runs of <code>codex exec</code>, Codex itself took 420 to 426 MiB at work, and its helpers about 74 MiB more. In one run, a Codex server with one session took up to 607 MiB at work, helpers included, and 218 MiB at the median once the task was done.</p>
+    <p class="aside">Measured on 2026-12-25 on a MacBook Pro (M4 Pro, 48 GB) with macOS 27.3, Claude Code 2.1.354 and Codex 0.177.1. The figure is macOS's physical footprint, which includes compressed memory. All 30 sessions are one person's, with that person's MCP servers. No language server ran, and we did not measure sessions in a terminal. <a href="https://github.com/robosled/evidence/tree/main/session-memory">The record</a>.</p>
   </section>
 
   <section aria-labelledby="command">
     <h2 id="command">What the commands take</h2>
-    <p>The four sizes in the table come from a MacBook Air with 16 GiB. Each command ran three times alone, and the number is the highest peak of the three, with all its child processes. <a href="https://github.com/robosled/evidence/tree/main/1.0/air-16/record/learn-stats.txt">The record</a>. <a href="/ram-for-parallel-coding-agents/#count">Nine more measurements, on a Mac and in WSL2</a>.</p>
+    <p>The four sizes in the table come from a MacBook Air with 16 GiB. Each command ran three times alone, and the number is the highest peak of the three, with all its child processes. <a href="https://github.com/robosled/evidence/tree/main/1.0/air-16/record/learn-stats.txt">The record</a>. <a href="/ram-for-parallel-coding-agents/#count">Seven more measurements, from WSL2</a>.</p>
     <p>A command also changes with the machine. Most test runners start one worker for each CPU core, so the same suite needs more RAM on a Mac with more cores. Measure on the machine that you ask about.</p>
   </section>
 

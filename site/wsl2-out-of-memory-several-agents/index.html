@@ -156,14 +156,14 @@ swap=8GB</code></pre>
       <tbody>
         <tr><td>Vitest, Jest</td><td><code>--maxWorkers=2</code> (<a href="/vitest-jest-several-worktrees/">more on both</a>)</td></tr>
         <tr><td>pytest with xdist</td><td><code>pytest -n 2</code></td></tr>
-        <tr><td>Go</td><td><code>go test -p 2 ./...</code></td></tr>
+        <tr><td>Go</td><td><code>go test -p 2 -parallel 2 ./...</code></td></tr>
         <tr><td>cargo</td><td><code>cargo test -j 2 -- --test-threads=2</code> (<a href="/cargo-build-out-of-memory-several-agents/">more on cargo</a>)</td></tr>
         <tr><td>make</td><td><code>make -j2</code></td></tr>
       </tbody>
     </table>
     </div>
     <h3>Fewer CPUs for all of them</h3>
-    <p>One more line under <code>[wsl2]</code> lowers the count that every tool sees. It also slows down what runs alone:</p>
+    <p>One more line under <code>[wsl2]</code> lowers the count that every tool sees. It also slows down what runs alone, and counts only after <code>wsl --shutdown</code>, like the memory:</p>
     <div class="code">
       <pre><code>processors=8</code></pre>
       <button class="copy" type="button" hidden>Copy</button>
@@ -175,19 +175,19 @@ swap=8GB</code></pre>
       <button class="copy" type="button" hidden>Copy</button>
     </div>
     <h3>A ceiling for Claude Code's commands</h3>
-    <p>On Linux and in WSL2, Claude Code can <a href="https://code.claude.com/docs/en/tools-reference#memory-limit-on-linux-and-wsl">cap the memory of the commands it runs</a>. Set this before you start it:</p>
+    <p>On Linux and in WSL2, Claude Code can <a href="https://code.claude.com/docs/en/tools-reference#memory-limit-on-linux-and-wsl">cap the memory of the commands it runs</a>, from version 2.1.233 on. Set this before you start it:</p>
     <div class="code">
       <pre><code>export CLAUDE_CODE_TOOL_MEMORY_LIMIT=6G</code></pre>
       <button class="copy" type="button" hidden>Copy</button>
     </div>
-    <p>The limit is for all commands of one session together, so four sessions may still take four times as much. When the commands do not stay below it, the kernel kills one. That protects the other sessions. It does not make the tests pass.</p>
+    <p>The limit is for all commands of one session together, so four sessions may still take four times as much. When the commands do not stay below it, the kernel kills one. That protects the other sessions. It does not make the tests pass. Where Claude Code cannot set the limit up, the commands run without one, and only the log of <code>claude --debug</code> says so.</p>
   </section>
 
   <section aria-labelledby="which">
     <h2 id="which">Was it WSL2 or Windows that ran out?</h2>
     <p>If a run ended with exit code 137, ask the kernel inside WSL2:</p>
     <div class="code">
-      <pre><code>journalctl -k | grep -i 'killed process'</code></pre>
+      <pre><code>sudo journalctl -k | grep -i 'killed process'</code></pre>
       <button class="copy" type="button" hidden>Copy</button>
     </div>
     <p>A line with <code>Out of memory: Killed process</code> means that WSL2 reached its own limit: raise <code>memory</code>, or run less at once. The kernel mostly picks a large process, which need not be the one that asked for too much. <a href="/exit-code-137-on-a-laptop/">The other senders of 137, and how to tell them apart</a>.</p>
