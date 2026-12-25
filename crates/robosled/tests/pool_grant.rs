@@ -140,48 +140,64 @@ fn event(h: &Home, e: &str) -> serde_json::Value {
     all.find(|l| l["e"] == e).expect(&events)
 }
 
-/// The step that admits the run here also reads a pending `ready`: the run, stopped while it is
-/// started by hand and the peer says `ready`, wakes to both, runs here, every session ends within
-/// 1 s, and no `go` is written. Mutation: ask for the taken run before the step's result, and a
-/// `go` is written.
+/// A run started by hand here while a peer says `ready` runs in one place. Stopped meanwhile, it wakes
+/// to both: the step that admits it here wins, every session ends within 1 s and no `go` is written;
+/// a step that finds the admission section held admits nothing, and the run goes there and never
+/// starts here. Mutations: ask for the taken run before the step's result, and a `go` is written;
+/// wait here again once a sent run has ended there, and it runs in both places.
 #[test]
 fn local_admission_races_ready() {
-    let h = Home::new("local-race", ALPHA, ANYWHERE, true);
-    h.set("alpha", "answer", &format!("{OFFER}\nsync\n{READY}"));
-    let run = h.wait("t", &OLD);
-    h.first("alpha", "req");
-    let pid = run.child.borrow().id().to_string();
-    // Stopped outside the admission section, which the test holds meanwhile: stopped inside it,
-    // the run would keep it held, and `start` would refuse.
-    let store = h.s.store();
-    let section = store.enter(BOUND).ok().unwrap();
-    assert!(kill("-STOP", &pid));
-    // The signal takes effect at the run's next return from the kernel, which may be from taking
-    // the section.
-    until("the stop", || {
-        let mut ps = std::process::Command::new("ps");
-        let stat = ps.args(["-o", "stat=", "-p", &pid]).output().unwrap();
-        stat.stdout.trim_ascii_start().starts_with(b"T")
-    });
-    drop(section);
-    let out = h.s.command().args(["status", "--json"]).output().unwrap();
-    let doc: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    let id = doc["tickets"][0]["id"].as_str().unwrap().to_owned();
-    // `start` waits for the run to start; its request is what the run's next step reads.
-    let mut start = h.s.command().args(["start", &id]).spawn().unwrap();
-    let requests = || std::fs::read_dir(h.s.state().join("start")).map(Iterator::count);
-    until("the start request", || requests().unwrap_or(0) == 1);
-    h.set("alpha", "sync", "");
-    until("the ready", || {
-        h.record("alpha", 0, "said").contains("ready")
-    });
-    assert!(kill("-CONT", &pid));
-    within(Duration::from_secs(1), "the session's end", || {
-        h.ended("alpha", 0)
-    });
-    assert!(start.wait().unwrap().success());
-    assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
-    assert_eq!(h.gos(), 0, "{}", run.stderr());
+    for (held, want) in [(false, (1, 0)), (true, (0, 1))] {
+        let h = Home::new(&format!("local-race-{held}"), ALPHA, ANYWHERE, true);
+        h.set("alpha", "answer", &format!("{OFFER}\nsync\n{READY}"));
+        let ran = h.marker("ran").0;
+        let command = ["--", "/bin/sh", "-c", "echo >> \"$0\"", &ran];
+        let run = h.wait("t", &[&OLD[..], &command].concat());
+        h.first("alpha", "req");
+        let pid = run.child.borrow().id().to_string();
+        // Stopped outside the admission section, which the test holds meanwhile: stopped inside it,
+        // the run would keep it held, and `start` would refuse.
+        let store = h.s.store();
+        let section = store.enter(BOUND).ok().unwrap();
+        assert!(kill("-STOP", &pid));
+        // The signal takes effect at the run's next return from the kernel, which may be from taking
+        // the section.
+        until("the stop", || {
+            let mut ps = std::process::Command::new("ps");
+            let stat = ps.args(["-o", "stat=", "-p", &pid]).output().unwrap();
+            stat.stdout.trim_ascii_start().starts_with(b"T")
+        });
+        drop(section);
+        let out = h.s.command().args(["status", "--json"]).output().unwrap();
+        let doc: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        let id = doc["tickets"][0]["id"].as_str().unwrap().to_owned();
+        // `start` waits for the run to start; its request is what the run's next step reads.
+        let mut start = h.s.command().args(["start", &id]).spawn().unwrap();
+        let requests = || std::fs::read_dir(h.s.state().join("start")).map(Iterator::count);
+        until("the start request", || requests().unwrap_or(0) == 1);
+        // `start` publishes its request inside the section: once the test has it, `start` is out, and
+        // nothing but the test keeps the run's step from it.
+        let section = store.enter(BOUND).ok().unwrap();
+        let section = held.then_some(section);
+        h.set("alpha", "sync", "");
+        until("the ready", || {
+            h.record("alpha", 0, "said").contains("ready")
+        });
+        assert!(kill("-CONT", &pid));
+        if held {
+            until("the go", || h.gos() == 1);
+        } else {
+            within(Duration::from_secs(1), "the session's end", || {
+                h.ended("alpha", 0)
+            });
+        }
+        drop(section);
+        assert!(start.wait().unwrap().success());
+        assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
+        // How often the command ran here, and was sent there.
+        let places = (h.marker("ran").1, h.gos());
+        assert_eq!(places, want, "held: {held}: {}", run.stderr());
+    }
 }
 
 /// The first `go` is refused there: the run comes back ahead of a run published meanwhile, its
