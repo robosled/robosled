@@ -47,7 +47,7 @@ fn a_failed_check_here_sends() {
         let offer = OFFER.replace('}', &machine);
         h.set(host, "answer", &format!("{offer}\n{READY}"));
     }
-    h.set("beta", "delay", "1");
+    h.set("beta", "delay", "0.5");
     let run = h.wait("t", &["--mem", "1M", "--", "touch", &ran]);
     assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
     let err = run.stderr();
@@ -103,9 +103,8 @@ fn is_refused(run: &Run, ran: &str, why: &str) {
 
 /// With nobody to take it the run is refused, 75, and the line names what is missing where; so is
 /// one whose `--timeout` ends, here or in a peer, `--on-timeout run` included, and one that the only
-/// machine left did not take after all. A snapshot that fails here is not the peer's doing, and
-/// without ssh nobody is waited for. Mutations: run it here on a timeout; ask that machine again;
-/// name every hand-back alike; back off from an ssh that does not start.
+/// machine left did not take after all. A snapshot that fails here is not the peer's doing.
+/// Mutations: run it here on a timeout; ask that machine again; name every hand-back alike.
 #[test]
 fn nobody_can_refuses_by_name() {
     let missing = r#"{"ev":"offer","missing":["docker info"],"bases":[],"prepared":false}"#;
@@ -138,13 +137,6 @@ fn nobody_can_refuses_by_name() {
     h.set("alpha", "answer", &ready);
     let why = "alpha: the run's snapshot or pack for alpha failed here";
     refused(&h, &[], &ran, why);
-
-    let (mut h, ran) = failing("away-no-ssh", ALPHA);
-    h.script("git", &format!("#!/bin/sh\n{git}"));
-    std::fs::remove_file(h.shim.join("ssh")).unwrap();
-    let shim = h.shim.to_str().unwrap().to_owned();
-    h.env.push(("PATH", shim.leak()));
-    refused(&h, &[], &ran, "alpha: ssh did not start here");
 }
 
 /// A run handed back that can no longer be offered is refused, with room here too. Mutation: wait
@@ -154,7 +146,7 @@ fn a_run_handed_back_never_starts_here() {
     let (h, ran) = failing("away-back", ALPHA);
     h.set("alpha", "answer", &format!("{OFFER}\n{READY}"));
     h.set("alpha", "verdict", "refused");
-    h.set("alpha", "hold", "2");
+    h.set("alpha", "hold", "6");
     let run = h.wait("t", &["--mem", "1M", "--", "touch", &ran]);
     until("the go", || h.gos() == 1);
     std::fs::write(h.s.state().join("config.toml"), "pool = 1\n").unwrap();
@@ -170,7 +162,7 @@ fn a_check_without_an_answer_stays_here() {
     let (h, ran) = home("away-hangs", POOL, r#""sleep 60""#);
     let (away, _) = home("away-too", POOL, r#""sleep 60", "test -d /no-such-dir""#);
     away.set("beta", "answer", &format!("{OFFER}\n{READY}"));
-    let flags = ["--mem", "1M", "--timeout", "5s", "--", "touch", &ran];
+    let flags = ["--mem", "1M", "--timeout", "9s", "--", "touch", &ran];
     let (run, sent) = (h.wait("t", &flags), away.wait("t", &flags));
     let (code, err) = (run.exited(BOUND), run.stderr());
     assert_eq!((code, h.sessions(None)), (Some(0), 0), "{err}");
@@ -192,12 +184,13 @@ fn a_slow_machine_is_asked_again() {
     never.set("alpha", "answer", &OFFER.replace("[]", silent));
     let told = never.wait("t", &["--", "touch", &not]);
     let run = slow.wait("t", &["--", "touch", &ran]);
-    until("the first session", || slow.sessions(None) == 1);
+    let line = "alpha: no answer to the offer; asking it again for up to a minute";
+    until("the first answer's end", || run.stderr().contains(line));
     slow.set("alpha", "answer", &format!("{OFFER}\n{READY}"));
     slow.set("alpha", "delay", "0");
-    let (code, err) = (run.exited(BOUND), run.stderr());
+    // The next session may have read the delay already.
+    let (code, err) = (run.exited(BOUND * 2), run.stderr());
     assert_eq!(code, Some(0), "{err}");
-    let line = "alpha: no answer to the offer; asking it again for up to a minute";
     assert_eq!(err.matches(line).count(), 1, "{err}");
     is_refused(&told, &not, "alpha: docker info gave no answer");
     let n = never.sessions(None);
@@ -226,6 +219,25 @@ fn a_lost_machine_has_its_own_minute() {
     assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
     let line = "alpha: lost while the run waited there; asking it again for up to a minute";
     assert_eq!(run.stderr().matches(line).count(), 2, "{}", run.stderr());
+}
+
+/// A machine whose ssh does not start is asked again, for the same minute. Mutations: drop it at the
+/// first failure; wait without counting one.
+#[test]
+fn ssh_that_does_not_start_is_tried_again() {
+    let (mut h, ran) = failing("away-no-ssh", ALPHA);
+    let path = format!("#!/bin/sh\nPATH='{}'\n", std::env::var("PATH").unwrap());
+    h.script("git", &format!("{path}exec git \"$@\"\n"));
+    let ssh = std::fs::read_to_string(h.shim.join("ssh")).unwrap();
+    std::fs::remove_file(h.shim.join("ssh")).unwrap();
+    h.set("alpha", "answer", &format!("{OFFER}\n{READY}"));
+    let shim = h.shim.to_str().unwrap().to_owned();
+    h.env.push(("PATH", shim.leak()));
+    let run = h.wait("t", &["--", "/usr/bin/touch", &ran]);
+    let line = "alpha: ssh did not start here; asking it again for up to a minute";
+    until("the first try", || run.stderr().contains(line));
+    h.script("ssh", &ssh.replace("#!/bin/sh\n", &path));
+    assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
 }
 
 /// While it waits there the run shows in `status`, and a machine lost meanwhile is asked again; a

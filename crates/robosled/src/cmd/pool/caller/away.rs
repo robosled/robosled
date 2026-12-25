@@ -90,16 +90,20 @@ impl Pool<'_> {
         let (mut slow, mut next_line) = (BTreeMap::new(), Instant::now());
         loop {
             let now = Instant::now();
-            self.offer(now, false);
-            for (name, s, turn) in self.turns(now) {
+            let unstarted = self.offer(now, false).into_iter();
+            let unstarted =
+                unstarted.map(|n| (n, now, false, Turn::Slow("ssh did not start here".into())));
+            let ended = self.turns(now).into_iter();
+            let ended = ended.map(|(n, s, turn)| (n, s.opened, s.answered, turn));
+            for (name, opened, answered, turn) in ended.chain(unstarted) {
                 // One that had the run for longer has a minute of its own again.
-                if s.answered && now - s.opened >= ASKED_FOR {
+                if answered && now - opened >= ASKED_FOR {
                     slow.remove(&name);
                 }
                 let (why, first) = match turn {
-                    Turn::Slow(why) => (why, Some(s.opened)),
+                    Turn::Slow(why) => (why, Some(opened)),
                     Turn::Declined(why) => (why, None),
-                    _ if s.answered => ("lost while the run waited there".into(), Some(now)),
+                    _ if answered => ("lost while the run waited there".into(), Some(now)),
                     _ => (
                         "asleep, unreachable or without Robosled".into(),
                         slow.get(&name).copied(),
@@ -117,7 +121,7 @@ impl Pool<'_> {
                 if now - *slow.entry(name.clone()).or_insert(first) >= ASKED_FOR {
                     self.kept.decline(&name, why);
                 } else {
-                    let next = (s.opened + ASKED_EVERY, ASKED_EVERY);
+                    let next = (opened + ASKED_EVERY, ASKED_EVERY);
                     self.kept.backoff.insert(name, next);
                 }
             }

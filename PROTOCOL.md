@@ -2340,10 +2340,10 @@ at its top. Such a run waits as any other.
 
 At each waiting line (section 22) where its position is at most 8, the run opens one **session** to
 each such peer that has none, has not declined the run and is not backed off. A session that
-ends, has not answered within 15 s, or names in `missing` only checks that gave no answer is closed,
-and the peer is skipped for 60 s, doubled at each further failure up to 10 min; an answered offer
+cannot start, ends, has not answered within 15 s, or names in `missing` only checks that gave no
+answer is closed, and the peer is skipped for 60 s, doubled at each further failure up to 10 min; an answered offer
 clears that. A peer that declines (section 25.3) is not offered the run again, and the run says so
-once: `robosled: waiting here; alpha: missing node`; nor is one whose `ssh` cannot be started.
+once: `robosled: waiting here; alpha: missing node`.
 
 **Needs.** Each machine checks the label's `needs` (section 5.4) itself: the home before the first
 wait of a run it may offer, a peer when it answers. A program is looked up on `PATH`. The command
@@ -2358,7 +2358,7 @@ starts there, `--on-timeout run` and a run handed back included. It is offered t
 and a peer whose proxy is admitted takes it by section 25.5 as if the wait on the home had no end.
 A peer that declines, whose first session ends without an answer, or that does not take the run at
 `go` is not asked again. One that is slow (its offer unanswered for 15 s, or its `missing` naming only checks
-that gave no answer) or lost after it answered is asked again, a session at most every 5 s, until 60 s
+that gave no answer), whose `ssh` cannot start, or lost after it answered is asked again, a session at most every 5 s, until 60 s
 after that began, whatever ends those sessions; a session that answered and lasted 60 s ends the count. The run says
 `robosled: cannot run here: docker info failed; asking alpha, beta` at once and then every 30 s, and
 once of each peer it asks again. When no peer is left, or `--timeout` ends, or it can no longer be

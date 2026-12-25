@@ -447,8 +447,10 @@ impl<'a> Pool<'a> {
     }
 
     /// Opens a session to each host without one that has not declined and is not backed off;
-    /// with `again`, only to a host whose early `ready` the confirm test would now pass.
-    fn offer(&mut self, now: Instant, again: bool) {
+    /// with `again`, only to a host whose early `ready` the confirm test would now pass. Returns those
+    /// whose ssh did not start, backed off from.
+    fn offer(&mut self, now: Instant, again: bool) -> Vec<String> {
+        let mut unstarted = Vec::new();
         self.ask_order();
         for (name, host) in self.hosts.clone() {
             let name = name.as_str().to_owned();
@@ -464,9 +466,13 @@ impl<'a> Pool<'a> {
                     self.sessions.insert(name.clone(), s);
                     self.fresh.push(name);
                 }
-                Err(_) => self.kept.decline(&name, "ssh did not start here".into()),
+                Err(_) => {
+                    self.kept.back_off(&name, now);
+                    unstarted.push(name);
+                }
             }
         }
+        unstarted
     }
 
     /// Starts ssh to `host` with the request queued, its age counted from the first arrival.
