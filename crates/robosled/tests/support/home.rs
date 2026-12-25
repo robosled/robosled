@@ -66,7 +66,8 @@ done
 while IFS= read -r line; do
   printf '%s %s\n' "$(date +%s)" "$line" >> "$r.stdin"
   case $line in go\ *)
-    dd bs=1 count="${line##* }" >/dev/null 2>&1
+    set -- $line # go COMMIT PACK_BYTES ENV_FILES_BYTES
+    dd bs=1 count=$(($3 + $4)) >/dev/null 2>&1
     v=exit=0; [ -f "$d/$host.verdict" ] && v=$(cat "$d/$host.verdict") && rm "$d/$host.verdict"
     [ -f "$d/$host.hold" ] && sleep "$(cat "$d/$host.hold")"
     printf '\n%s end\n' "$m"; printf '\n%s %s\n' "$m" "$v" >&2;;
