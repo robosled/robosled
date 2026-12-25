@@ -108,11 +108,19 @@ codex plugin marketplace add robosled/robosled && codex plugin add robosled@robo
 Codex runs a plugin's hook only once you trust it in `/hooks`, and it ties that trust to the plugin's
 files: trust it after installing, and again after each update.
 
-Any other agent (Gemini CLI, Grok Build (formerly Cursor), Copilot CLI and the rest) gets the same rule
-as [a paragraph for the instructions file it reads](docs/agent-setup.md) or as an Agent Skill:
-`npx skills add robosled/robosled` ([SKILL.md](skills/robosled/SKILL.md)). For Gemini CLI and Copilot CLI
-there is also [a hook to register by hand](docs/agent-setup.md#gemini-cli-and-copilot-cli-an-untested-hook),
-not yet tested in either program.
+Robosled works with any coding agent that runs shell commands: Claude Code, Codex, Cursor (now Grok Build),
+OpenCode, Gemini CLI, Antigravity, GitHub Copilot, Windsurf (now Devin Desktop), Cline, Kilo Code, Zed, Goose,
+Amp and others.
+
+| Agent | How it learns to use Robosled |
+|---|---|
+| Claude Code, Codex | The plugin: its hook refuses a bare heavy command once and offers it back under Robosled. Tested. |
+| Cursor (Grok Build), OpenCode, Gemini CLI, Antigravity, GitHub Copilot, Windsurf (Devin Desktop), Cline, Kilo Code, Zed, Goose, Amp, Kiro CLI (3.7.1 or newer), Factory Droid, Qwen Code, Junie, Warp, Pi, Crush, OpenHands | [The skill](skills/robosled/SKILL.md): `npx skills add robosled/robosled`. Each one's documentation says it loads skills from `.agents/skills`; we have run it only in Claude Code and Codex. |
+| Any other agent | [One paragraph](docs/agent-setup.md) in the rules file it reads. |
+
+Gemini CLI and Copilot CLI also have
+[a hook to register by hand](docs/agent-setup.md#gemini-cli-and-copilot-cli-an-untested-hook), not yet
+tested in either program.
 
 The optional macOS menu bar app, [robosled/robosled-menubar](https://github.com/robosled/robosled-menubar),
 shows what runs, what waits and why, on this machine and on others over `ssh`.
@@ -194,11 +202,11 @@ own stops are rerun: a run the kernel's out-of-memory killer ends exits 137 and 
 1.0 measurements it stopped nothing in any of the 20 sets of 16 and 19 agents: admission alone kept them
 within memory.
 
-### Does it work with Codex, Gemini CLI, Grok Build (formerly Cursor) or Copilot CLI?
+### Does it work with Cursor, OpenCode, Gemini CLI or Copilot?
 
-Yes, as a command prefix any agent can run, with the rule in its instructions
-([a paragraph for its instructions file](docs/agent-setup.md) or [SKILL.md](skills/robosled/SKILL.md)). The plugin's automatic
-hook works in Claude Code and Codex.
+Yes, and with Antigravity and [others](#for-coding-agents-claude-code-codex-and-others): it is a command prefix
+any agent can run, with the rule in its instructions ([a paragraph for its instructions file](docs/agent-setup.md)
+or [SKILL.md](skills/robosled/SKILL.md)). The plugin's automatic hook works in Claude Code and Codex.
 
 ### Isn't a semaphore or `flock` enough?
 

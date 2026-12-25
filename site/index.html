@@ -186,7 +186,21 @@
       <button class="copy" type="button" hidden>Copy</button>
     </div>
     <p>For Claude Code and Codex, <code>setup</code> installs one plugin. Its hook refuses a bare <code>cargo test</code> or <code>pytest -n 8</code> once and offers it back with <code>robosled run</code> in front. Codex runs a plugin's hook only after you trust it in <code>/hooks</code>, and again after each update.</p>
-    <p>Any other agent, such as Gemini CLI or Copilot CLI, gets the same rule as <a href="https://github.com/robosled/robosled/blob/main/docs/agent-setup.md">a paragraph for its instructions file</a> or as an Agent Skill with <code>npx skills add robosled/robosled</code>.</p>
+  </section>
+
+  <section id="works-with" aria-labelledby="works-with-title">
+    <h2 id="works-with-title">Which coding agents does Robosled work with?</h2>
+    <p>Robosled works with any coding agent that runs shell commands: Claude Code, Codex, Cursor (now Grok Build), OpenCode, Gemini CLI, Antigravity, GitHub Copilot, Windsurf (now Devin Desktop), Cline, Kilo Code, Zed, Goose, Amp and others.</p>
+    <div class="table">
+    <table>
+      <thead><tr><th scope="col">Agent</th><th scope="col">How it learns to use Robosled</th></tr></thead>
+      <tbody>
+        <tr><td>Claude Code, Codex</td><td><a href="https://github.com/robosled/robosled/blob/main/integrations/claude-code/README.md">The plugin</a>: its hook refuses a bare heavy command once and offers it back under Robosled. Tested.</td></tr>
+        <tr><td>Cursor (Grok Build), OpenCode, Gemini CLI, Antigravity, GitHub Copilot, Windsurf (Devin Desktop), Cline, Kilo Code, Zed, Goose, Amp, Kiro CLI (3.7.1 or newer), Factory Droid, Qwen Code, Junie, Warp, Pi, Crush, OpenHands</td><td><a href="https://github.com/robosled/robosled/blob/main/skills/robosled/SKILL.md">The skill</a>: <code>npx skills add robosled/robosled</code>. Each one's documentation says it loads skills from <code>.agents/skills</code>; we have run it only in Claude Code and Codex.</td></tr>
+        <tr><td>Any other agent</td><td><a href="https://github.com/robosled/robosled/blob/main/docs/agent-setup.md">One paragraph</a> in the rules file it reads.</td></tr>
+      </tbody>
+    </table>
+    </div>
   </section>
 
   <section id="measured" aria-labelledby="measured-title">
@@ -263,8 +277,8 @@
     <h3 id="kill-tests">Will it kill my tests?</h3>
     <p>Only under real memory danger, and only commands started with <code>--restart=yes</code>, the newest first. It runs them again, and after a third stop it gives up and says so. In the 1.0 measurements it stopped nothing in any of the 20 sets with 16 and 19 agents. Admission alone kept them within memory.</p>
 
-    <h3 id="other-agents">Does it work with Codex, Gemini CLI or Copilot CLI?</h3>
-    <p>Yes. It is a command prefix any agent can run, with the rule in its instructions file or as an Agent Skill. The plugin's automatic hook works in Claude Code and Codex.</p>
+    <h3 id="other-agents">Does it work with Cursor, OpenCode, Gemini CLI or Copilot?</h3>
+    <p>Yes, and with Antigravity and <a href="#works-with">others</a>. It is a command prefix any agent can run, with the rule in its instructions file or as an Agent Skill. The plugin's automatic hook works in Claude Code and Codex.</p>
 
     <h3 id="linux-wsl2">Does it work on Linux and in WSL2?</h3>
     <p>Yes, on Linux x86_64 and arm64 and in WSL2. On 16 GiB Linux VMs no check under Robosled failed or was killed by the kernel. Every set without it overloaded, as the test kit defines it. On GitHub's runners, the kit ended each set once available memory stayed under 2 GiB. Without swap, admission is what protects you. In 12 trials on machines without swap, a deliberate memory hog grew far past its need, and the kernel's out-of-memory killer ended it before the watchdog acted.</p>
