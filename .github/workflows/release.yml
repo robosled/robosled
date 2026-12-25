@@ -284,7 +284,8 @@ jobs:
         run: |
           crates=()
           for crate in robosled-sys robosled-core robosled; do
-            if curl -fsS "https://index.crates.io/ro/bo/$crate" | grep -F "\"vers\":\"${GITHUB_REF_NAME#v}\"" >/dev/null; then
+            if curl -fsS --retry 5 --retry-all-errors --connect-timeout 20 "https://index.crates.io/ro/bo/$crate" |
+              grep -F "\"vers\":\"${GITHUB_REF_NAME#v}\"" >/dev/null; then
               echo "$crate ${GITHUB_REF_NAME#v} is already published"
             else
               crates+=(-p "$crate")

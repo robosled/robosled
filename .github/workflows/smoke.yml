@@ -72,9 +72,12 @@ jobs:
           esac
           # The script a user pipes: the documents at REF name the tag REF's marketplace entry names.
           raw=https://raw.githubusercontent.com/robosled/robosled
-          tag=$(curl -fsSL "$raw/$REF/.claude-plugin/marketplace.json" | jq -er '.plugins[0].source.ref')
-          curl -fsSL "$raw/$tag/install.sh" |
-            sh -s -- "$@" --to "$RUNNER_TEMP/bin" 2>&1 | tee "$RUNNER_TEMP/install.txt"
+          # Into a file first: a retry into the pipe would repeat the part already sent.
+          fetch() { curl -fsSL --retry 5 --retry-all-errors --connect-timeout 20 -o "$RUNNER_TEMP/$1" "$raw/$2"; }
+          fetch marketplace.json "$REF/.claude-plugin/marketplace.json"
+          tag=$(jq -er '.plugins[0].source.ref' "$RUNNER_TEMP/marketplace.json")
+          fetch install.sh "$tag/install.sh"
+          sh -s -- "$@" --to "$RUNNER_TEMP/bin" < "$RUNNER_TEMP/install.sh" 2>&1 | tee "$RUNNER_TEMP/install.txt"
           # The runner's gh holds a token, so the provenance must have been checked.
           if grep -q 'provenance not checked' "$RUNNER_TEMP/install.txt"; then exit 1; fi
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
