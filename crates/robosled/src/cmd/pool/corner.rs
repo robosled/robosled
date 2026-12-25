@@ -1,15 +1,15 @@
 //! A peer's corner of the state directory: the repositories sent to it, their workspaces, and the
 //! run directories of its sessions, all under `<state>/pool/`.
 
+use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::{self, Read, Seek};
 use std::os::fd::AsFd;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use robosled_sys::fs::try_lock_exclusive;
+use robosled_sys::fs::{Dir, Kind, OpenHow, try_lock_exclusive};
 use robosled_sys::spawn::{Input, Output};
 
 use super::send::unlinked;
@@ -19,6 +19,8 @@ use crate::support;
 /// The most changed files a run names.
 pub const NAMED: usize = 20;
 const DAY: u64 = 86_400;
+/// The lock in a run directory.
+const LOCK: &str = ".lock";
 /// A run directory without a lock is left alone this long: its session may be making it.
 const REMADE: Duration = Duration::from_secs(60);
 /// Unused this long, a workspace is removed; a repository, with its workspaces, after `REPO_AGE`.
@@ -27,6 +29,21 @@ const REPO_AGE: Duration = Duration::from_secs(30 * DAY);
 /// A temporary pack this old is an `index-pack` a lost session killed.
 const STALE_PACK: Duration = Duration::from_secs(3600);
 const MAX_PACKS: usize = 50;
+/// What is said of a [`foreign`] part.
+pub const FOREIGN: &str = "is not a directory of its own";
+/// The parts of the corner, directories of its own each: the repositories and the workspaces sent
+/// to it, its sessions, and on the machine that sends, what it packs and what is away.
+const PARTS: [&str; 6] = ["", "/repos", "/ws", "/run", "/out", "/away"];
+/// Before each `git` step in a workspace: nothing of a hook or a monitor, which can come from the
+/// tree, and an index in one file, which is copied. All else is the user's own configuration.
+const PLAIN: [&str; 6] = [
+    "-c",
+    "core.hooksPath=/dev/null",
+    "-c",
+    "core.fsmonitor=false",
+    "-c",
+    "core.splitIndex=false",
+];
 /// How long one git step may take.
 const GIT_DEADLINE: Duration = Duration::from_secs(600);
 
@@ -49,18 +66,41 @@ pub struct Store {
 }
 
 /// A workspace of a class, its lock held: the work tree, the run's `TMPDIR` beside it (so that
-/// a check listing the tree's untracked files sees the tree the home had), and the stamp.
+/// a check listing the tree's untracked files sees the tree the home had), and the stamp. The tree is
+/// the command's, its `.git` included, which may lead anywhere after a run: `git` is Robosled's own
+/// directory for it, beside it, and no step of Robosled's reads the other.
 pub struct Workspace {
     pub tree: PathBuf,
+    git: PathBuf,
     pub tmp: PathBuf,
     pub stamp: PathBuf,
     lock: File,
 }
 
-/// A session's own directory, its lock held for its life; dropping it removes the directory.
+/// A session's own directory, its lock held for its life; dropping it removes the directory. It is
+/// read and removed through `own`, opened before any command could put something else at `path`.
 pub struct RunDir {
     pub path: PathBuf,
+    own: Dir,
+    runs: Dir,
     _lock: File,
+}
+
+/// The part of `corner`, the state directory's `pool/`, that is there and is no directory of its own,
+/// as `pool/ws`: a link in the place of one, which a command may have left, leads elsewhere. Then no
+/// run is taken or sent, and nothing is removed. What a command puts there while this looks, or
+/// after, it could as well do to that place itself.
+pub fn foreign(corner: &Path) -> Option<String> {
+    let state = corner.parent()?;
+    let kind = |part: &String| fs::symlink_metadata(state.join(part)).ok();
+    let mut parts = PARTS.iter().map(|part| format!("pool{part}"));
+    let other = parts.find(|part| kind(part).is_some_and(|m| !m.is_dir()));
+    other.or_else(|| {
+        let under = |part: &str| names(&state.join(part)).unwrap_or_default().into_iter();
+        let ws = under("pool/ws").map(|n| format!("pool/ws/{n}"));
+        let mut all = ws.chain(under("pool/repos").map(|n| format!("pool/repos/{n}")));
+        all.find(|part| kind(part).is_some_and(|m| m.is_symlink()))
+    })
 }
 
 impl Corner {
@@ -68,6 +108,11 @@ impl Corner {
         Corner {
             dir: state_dir.join("pool"),
         }
+    }
+
+    /// [`foreign`], of this corner.
+    pub fn foreign(&self) -> Option<String> {
+        foreign(&self.dir)
     }
 
     fn repos(&self) -> PathBuf {
@@ -121,7 +166,7 @@ impl Corner {
         if let Ok(store) = File::options().append(true).open(store) {
             store.set_modified(now)?;
         }
-        gone(fs::remove_dir_all(&ws.tmp))?;
+        away(&ws.tmp)?;
         fs::create_dir(&ws.tmp)?;
         Ok(ws)
     }
@@ -174,11 +219,15 @@ impl Corner {
     /// Removes, each lock taken without waiting and each age read under it: a repository (store
     /// and workspaces) whose store lock is older than 30 days, a workspace whose lock is older
     /// than 7, and every run directory whose lock is free. Run at each session start. An entry
-    /// that cannot be removed is named on stderr, and the rest are still evicted.
+    /// that cannot be removed is named on stderr, and the rest are still evicted. With a [`foreign`]
+    /// part nothing is.
     pub fn evict(&self, now: SystemTime) -> io::Result<()> {
+        if let Some(part) = self.foreign() {
+            return Err(io::Error::other(format!("{part} {FOREIGN}")));
+        }
         // Adversary: disk growth. Anchor: the peer's own lock files and clock.
         let (ws, runs) = (self.dir.join("ws"), self.dir.join("run"));
-        let (repos, dirs, ids) = (names(&self.repos())?, names(&ws)?, names(&runs)?);
+        let (repos, dirs) = (names(&self.repos())?, names(&ws)?);
         for repo in repos.iter().filter_map(|n| n.strip_suffix(".lock")) {
             let lock = self.repos().join(format!("{repo}.lock"));
             each(&lock, || {
@@ -212,6 +261,7 @@ impl Corner {
                     };
                     if older(&at(".lock"), now, WORKSPACE_AGE) {
                         gone(fs::remove_dir_all(at("")))?;
+                        gone(fs::remove_dir_all(at(".git")))?;
                         gone(fs::remove_dir_all(at(".tmp")))?;
                         gone(fs::remove_file(at(".stamp")))?;
                         fs::remove_file(at(".lock"))?;
@@ -220,71 +270,106 @@ impl Corner {
                 });
             }
         }
-        for run in ids.iter().map(|id| runs.join(id)) {
-            each(&run, || match try_lock(&run.join(".lock"))? {
-                Some(_lock) => clear(&run),
-                // A command that outlived its session made its folder again.
-                None if !run.join(".lock").exists() && older(&run, now, REMADE) => clear(&run),
-                None => Ok(()),
-            });
+        let at = match self.runs() {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            at => at?,
+        };
+        for id in at.names(usize::MAX)? {
+            each(&runs.join(&id), || gone(sweep(&at, &id, now)));
         }
         Ok(())
+    }
+
+    /// `run/`; a link in its place, or in that of `pool/`, is an error.
+    fn runs(&self) -> io::Result<Dir> {
+        Dir::open(&self.dir)?.subdir(OsStr::new("run"))
     }
 
     /// A run directory of its own, `run/<id>/` under a fresh random id, made exclusively (one
     /// that exists is an error), its `.lock` held until it is dropped.
     pub fn run_dir(&self) -> io::Result<RunDir> {
         // Made empty under a fresh id, so that no session can read another's `verdict`.
-        let runs = self.dir.join("run");
-        fs::create_dir_all(&runs)?;
+        fs::create_dir_all(self.dir.join("run"))?;
+        let runs = self.runs()?;
         loop {
-            let path = runs.join(nonce());
-            fs::create_dir(&path)?;
-            let at = path.join(".lock");
-            let lock = open_lock(&at)?;
+            let id = nonce();
+            runs.mkdir(OsStr::new(&id), 0o777)?;
+            let own = runs.subdir(OsStr::new(&id))?;
+            let new = OpenHow {
+                write: true,
+                create_excl: true,
+                append: false,
+                mode: 0o666,
+            };
+            let lock = own.open_at(OsStr::new(LOCK), new)?;
             // An eviction that locked it first removes the directory, or has: another is made.
-            if try_lock_exclusive(lock.as_fd())? && at.exists() {
-                return Ok(RunDir { path, _lock: lock });
+            if try_lock_exclusive(lock.as_fd())? && own.stat_at(OsStr::new(LOCK)).is_ok() {
+                return Ok(RunDir {
+                    path: self.dir.join("run").join(id),
+                    own,
+                    runs,
+                    _lock: lock,
+                });
             }
         }
     }
 }
 
-/// Deletes the run directory `run` with all that is in it, a folder that its command closed too. No
-/// link in it is followed, and the lock goes last: the next session finds what is left, and tries again.
-pub fn clear(run: &Path) -> io::Result<()> {
-    let mut left = Ok(());
-    for entry in fs::read_dir(run).into_iter().flatten().flatten() {
-        let (part, dir) = (entry.path(), entry.file_type()?.is_dir());
-        if entry.file_name() == ".lock" {
-            continue;
-        }
-        let gone = match dir {
-            true => gone(fs::remove_dir_all(&part)).or_else(|_| {
-                open_up(&part);
-                gone(fs::remove_dir_all(&part))
-            }),
-            false => gone(fs::remove_file(&part)),
-        };
-        left = left.and(gone);
+/// [`clear`]s the run directory `id` in `runs` when no session holds it; a link in its place goes itself.
+fn sweep(runs: &Dir, id: &OsStr, now: SystemTime) -> io::Result<()> {
+    if matches!(runs.stat_at(id)?.kind, Kind::Symlink) {
+        return runs.remove(id);
     }
-    left?;
-    gone(fs::remove_dir_all(run))
+    let own = runs.enter(id)?;
+    // Held until the directory is gone, or a session that is making it loses it.
+    let lock = match own.open_at(OsStr::new(LOCK), OpenHow::READ) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        lock => Some(lock?),
+    };
+    let free = match &lock {
+        Some(lock) => try_lock_exclusive(lock.as_fd())?,
+        // A command that outlived its session made its folder again.
+        None => {
+            let made = u64::try_from(own.stat()?.mtime_ns).unwrap_or(0);
+            let made = SystemTime::UNIX_EPOCH + Duration::from_nanos(made);
+            now.duration_since(made).is_ok_and(|age| age > REMADE)
+        }
+    };
+    match free {
+        true => clear(runs, id, &own),
+        false => Ok(()),
+    }
 }
 
-/// Lets the owner into `dir` and each folder under it.
-fn open_up(dir: &Path) {
-    let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
-    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
-        if entry.file_type().is_ok_and(|t| t.is_dir()) {
-            open_up(&entry.path());
-        }
+/// Empties the run directory `own`, wherever its command moved it, the lock last: the next session
+/// finds what is left, and tries again. Then it removes what is at its place `id` in `runs`.
+fn clear(runs: &Dir, id: &OsStr, own: &Dir) -> io::Result<()> {
+    own.empty(Some(OsStr::new(LOCK)))?;
+    own.empty(None)?;
+    runs.remove(id)
+}
+
+impl RunDir {
+    /// Removes the directory with all that is in it.
+    pub fn clear(&self) -> io::Result<()> {
+        let id = self.path.file_name().unwrap_or_default();
+        clear(&self.runs, id, &self.own)
+    }
+
+    /// The text of the file `name` in it, when there is one and it is not empty, also after the command
+    /// closed it.
+    pub fn read(&self, name: &str) -> Option<String> {
+        let _ = self.own.reopen();
+        let mut text = String::new();
+        let file = self.own.open_at(OsStr::new(name), OpenHow::READ);
+        file.ok()?.read_to_string(&mut text).ok()?;
+        Some(text).filter(|t| !t.is_empty())
     }
 }
 
 impl Drop for RunDir {
     fn drop(&mut self) {
-        let _ = clear(&self.path);
+        let _ = self.clear();
     }
 }
 
@@ -349,6 +434,7 @@ impl Workspace {
         let (tree, tmp, stamp) = (at(""), at(".tmp"), at(".stamp"));
         Ok(Some(Workspace {
             tree,
+            git: at(".git"),
             tmp,
             stamp,
             lock,
@@ -361,7 +447,7 @@ impl Workspace {
             return 2;
         }
         let head = ["rev-parse", "-q", "--verify", "HEAD^{tree}"];
-        let tree = git(("-C", &self.tree), &head);
+        let tree = self.git(&head);
         let tree = tree.is_ok_and(|t| Some(t.trim_ascii()) == want.tree.map(str::as_bytes));
         if tree { 0 } else { 1 }
     }
@@ -374,34 +460,75 @@ impl Workspace {
         Ok(ws)
     }
 
-    /// Checks the tree out at `commit`. It is made on first use with the store's objects as its
-    /// alternates, and made again when half-made: no worktree registration can go stale.
-    pub fn checkout(&self, store: &Store, commit: &str) -> io::Result<()> {
-        let dot_git = self.tree.join(".git");
-        if !dot_git.join("HEAD").exists() {
-            gone(fs::remove_dir_all(&self.tree))?;
-            fs::create_dir(&self.tree)?;
-            git(("-C", &self.tree), &["init", "-q"])?;
-        }
-        let objects = store.git_dir.join("objects");
-        let alternates = [objects.as_os_str().as_bytes(), b"\n"].concat();
-        fs::write(dot_git.join("objects/info/alternates"), alternates)?;
-        // No other git runs here while the lock is held.
-        gone(fs::remove_file(dot_git.join("index.lock")))?;
-        let at = ("-C", self.tree.as_path());
-        git(at, &["checkout", "-q", "-f", "--detach", commit])?;
-        // Without `-x`: ignored files, a `node_modules`, survive between runs.
-        git(at, &["clean", "-ffdq"]).map(drop)
+    /// A `git` step of Robosled's on the tree, with its own git directory.
+    fn git(&self, args: &[&str]) -> io::Result<Vec<u8>> {
+        let (at, args) = (("--git-dir", &*self.git), [&PLAIN[..], args].concat());
+        let env = [("GIT_WORK_TREE", self.tree.as_os_str())];
+        let io = (Input::Null, Output::Captured);
+        support::git(at, &args, &env, io, GIT_DEADLINE)
     }
 
-    /// What changed in the tree since `commit` was checked out, ignored files aside; `None` when
-    /// git cannot say.
-    pub fn changed(&self, commit: &str) -> Option<Changed> {
-        let at = ("-C", self.tree.as_path());
-        // What the command committed there is lost to the home as well.
-        git(at, &["reset", "-q", "--soft", commit]).ok()?;
+    /// Whether a checkout here ended once, and the tree and its git directory are directories still, not
+    /// links that a command left. The index is what a first checkout writes last.
+    fn is_made(&self) -> bool {
+        let real = |p: &Path| fs::symlink_metadata(p).is_ok_and(|m| m.is_dir());
+        real(&self.tree) && real(&self.git) && self.git.join("index").is_file()
+    }
+
+    /// Checks the tree out at `commit`. It is made on first use, and made anew, once, when it is
+    /// half-made or cannot be checked out: a damaged part would refuse every later run too.
+    pub fn checkout(&self, store: &Store, commit: &str) -> io::Result<()> {
+        if self.is_made() && self.update(store, commit).is_ok() {
+            return Ok(());
+        }
+        // A link goes itself: what it leads to is somebody's. What `prepare` made goes too.
+        for part in [&self.stamp, &self.git, &self.tree] {
+            away(part)?;
+        }
+        fs::create_dir(&self.tree)?;
+        git(("--git-dir", &self.git), &["init", "-q", "--bare"])?;
+        self.update(store, commit)
+    }
+
+    /// Brings a made workspace to `commit`, the store's objects as its alternates: no worktree
+    /// registration can go stale. The tree's `.git`, for the command, is made anew each time.
+    fn update(&self, store: &Store, commit: &str) -> io::Result<()> {
+        let objects = store.git_dir.join("objects");
+        let alternates = [objects.as_os_str().as_bytes(), b"\n"].concat();
+        fs::write(self.git.join("objects/info/alternates"), &alternates)?;
+        // No other git runs here while the lock is held.
+        for lock in ["index.lock", "HEAD.lock"] {
+            gone(fs::remove_file(self.git.join(lock)))?;
+        }
+        self.git(&["checkout", "-q", "-f", "--detach", commit])?;
+        // Without `-x`: ignored files, a `node_modules`, survive between runs.
+        self.git(&["clean", "-ffdq"])?;
+        let (at, dot_git) = (("-C", &*self.tree), self.tree.join(".git"));
+        away(&dot_git)?;
+        git(at, &["init", "-q"])?;
+        fs::write(dot_git.join("objects/info/alternates"), alternates)?;
+        fs::copy(self.git.join("index"), dot_git.join("index"))?;
+        git(at, &["update-ref", "--no-deref", "HEAD", commit]).map(drop)
+    }
+
+    /// Leaves the files that `patterns` names out of what git says of the tree, here and to the command.
+    pub fn exclude(&self, patterns: &str) -> io::Result<()> {
+        // git's own templates make `info/`, and a machine may have none.
+        for info in [self.git.join("info"), self.tree.join(".git/info")] {
+            fs::create_dir_all(&info)?;
+            fs::write(info.join("exclude"), patterns)?;
+        }
+        Ok(())
+    }
+
+    /// What changed in the tree since it was checked out, what the command committed there too, ignored
+    /// files aside; `None` when git cannot say.
+    pub fn changed(&self) -> Option<Changed> {
+        if !self.is_made() {
+            return None;
+        }
         let status = ["status", "--porcelain", "-z", "--no-renames", "-unormal"];
-        let out = String::from_utf8_lossy(&git(at, &status).ok()?).into_owned();
+        let out = String::from_utf8_lossy(&self.git(&status).ok()?).into_owned();
         let names: Vec<_> = (out.split_terminator('\0'))
             .filter_map(|e| e.get(3..))
             .collect();
@@ -411,8 +538,11 @@ impl Workspace {
         })
     }
 
-    /// The key the `prepare` stamp starts with, when it is one.
+    /// The key the `prepare` stamp starts with, when it is one and the workspace is still there.
     pub fn stamp_key(&self) -> Option<String> {
+        if !self.is_made() {
+            return None;
+        }
         let stamp = fs::read_to_string(&self.stamp).ok()?;
         let key = stamp.split_whitespace().next().filter(|k| valid_id(k));
         key.map(String::from)
@@ -432,7 +562,12 @@ fn git(at: (&str, &Path), args: &[&str]) -> io::Result<Vec<u8>> {
     support::git(at, args, &[], (Input::Null, Output::Captured), GIT_DEADLINE)
 }
 
+/// The lock at `path`, made when absent; a link there goes, or what it leads to would be made or
+/// touched.
 fn open_lock(path: &Path) -> io::Result<File> {
+    if path.is_symlink() {
+        gone(fs::remove_file(path))?;
+    }
     File::options().create(true).append(true).open(path)
 }
 
@@ -482,6 +617,12 @@ fn each(path: &Path, evict: impl FnOnce() -> io::Result<()>) {
 
 fn said(path: &Path, e: &io::Error) {
     eprintln!("robosled: pool: cannot evict {}: {e}", path.display());
+}
+
+/// Removes what is at `path`, whatever it is; of a link, the link.
+fn away(path: &Path) -> io::Result<()> {
+    let up = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+    Dir::open(up)?.remove(path.file_name().unwrap_or_default())
 }
 
 /// A removal of what is already gone succeeds.
@@ -566,6 +707,78 @@ mod tests {
         std::fs::remove_file(ws.tree.join(".git/HEAD")).unwrap();
         ws.checkout(&store, &snap).unwrap();
         assert_eq!(git(&ws.tree, &["rev-parse", "HEAD"]), snap);
+    }
+
+    /// What a killed session leaves at each step of a checkout: the next one ends with the snapshot's
+    /// tree and a `.git` of it for the command. Where Robosled's own part is not whole, all is made anew
+    /// and `prepare` runs again; else its stamp stays. Mutations: refuse what cannot be checked out, without
+    /// a second try; take a git directory without an index
+    /// for whole; keep the command's `.git`; keep a lock of `git`'s.
+    #[test]
+    fn a_half_made_workspace_is_made_whole() {
+        let s = Scratch::new("half-made");
+        let repo = s.repo();
+        let old = repo.snapshot(&[(".gitignore", "made\n"), ("a", "1"), ("sub/b", "1")]);
+        let new = repo.snapshot(&[("a", "2"), ("sub/b", "2")]);
+        let corner = Corner::new(&s.state());
+        let store = corner.store(REPO).unwrap();
+        send(&store, &repo, &[&old, &new]);
+        let ws = corner.take(REPO, "c", Want::default()).unwrap();
+        let (tree, own) = (ws.tree.clone(), ws.git.clone());
+        let write = |p: PathBuf| fs::write(p, "x").unwrap();
+        let steps: [(&str, bool, &dyn Fn()); 12] = [
+            ("no index yet", false, &|| {
+                fs::remove_file(own.join("index")).unwrap();
+            }),
+            ("an empty git directory", false, &|| {
+                fs::remove_dir_all(&own).unwrap();
+                fs::create_dir(&own).unwrap();
+            }),
+            ("no tree", false, &|| fs::remove_dir_all(&tree).unwrap()),
+            ("a damaged index", false, &|| write(own.join("index"))),
+            ("no HEAD", false, &|| {
+                fs::remove_file(own.join("HEAD")).unwrap()
+            }),
+            ("a damaged config", false, &|| {
+                fs::write(own.join("config"), "[core").unwrap();
+            }),
+            ("no objects", false, &|| {
+                fs::remove_dir_all(own.join("objects")).unwrap();
+            }),
+            ("a closed tree", false, &|| {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(&tree, fs::Permissions::from_mode(0o000)).unwrap();
+            }),
+            ("git's locks", true, &|| {
+                write(own.join("index.lock"));
+                write(own.join("HEAD.lock"));
+            }),
+            ("half the files", true, &|| {
+                write(tree.join("a"));
+                fs::remove_dir_all(tree.join("sub")).unwrap();
+            }),
+            ("no .git", true, &|| {
+                fs::remove_dir_all(tree.join(".git")).unwrap();
+            }),
+            ("half a .git", true, &|| {
+                fs::remove_dir_all(tree.join(".git/objects")).unwrap();
+                fs::remove_file(tree.join(".git/index")).unwrap();
+            }),
+        ];
+        for (left, whole, leave) in steps {
+            ws.checkout(&store, &old).unwrap();
+            fs::write(&ws.stamp, format!("{} 1\n", "ab".repeat(32))).unwrap();
+            write(tree.join("made"));
+            leave();
+            ws.checkout(&store, &new).unwrap();
+            let is = |p: &str| fs::read_to_string(tree.join(p)).unwrap();
+            assert_eq!([is("a"), is("sub/b")], ["2", "2"], "{left}");
+            assert_eq!(git(&tree, &["rev-parse", "HEAD"]), new, "{left}");
+            assert_eq!(git(&tree, &["status", "--porcelain"]), "", "{left}");
+            assert_eq!(ws.changed().unwrap().total, 0, "{left}");
+            let kept = (ws.stamp_key().is_some(), tree.join("made").exists());
+            assert_eq!(kept, (whole, whole), "{left}");
+        }
     }
 
     /// Above 50 packs the store is repacked into one, and a workspace checked out at an early
@@ -737,6 +950,52 @@ mod tests {
         });
         mode(0o755).unwrap();
         assert!(tmp.exists());
+    }
+
+    /// Links put in the place of a session's directory, of a folder in it and, the session still there,
+    /// of `run/` above it: what they lead to stays, and the session's own files go, also where the
+    /// directory was moved. A next session's sweep takes no link in the place of `run/`. Mutations:
+    /// remove by path; follow a link when a folder is opened.
+    #[test]
+    fn a_link_leads_no_removal_out() {
+        use std::os::unix::fs::symlink;
+        let s = Scratch::new("links");
+        let corner = Corner::new(&s.state());
+        let (runs, out) = (s.state().join("pool/run"), s.state().join("out"));
+        for swapped in ["id", "run", "sweep"] {
+            let run = corner.run_dir().unwrap();
+            let id = run.path.file_name().unwrap().to_owned();
+            let kept = [out.join("kept"), out.join(&id).join("kept")];
+            fs::create_dir_all(out.join(&id)).unwrap();
+            kept.iter().for_each(|f| fs::write(f, "").unwrap());
+            fs::create_dir(run.path.join("sub")).unwrap();
+            fs::write(run.path.join("sub/secret"), "").unwrap();
+            symlink(&out, run.path.join("link")).unwrap();
+            let (at, aside) = match swapped {
+                "id" => (run.path.clone(), s.state().join("aside")),
+                _ => (runs.clone(), s.state().join("runs-aside")),
+            };
+            fs::rename(&at, &aside).unwrap();
+            symlink(&out, &at).unwrap();
+            if swapped == "sweep" {
+                let later = SystemTime::now() + DAY;
+                assert!(corner.evict(later).is_err() && corner.run_dir().is_err());
+            }
+            let _ = run.clear();
+            assert!(kept.iter().all(|f| f.exists()), "{swapped}");
+            let mine = match swapped {
+                "id" => aside.clone(),
+                _ => aside.join(&id),
+            };
+            assert!(!mine.join("sub").exists(), "{swapped}");
+            drop(run);
+            if swapped == "id" {
+                assert!(fs::symlink_metadata(&at).is_err());
+            } else {
+                fs::remove_file(&at).unwrap();
+            }
+            let _ = fs::remove_dir_all(&aside);
+        }
     }
 
     /// A run directory a killed session left, its lock free, is removed at the next session
