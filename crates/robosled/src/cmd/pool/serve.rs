@@ -23,7 +23,7 @@ use robosled_sys::spawn::{Child, Exit, Group, Search, SpawnSpec, kill_group};
 use serde_json::{Value, json};
 
 use super::caller::OFFER_DEADLINE;
-use super::corner::{Corner, RunDir, Want, Workspace, class, clear};
+use super::corner::{Corner, RunDir, Want, Workspace, class, clear, enter};
 use super::offer::answer_offer;
 use super::wire::{LINE_MAX, OfferRequest, POOL, PeerEvent, Verdict, end_mark, marked, valid_id};
 use crate::cmd::run::signals::SIGTERM;
@@ -360,6 +360,7 @@ fn went(
     if lapsed || !matches!(child.try_reap(), Ok(Some((Exit::Code(_), _)))) {
         end_group(child, &run.path);
     }
+    enter(&run.path);
     let failed = std::fs::read_to_string(run.path.join("prepare-failed")).ok();
     let verdict = match child.try_reap() {
         _ if lapsed => Verdict::LostLease,
@@ -535,6 +536,8 @@ impl Reports {
 /// SIGKILL to that group `GRACE` later, whether or not its leader or the proxy is gone by then;
 /// the proxy is reaped.
 fn end_group(child: &Child, run: &Path) {
+    // The command may have closed the directory that names its group.
+    enter(run);
     let pgid = std::fs::read_to_string(run.join("pgid")).ok();
     let group = pgid.and_then(|p| p.trim().parse::<i32>().ok());
     let _ = child.signal(SIGTERM);

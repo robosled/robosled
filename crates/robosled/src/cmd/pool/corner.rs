@@ -251,10 +251,9 @@ impl Corner {
     }
 }
 
-/// Deletes the run directory `run` with all that is in it, a folder that its command closed too. No
+/// Deletes the run directory `run`, [`enter`]ed before, with all that is in it, a folder that its command closed too. No
 /// link in it is followed, and the lock goes last: the next session finds what is left, and tries again.
 pub fn clear(run: &Path) -> io::Result<()> {
-    enter(run);
     let mut left = Ok(());
     for entry in fs::read_dir(run).into_iter().flatten().flatten() {
         let (part, dir) = (entry.path(), entry.file_type()?.is_dir());
@@ -275,7 +274,7 @@ pub fn clear(run: &Path) -> io::Result<()> {
 }
 
 /// Lets the owner into the folder `dir`, which a command may have closed; not through a link.
-fn enter(dir: &Path) {
+pub fn enter(dir: &Path) {
     if fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir()) {
         let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
     }

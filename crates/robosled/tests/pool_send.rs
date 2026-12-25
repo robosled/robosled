@@ -885,7 +885,8 @@ fn args_under(root: u32) -> Option<String> {
 /// the run, the values are gone there after it, what a build made of them in a folder it closed
 /// included, and they are in no output, offer, record or argument. A file that is not here is not
 /// made up. Mutations: put the files in the tree before `prepare`; make them with the usual mode;
-/// do not open what is closed to delete it, the session's own directory included; leave them when the run is lost, or after a crash; give
+/// do not open what is closed to delete it, the session's own directory included, or to
+/// read the command's group from it; leave them when the run is lost, or after a crash; give
 /// the run a workspace that another gets.
 #[test]
 fn env_files_reach_the_command_and_go() {
@@ -920,20 +921,24 @@ fn env_files_reach_the_command_and_go() {
     assert!(!session.split("\ngo ").next().unwrap().contains(SECRET));
     leaves_nothing(&h, &peer, &run);
 
+    // It ignores SIGTERM, and closes the directory that names its group there.
+    let command = h.marker("pid").0;
     for (sig, code) in [("-INT", 130), ("-KILL", 69)] {
-        let run = once(&h, &format!("{build}; chmod 000 ..; sleep 60"));
+        let held =
+            format!("echo $$ $PPID > {command}; trap '' TERM; {build}; chmod 000 ..; sleep 60");
+        let run = once(&h, &held);
         started(&run);
-        let pid = match sig {
-            "-INT" => run.child.borrow().id(),
-            _ => u32::try_from(peer.hold_of("t").unwrap().1.pid.get()).unwrap(),
-        };
-        assert!(kill(sig, &pid.to_string()));
+        let pids = std::fs::read_to_string(&command).unwrap();
+        let (command, proxy) = pids.trim().split_once(' ').unwrap();
+        let here = run.child.borrow().id().to_string();
+        assert!(kill(sig, if sig == "-INT" { &here } else { proxy }));
         assert_eq!(run.exited(BOUND), Some(code), "{}", run.stderr());
         let told = run.stderr().contains("; went there: .env.test, web/.env; ");
         assert_eq!(told, code == 69, "{}", run.stderr());
         // After the signal here the peer ends the group in 5 s, with nobody to tell.
         let over = || runs(&peer) == 0;
         within(Duration::from_secs(9), "the session's end there", over);
+        assert!(!kill("-0", command), "{sig}");
         leaves_nothing(&h, &peer, &run);
     }
 
