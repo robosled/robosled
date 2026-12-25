@@ -182,57 +182,37 @@ impl Corner {
     /// that cannot be removed is named on stderr, and the rest are still evicted.
     pub fn evict(&self, now: SystemTime) -> io::Result<()> {
         // Adversary: disk growth. Anchor: the peer's own lock files and clock.
-        let (ws, runs) = (self.dir.join("ws"), self.dir.join("run"));
-        let (repos, dirs) = (names(&self.repos())?, names(&ws)?);
-        for repo in repos.iter().filter_map(|n| n.strip_suffix(".lock")) {
-            let lock = self.repos().join(format!("{repo}.lock"));
-            each(&lock, || {
-                let Some(_store) = try_lock(&lock)? else {
-                    return Ok(());
-                };
-                let locks = names(&ws.join(repo))?
-                    .into_iter()
-                    .filter(|n| n.ends_with(".lock"));
-                let locks = locks.map(|n| try_lock(&ws.join(repo).join(n)));
-                let Some(_workspaces) = locks.collect::<io::Result<Option<Vec<File>>>>()? else {
-                    return Ok(());
-                };
-                if older(&lock, now, REPO_AGE) {
-                    gone(fs::remove_dir_all(ws.join(repo)))?;
-                    gone(fs::remove_dir_all(self.repos().join(format!("{repo}.git"))))?;
-                    fs::remove_file(&lock)?;
-                }
-                Ok(())
-            });
-        }
-        for dir in dirs.iter().map(|repo| ws.join(repo)) {
-            let bases = names(&dir)
-                .inspect_err(|e| said(&dir, e))
-                .unwrap_or_default();
-            for base in bases.iter().filter_map(|n| n.strip_suffix(".lock")) {
-                let at = |ext: &str| dir.join(format!("{base}{ext}"));
-                each(&at(""), || {
-                    let Some(_ws) = try_lock(&at(".lock"))? else {
-                        return Ok(());
-                    };
-                    if older(&at(".lock"), now, WORKSPACE_AGE) {
-                        gone(fs::remove_dir_all(at("")))?;
-                        gone(fs::remove_dir_all(at(".tmp")))?;
-                        gone(fs::remove_file(at(".stamp")))?;
-                        fs::remove_file(at(".lock"))?;
-                    }
-                    Ok(())
+        let pool = match Dir::open(&self.dir) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            pool => pool?,
+        };
+        // Each part is opened from the one above it, so that no link that a command left leads out.
+        let part = |name: &str| match pool.subdir(OsStr::new(name)) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            part => part.map(Some),
+        };
+        let (repos, ws, runs) = (part("repos"), part("ws"), part("run"));
+        let at = |name: &str| self.dir.join(name);
+        if let (Ok(Some(repos)), Ok(ws)) = (&repos, &ws) {
+            for lock in repos.names(usize::MAX)? {
+                each(&at("repos").join(&lock), || {
+                    evict_repo(repos, ws.as_ref(), &lock, now)
                 });
             }
         }
-        let at = match self.runs() {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
-            at => at?,
-        };
-        for id in at.names(usize::MAX)? {
-            each(&runs.join(&id), || gone(sweep(&at, &id, now)));
+        if let Ok(Some(ws)) = &ws {
+            for repo in ws.names(usize::MAX)? {
+                each(&at("ws").join(&repo), || {
+                    evict_workspaces(ws, &repo, &at("ws").join(&repo), now)
+                });
+            }
         }
-        Ok(())
+        if let Ok(Some(runs)) = &runs {
+            for id in runs.names(usize::MAX)? {
+                each(&at("run").join(&id), || gone(sweep(runs, &id, now)));
+            }
+        }
+        repos.and(ws).and(runs).map(drop)
     }
 
     /// `run/`; a link in its place, or in that of `pool/`, is an error.
@@ -268,6 +248,61 @@ impl Corner {
             }
         }
     }
+}
+
+/// Removes the repository of `lock` in `repos`, its store and its workspaces in `ws`, when nobody uses
+/// them and it was not used for `REPO_AGE`.
+fn evict_repo(repos: &Dir, ws: Option<&Dir>, lock: &OsStr, now: SystemTime) -> io::Result<()> {
+    let Some(repo) = lock.to_str().and_then(|n| n.strip_suffix(".lock")) else {
+        return Ok(());
+    };
+    let Some(store) = try_lock(repos, lock)? else {
+        return Ok(());
+    };
+    // Held while they are removed.
+    let mut held = Vec::new();
+    if let Some(dir) = ws.and_then(|ws| ws.subdir(OsStr::new(repo)).ok()) {
+        for name in dir.names(usize::MAX)? {
+            if name.as_bytes().ends_with(b".lock") {
+                let Some(lock) = try_lock(&dir, &name)? else {
+                    return Ok(());
+                };
+                held.push(lock);
+            }
+        }
+    }
+    if aged(&store, now, REPO_AGE) {
+        ws.map_or(Ok(()), |ws| ws.remove(OsStr::new(repo)))?;
+        repos.remove(OsStr::new(&format!("{repo}.git")))?;
+        repos.remove(lock)?;
+    }
+    Ok(())
+}
+
+/// Removes each workspace of `repo` in `ws`, at `path`, that nobody uses and that was not used for
+/// `WORKSPACE_AGE`; a link in the place of them all goes itself.
+fn evict_workspaces(ws: &Dir, repo: &OsStr, path: &Path, now: SystemTime) -> io::Result<()> {
+    if matches!(ws.stat_at(repo)?.kind, Kind::Symlink) {
+        return ws.remove(repo);
+    }
+    let dir = ws.subdir(repo)?;
+    for name in dir.names(usize::MAX)? {
+        let Some(base) = name.to_str().and_then(|n| n.strip_suffix(".lock")) else {
+            continue;
+        };
+        each(&path.join(base), || {
+            let Some(lock) = try_lock(&dir, &name)? else {
+                return Ok(());
+            };
+            if aged(&lock, now, WORKSPACE_AGE) {
+                for ext in ["", ".tmp", ".stamp", ".lock"] {
+                    dir.remove(OsStr::new(&format!("{base}{ext}")))?;
+                }
+            }
+            Ok(())
+        });
+    }
+    Ok(())
 }
 
 /// [`clear`]s the run directory `id` in `runs` when no session holds it; a link in its place goes itself.
@@ -487,13 +522,19 @@ fn open_lock(path: &Path) -> io::Result<File> {
     File::options().create(true).append(true).open(path)
 }
 
-/// The lock at `path` taken without waiting; `None` when another holds it or it is gone.
-fn try_lock(path: &Path) -> io::Result<Option<File>> {
-    let file = match File::open(path) {
+/// The lock `name` in `dir` taken without waiting; `None` when another holds it or it is gone.
+fn try_lock(dir: &Dir, name: &OsStr) -> io::Result<Option<File>> {
+    let file = match dir.open_at(name, OpenHow::READ) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         file => file?,
     };
     Ok(try_lock_exclusive(file.as_fd())?.then_some(file))
+}
+
+/// Whether the lock `file` was last touched more than `age` before `now`.
+fn aged(file: &File, now: SystemTime, age: Duration) -> bool {
+    let touched = file.metadata().and_then(|m| m.modified());
+    touched.is_ok_and(|t| now.duration_since(t).is_ok_and(|d| d > age))
 }
 
 /// The UTF-8 names in `dir`, none when it does not exist.
@@ -834,6 +875,26 @@ mod tests {
             }
             let _ = fs::remove_dir_all(&aside);
         }
+    }
+
+    /// A link that a command left in the place of its repository's workspaces, to a folder with old
+    /// locks of its own: the link goes, the folder keeps all. Mutation: open it by path.
+    #[test]
+    fn eviction_of_workspaces_follows_no_link() {
+        let s = Scratch::new("ws-link");
+        let corner = Corner::new(&s.state());
+        let (now, out) = (SystemTime::now(), s.state().join("out"));
+        fs::create_dir_all(out.join("yarn")).unwrap();
+        let kept = ["yarn.lock", "yarn/kept", "yarn.stamp"].map(|f| out.join(f));
+        kept.iter().for_each(|f| fs::write(f, "").unwrap());
+        aged(&kept[0], now, DAY * 40);
+        let tmp = corner.take(REPO, "plain", Want::default()).unwrap().tmp;
+        let dir = tmp.parent().unwrap();
+        fs::rename(dir, s.state().join("aside")).unwrap();
+        std::os::unix::fs::symlink(&out, dir).unwrap();
+        corner.evict(now).unwrap();
+        assert!(kept.iter().all(|f| f.exists()));
+        assert!(fs::symlink_metadata(dir).is_err());
     }
 
     /// A run directory a killed session left, its lock free, is removed at the next session
