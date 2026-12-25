@@ -95,11 +95,16 @@
     <ul class="plain">
       <li><strong>Run fewer heavy commands at once.</strong> Tell the agents to run only the tests that belong to their change, and the whole suite once at the end.</li>
       <li><strong>Give each command fewer workers.</strong> <code>--maxWorkers=2</code>, <code>pytest -n 2</code> or <code>cargo test -j 2</code> takes longer alone, and can still be faster than swapping. <a href="/vitest-jest-several-worktrees/">More on Vitest and Jest</a>, <a href="/cargo-build-out-of-memory-several-agents/">on cargo</a>.</li>
-      <li><strong>Let heavy commands take turns with a lock.</strong> macOS has <code>lockf</code>, most Linux systems have <code>flock</code>. With the line below, one of them runs and the others wait:</li>
+      <li><strong>Let heavy commands take turns with a lock.</strong> macOS has <code>lockf</code>, most Linux systems have <code>flock</code>. With it, one of them runs and the others wait:</li>
     </ul>
+    <p>On macOS:</p>
     <div class="code">
-      <pre><code>lockf -k /tmp/heavy.lock npm test      # macOS
-flock /tmp/heavy.lock npm test         # Linux</code></pre>
+      <pre><code>lockf -k /tmp/heavy.lock npm test</code></pre>
+      <button class="copy" type="button" hidden>Copy</button>
+    </div>
+    <p>On Linux:</p>
+    <div class="code">
+      <pre><code>flock /tmp/heavy.lock npm test</code></pre>
       <button class="copy" type="button" hidden>Copy</button>
     </div>
     <p>If one heavy command at a time is fine for you, this is all you need. A lock knows nothing of memory: it holds back a small command as long as a large one, and only the commands that you put behind it.</p>
@@ -122,9 +127,9 @@ flock /tmp/heavy.lock npm test         # Linux</code></pre>
         <tr><td>Type check (<code>tsc</code>)</td><td>VS Code, without its tests</td><td>7,172 MiB</td></tr>
         <tr><td>Lint (<code>oxlint</code>)</td><td>VS Code</td><td>5,260 MiB</td></tr>
         <tr><td><code>go test -p 4</code></td><td>Prometheus, <code>tsdb</code></td><td>2,121 MiB</td></tr>
-        <tr><td>Vitest</td><td>Vue core, unit tests</td><td>1,942 MiB</td></tr>
+        <tr><td>Vitest</td><td>Vue core, 3,646 of its 3,783 unit tests</td><td>1,942 MiB</td></tr>
         <tr><td><code>pytest -n 4</code></td><td>SQLAlchemy, part of its tests</td><td>759 MiB</td></tr>
-        <tr><td><code>cargo test -j 4</code></td><td>ripgrep</td><td>551 MiB</td></tr>
+        <tr><td><code>cargo test --release -j 4</code></td><td>ripgrep, built from scratch</td><td>551 MiB</td></tr>
         <tr><td><code>mypy</code></td><td>FastAPI</td><td>338 MiB</td></tr>
         <tr><td>Type check (<code>tsc</code>), on the Mac</td><td>VS Code, all of <code>src</code></td><td>8,818 MiB*</td></tr>
         <tr><td>Vitest, on the Mac</td><td>Vue core, unit tests</td><td>1,667 MiB*</td></tr>
@@ -138,7 +143,7 @@ flock /tmp/heavy.lock npm test         # Linux</code></pre>
   <section aria-labelledby="freeze">
     <h2 id="freeze">Why the Mac freezes</h2>
     <p>Test runners, compilers and type checkers size themselves for the whole machine, and none of them knows about the others. When the sum passes the memory, macOS compresses pages and then moves them to disk, which is called swap. Every program that needs such a page waits for the disk. The pointer stutters, the terminal stops answering, and tests hit their time limits although the code is fine.</p>
-    <p>In our records, 16 agents each started one real check on a 16 GiB MacBook Air. macOS reported raised memory pressure for 256 to 525 seconds of every set, and swap grew by 2.1 to 4.5 GiB each time.</p>
+    <p>In our records, 16 agents each started one real check on a 16 GiB MacBook Air. macOS reported raised memory pressure for 256 to 525 seconds of every set, and swap grew by 2.2 to 4.6 GiB each time.</p>
   </section>
 
   <section aria-labelledby="measure">

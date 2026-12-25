@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 300" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif" font-size="16">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 256" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif" font-size="16">
   <title>Agents' commands and CI jobs in one queue</title>
   <style>
     .agent { fill: #22385A; } .ci { fill: #C8401D; } .on { fill: #FFFFFF; font-size: 15px; }
@@ -28,5 +28,4 @@
   <rect class="agent" x="642" y="68" width="216" height="62" rx="9"/><text class="on" x="750" y="104" text-anchor="middle">type check</text>
   <rect class="ci" x="642" y="138" width="216" height="40" rx="9"/><text class="on" x="750" y="163" text-anchor="middle">CI job</text>
   <text class="m" x="750" y="216" text-anchor="middle">still free</text>
-  <text class="m" x="10" y="284">shuntman brings the CI jobs. Agents' commands come through "robosled run".</text>
 </svg>

@@ -95,31 +95,32 @@
     <h3>Fewer compilers for each agent</h3>
     <div class="code">
       <pre><code>export CARGO_BUILD_JOBS=3
-cargo test -- --test-threads=3     # this number is for the tests</code></pre>
+cargo test -- --test-threads=3</code></pre>
       <button class="copy" type="button" hidden>Copy</button>
     </div>
-    <p>Divide the CPUs by the number of agents that build at the same time. The variable also reaches the builds that a script starts.</p>
+    <p>The first number is for the compilers, the second for the tests. Divide the CPUs by the number of agents that build at the same time. The variable also reaches the builds that a script starts.</p>
     <h3>Less debug info</h3>
+    <p>In <code>Cargo.toml</code>:</p>
     <div class="code">
-      <pre><code># Cargo.toml
-[profile.dev]
-debug = "line-tables-only"     # backtraces keep their file and line</code></pre>
+      <pre><code>[profile.dev]
+debug = "line-tables-only"</code></pre>
       <button class="copy" type="button" hidden>Copy</button>
     </div>
-    <p>The default for development builds is <a href="https://doc.rust-lang.org/cargo/reference/profiles.html#debug">full debug info</a>. With less of it the linker has less to hold, and <code>target/</code> gets smaller.</p>
-    <h3>One target directory for all worktrees</h3>
-    <div class="code">
-      <pre><code>export CARGO_TARGET_DIR=$HOME/.cache/my-project-target</code></pre>
-      <button class="copy" type="button" hidden>Copy</button>
-    </div>
-    <p>cargo locks this directory while it builds. A second build prints <code>Blocking waiting for file lock on build directory</code> and waits. That is a queue for free, and dependencies need not be compiled again in each worktree. The price is the waiting, even when both builds would fit. The lock covers the build, not the tests that run after it.</p>
+    <p>Backtraces keep their file and line. The default for development builds is <a href="https://doc.rust-lang.org/cargo/reference/profiles.html#debug">full debug info</a>. With less of it the linker has less to hold, and <code>target/</code> gets smaller.</p>
     <h3>One heavy build at a time</h3>
+    <p>On macOS:</p>
     <div class="code">
-      <pre><code>lockf -k /tmp/build.lock cargo test      # macOS
-flock /tmp/build.lock cargo test         # Linux</code></pre>
+      <pre><code>lockf -k /tmp/build.lock cargo test</code></pre>
+      <button class="copy" type="button" hidden>Copy</button>
+    </div>
+    <p>On Linux:</p>
+    <div class="code">
+      <pre><code>flock /tmp/build.lock cargo test</code></pre>
       <button class="copy" type="button" hidden>Copy</button>
     </div>
     <p>The second command waits until the first has ended, tests included, in whatever directory it runs.</p>
+    <h3>Not: one target directory for all worktrees</h3>
+    <p>A shared <code>CARGO_TARGET_DIR</code> is often advised, because cargo locks it and builds then take turns. <strong>With several worktrees of one repository it can give you wrong test results, without a word.</strong> The same crate gets the same files there, and cargo judges by the time of the last change whether they are fresh. We tried it with cargo 1.100.1: one worktree had broken code, the other had just run its tests, and <code>cargo test</code> in the broken one compiled nothing and reported the other's success. Leave each worktree its own <code>target/</code>.</p>
     <h3>Only what is needed</h3>
     <p><code>cargo check</code> does not link your program. <code>cargo test -p my-crate</code> links the test programs of one crate and not of the whole workspace.</p>
     <p>If Rust is all that your agents build, a shared build cache is worth a look before any queue: work that is not repeated needs no memory.</p>
@@ -152,7 +153,7 @@ flock /tmp/build.lock cargo test         # Linux</code></pre>
       <li>A build that Robosled stops because memory ran short starts again by itself. cargo keeps the crates that were finished.</li>
       <li>It does not make one build smaller. A single link step that does not fit still does not fit.</li>
     </ul>
-    <p><strong>What we have measured for Rust is little:</strong> ripgrep's <code>cargo test -j 4</code>, 551 MiB when alone, was one of eight kinds of checks in <a href="https://github.com/robosled/robosled/blob/main/docs/measured.md#nineteen-agents-in-wsl2-on-a-windows-pc">our run with 19 agents</a>. Of all 190 checks in that run, 55 failed without Robosled and 2 with it. We have no numbers for a large Rust workspace.</p>
+    <p><strong>What we have measured for Rust is little:</strong> ripgrep's <code>cargo test --release -j 4</code>, 551 MiB when alone, was one of eight kinds of checks in <a href="https://github.com/robosled/robosled/blob/main/docs/measured.md#nineteen-agents-in-wsl2-on-a-windows-pc">our run with 19 agents</a>. Of all 190 checks in that run, 55 failed without Robosled and 2 with it. We have no numbers for a large Rust workspace.</p>
     <p><a class="button primary" href="/#install">Install Robosled</a></p>
   </section>
 

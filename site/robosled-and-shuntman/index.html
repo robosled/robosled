@@ -110,16 +110,16 @@
   <section aria-labelledby="memory">
     <h2 id="memory">Together: one memory budget</h2>
     <p>Three agents run their tests on your Mac, you push, and two CI jobs arrive on the same Mac. Without a common budget, each side starts its work without asking the other.</p>
-    <div class="figure"><img src="/assets/one-budget.svg" width="880" height="300" alt="Agents' commands and CI jobs from GitHub Actions enter one queue. Robosled lets each one start when its memory is free on the machine."></div>
-    <p>When both are installed, shuntman finds Robosled by itself. There is nothing to configure:</p>
+    <picture class="figure"><source media="(max-width: 640px)" srcset="/assets/one-budget-narrow.svg" width="340" height="560"><img src="/assets/one-budget.svg" width="880" height="256" alt="Agents' commands and CI jobs from GitHub Actions enter one queue. Robosled lets each one start when its memory is free on the machine."></picture>
+    <p>shuntman looks for Robosled when it starts, in the places where the install script and Homebrew put it. There is nothing to configure:</p>
     <ol class="steps">
       <li>A job arrives. Its container starts at once, but waits before the job's first step while shuntman asks Robosled for the memory. The request gets its place in the queue by the time at which GitHub queued the job.</li>
       <li>When that much memory is free, the job goes on. <code>robosled status</code> shows it next to the agents' commands.</li>
-      <li>For the first minute its whole size stays reserved, then 2 GiB. Robosled sees what the container really uses, so nothing is counted twice.</li>
+      <li>For the first minute its whole size stays reserved, then 2 GiB until the job ends. This comes on top of the memory that the container already uses, which Robosled reads as used. So a CI job counts for more than it takes, and after the first minute by 2 GiB at most.</li>
       <li>With several machines, one that has no memory for another job takes none while another machine has room.</li>
     </ol>
     <p>Robosled never stops a CI job to make room. It may stop and repeat an agent's command that was started with <code>--restart=yes</code>.</p>
-    <p class="aside">If you install Robosled after shuntman, restart shuntman once, when no job is running. <a href="https://github.com/shuntman/shuntman/blob/main/docs/runbook.md#robosled">The runbook has the command and every detail</a>.</p>
+    <p class="aside">A Robosled from <code>cargo install</code> is in <code>~/.cargo/bin</code>, where shuntman does not look. Put a link to it into <code>~/.local/bin</code>. If you install Robosled after shuntman, restart shuntman once, when no job is running. <a href="https://github.com/shuntman/shuntman/blob/main/docs/runbook.md#robosled">The runbook has the command and every detail</a>.</p>
   </section>
 
   <section aria-labelledby="order">

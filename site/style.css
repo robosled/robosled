@@ -285,8 +285,9 @@ p { margin: 0 0 1rem; }
 .steps { padding-left: 1.4rem; margin: 0 0 1rem; }
 .steps li { margin-bottom: 0.5rem; }
 .actions-left { display: flex; flex-wrap: wrap; gap: 0.75rem; }
-.figure { overflow-x: auto; margin: 1.5rem 0; }
-.figure img { display: block; width: 100%; min-width: 600px; max-width: 880px; height: auto; }
+.figure { display: block; margin: 1.5rem 0; }
+.figure img { display: block; width: 100%; max-width: 880px; height: auto; }
+@media (max-width: 640px) { .figure img { max-width: 340px; } }
 @media (max-width: 480px) { .top .brand { flex-basis: 100%; } }
 
 .table { overflow-x: auto; margin: 1.25rem 0; }

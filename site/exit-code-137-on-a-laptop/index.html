@@ -96,8 +96,17 @@
 
     <h3>The Linux kernel, because memory ran out (also in WSL2)</h3>
     <div class="code">
-      <pre><code>journalctl -k | grep -i 'killed process'
-sudo dmesg | grep -i 'killed process'        # where there is no journal</code></pre>
+      <pre><code>journalctl -k | grep -i 'killed process'</code></pre>
+      <button class="copy" type="button" hidden>Copy</button>
+    </div>
+    <p>This shows the time since the last start of the machine. If it froze and you restarted it, look at the time before:</p>
+    <div class="code">
+      <pre><code>journalctl -k -b -1 | grep -i 'killed process'</code></pre>
+      <button class="copy" type="button" hidden>Copy</button>
+    </div>
+    <p>Where there is no journal, <code>dmesg</code> has the messages since the last start:</p>
+    <div class="code">
+      <pre><code>sudo dmesg | grep -i 'killed process'</code></pre>
       <button class="copy" type="button" hidden>Copy</button>
     </div>
     <p>A line such as <code>Out of memory: Killed process 4711 (node)</code> settles it. <code>Memory cgroup out of memory</code> means that the limit of a container or a systemd unit was reached, not the whole machine's. Some distributions also run <code>systemd-oomd</code>, which acts earlier. It has its own log:</p>
@@ -112,7 +121,7 @@ sudo dmesg | grep -i 'killed process'        # where there is no journal</code><
       <pre><code>docker inspect -f '{{.State.OOMKilled}} {{.State.ExitCode}}' my-container</code></pre>
       <button class="copy" type="button" hidden>Copy</button>
     </div>
-    <p><code>true 137</code> means that the kernel killed something in the container for memory. On a Mac, all containers together live in Docker's virtual machine. When that is full, a container can be killed although the Mac has memory left. In Docker Desktop, the size is under Settings, Resources.</p>
+    <p><code>true 137</code> means that the kernel killed something in the container for memory. This works as long as the container exists: one started with <code>docker run --rm</code> is gone after it ends, so run it once without <code>--rm</code>. On a Mac, all containers together live in Docker's virtual machine. When that is full, a container can be killed although the Mac has memory left. In Docker Desktop, the size is under Settings, Resources.</p>
 
     <h3>A tool or an agent that gave up waiting</h3>
     <p>CI scripts, test runners and coding agents end a command that takes too long. Many send SIGTERM first (code 143) and SIGKILL a little later (137). Check the tool's own log, and whether the run always ends after the same number of seconds. A machine that swaps makes this likely: the command is not broken, only slow.</p>

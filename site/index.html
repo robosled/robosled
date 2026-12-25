@@ -143,17 +143,31 @@
       <pre><code>curl -fsSL https://raw.githubusercontent.com/robosled/robosled/v1.1.0/install.sh | sh</code></pre>
       <button class="copy" type="button" hidden>Copy</button>
     </div>
-    <p>Other ways to install it:</p>
+    <p>Or with Homebrew, pipx, uv or cargo:</p>
     <div class="code">
-      <pre><code>brew install robosled/tap/robosled
-pipx install robosled      # or: uv tool install robosled
-cargo install --locked robosled</code></pre>
+      <pre><code>brew install robosled/tap/robosled</code></pre>
       <button class="copy" type="button" hidden>Copy</button>
     </div>
-    <p>Then put it in front of a heavy command:</p>
     <div class="code">
-      <pre><code>robosled run --restart=yes -- go test ./...   # starts when the memory is there
-robosled status                                # what runs, what waits, and why</code></pre>
+      <pre><code>pipx install robosled</code></pre>
+      <button class="copy" type="button" hidden>Copy</button>
+    </div>
+    <div class="code">
+      <pre><code>uv tool install robosled</code></pre>
+      <button class="copy" type="button" hidden>Copy</button>
+    </div>
+    <div class="code">
+      <pre><code>cargo install --locked robosled</code></pre>
+      <button class="copy" type="button" hidden>Copy</button>
+    </div>
+    <p>Then put it in front of a heavy command, which starts when the memory is there:</p>
+    <div class="code">
+      <pre><code>robosled run --restart=yes -- go test ./...</code></pre>
+      <button class="copy" type="button" hidden>Copy</button>
+    </div>
+    <p>This shows what runs, what waits, and why:</p>
+    <div class="code">
+      <pre><code>robosled status</code></pre>
       <button class="copy" type="button" hidden>Copy</button>
     </div>
     <p class="aside"><code>--restart=yes</code> is for a command that is safe to kill and run again, such as a test suite or a build. Use <code>--restart=no</code> for anything that changes the world outside its own output, like a migration or a deploy. Robosled never stops those. The <a href="https://github.com/robosled/robosled#install">README</a> has the manual install with checksums and attestations, and how to uninstall.</p>
@@ -161,9 +175,14 @@ robosled status                                # what runs, what waits, and why<
 
   <section id="agents" aria-labelledby="agents-title">
     <h2 id="agents-title">Setup for Claude Code and Codex, or any coding agent</h2>
+    <p>This prints the commands for the agents it finds:</p>
     <div class="code">
-      <pre><code>robosled setup            # prints the commands for the agents it finds
-robosled setup --apply    # runs them, then robosled doctor</code></pre>
+      <pre><code>robosled setup</code></pre>
+      <button class="copy" type="button" hidden>Copy</button>
+    </div>
+    <p>This runs them, then <code>robosled doctor</code>:</p>
+    <div class="code">
+      <pre><code>robosled setup --apply</code></pre>
       <button class="copy" type="button" hidden>Copy</button>
     </div>
     <p>For Claude Code and Codex, <code>setup</code> installs one plugin. Its hook refuses a bare <code>cargo test</code> or <code>pytest -n 8</code> once and offers it back with <code>robosled run</code> in front. Codex runs a plugin's hook only after you trust it in <code>/hooks</code>, and again after each update.</p>
@@ -176,7 +195,7 @@ robosled setup --apply    # runs them, then robosled doctor</code></pre>
     <dl class="facts">
       <div>
         <dt>16 agents on a 16 GiB MacBook Air</dt>
-        <dd>Each agent ran one real check of a public project, such as a VS Code type check or Vue's test suite. Ten sets ran with Robosled and ten without. Without it, 30 of 160 checks failed and swap grew 2.1 to 4.5 GiB a set. With it, none failed and swap never grew. Six of Vue's tests check wall-clock times, so they fail under CPU load either way and are counted apart. Sets also finished more than twice as fast at the median. They were faster in 10 of 10 pairs.</dd>
+        <dd>Each agent ran one real check of a public project, such as a VS Code type check or Vue's test suite. Ten sets ran with Robosled and ten without. Without it, 30 of 160 checks failed and swap grew 2.2 to 4.6 GiB a set. With it, none failed and swap never grew. Six of Vue's tests check wall-clock times, so they fail under CPU load either way and are counted apart. Sets also finished more than twice as fast at the median. They were faster in 10 of 10 pairs.</dd>
       </div>
       <div>
         <dt>19 agents in WSL2 on a Windows PC</dt>
