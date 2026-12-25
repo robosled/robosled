@@ -246,7 +246,9 @@ fn unconfirmed_cancel_is_said() {
     assert!(run.stderr().contains(line), "{}", run.stderr());
 }
 
-/// A forced start there, 1 s after the run's arrival here, is granted without the confirm test.
+/// A forced start there, 1 s after the run's arrival here, is granted without the confirm test. Its
+/// pack follows `go`, and none of it is read as a line, which would hide `go` from the count.
+/// Mutation: the shim takes the last number of `go` alone, and the pack is empty.
 #[test]
 fn forced_ready_skips_test() {
     let h = Home::new("forced", ALPHA, ANYWHERE, true);
@@ -257,6 +259,8 @@ fn forced_ready_skips_test() {
     until("a go", || h.gos() == 1);
     assert!(at.elapsed() < Duration::from_secs(5), "{:?}", at.elapsed());
     assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
+    let pack = std::fs::read(h.shim.join("alpha.0.pack")).unwrap();
+    assert!(pack.starts_with(b"PACK"), "{} bytes", pack.len());
 }
 
 /// `alpha` takes the run and loses it after 11 s; `beta`, whose `prepare` takes 8 s, gets it once it

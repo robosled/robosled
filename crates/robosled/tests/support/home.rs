@@ -40,10 +40,12 @@ pub const SETTLE: Duration = Duration::from_millis(1500);
 /// marked with its nonce, an eligible offer or the JSON lines of `<host>.answer` in `DIR`, the
 /// shim's directory, after `<host>.delay` seconds when that file is there; an answer line `sync`
 /// waits for the file `<host>.sync` instead. Then they read stdin to its end: after a `go` line,
-/// its pack's bytes, then, `<host>.hold` seconds later when that file is there, the end mark and
-/// the trailer `exit=0`, or the one `<host>.verdict` holds, which it then removes. Each session
-/// records its environment, argv, pid, request, the answer lines it said, and each later stdin
-/// line with the second it came, `go` lines included; nothing touches the network.
+/// the bytes it announces, its pack's and its files', then, `<host>.hold` seconds later when that
+/// file is there, the end mark and the trailer `exit=0`, or the one `<host>.verdict` holds, which it
+/// then removes. Each session
+/// records its environment, argv, pid, request, the answer lines it said, each later stdin line
+/// with the second it came, `go` lines included, and as `pack` the bytes after `go`; nothing
+/// touches the network.
 const SSH: &str = r#"#!/bin/sh
 d='DIR'
 for a; do host=$last; last=$a; done
@@ -66,7 +68,7 @@ done
 while IFS= read -r line; do
   printf '%s %s\n' "$(date +%s)" "$line" >> "$r.stdin"
   case $line in go\ *)
-    dd bs=1 count="${line##* }" >/dev/null 2>&1
+    set -- $line; dd bs=1 count=$(($3 + $4)) > "$r.pack" 2>/dev/null
     v=exit=0; [ -f "$d/$host.verdict" ] && v=$(cat "$d/$host.verdict") && rm "$d/$host.verdict"
     [ -f "$d/$host.hold" ] && sleep "$(cat "$d/$host.hold")"
     printf '\n%s end\n' "$m"; printf '\n%s %s\n' "$m" "$v" >&2;;
