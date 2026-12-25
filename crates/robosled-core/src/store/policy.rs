@@ -538,11 +538,10 @@ pub(crate) mod tests {
         for p in [&queue, &r#gen] {
             std::fs::set_permissions(p, mode(0)).unwrap();
         }
-        let got = [
-            state_error(store.names(Entry::Queue)).text(),
-            state_error(store.r#gen()).text(),
-        ];
+        let (names, n) = (store.names(Entry::Queue), store.r#gen());
+        // Restored before anything can panic, so that the scratch directory can be removed.
         std::fs::set_permissions(&queue, mode(0o700)).unwrap();
+        let got = [state_error(names).text(), state_error(n).text()];
         let want = [&queue, &r#gen].map(|p| format!("open {}: permission denied", p.display()));
         assert_eq!(got, want);
     }
