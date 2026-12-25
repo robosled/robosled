@@ -131,6 +131,9 @@ impl Pool<'_> {
                 say(lacks, &format!("asking {}", left.join(", ")), io);
                 next_line = now + Duration::from_secs(line_s());
             }
+            if seen.as_ref().is_some_and(Away::cancelled) {
+                return Waited::Refused(Refusal::Cancelled);
+            }
             if let Some(mut taken) = self.taken() {
                 taken.ask.w_here = None;
                 return Waited::Sent(Box::new(taken));
@@ -138,9 +141,6 @@ impl Pool<'_> {
             self.register(events);
             if let Some(sig) = signal(events, LOOK_EVERY) {
                 return Waited::Interrupted(sig);
-            }
-            if seen.as_ref().is_some_and(Away::cancelled) {
-                return Waited::Refused(Refusal::Cancelled);
             }
         }
     }

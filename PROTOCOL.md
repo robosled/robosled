@@ -2522,7 +2522,8 @@ ticket it had, or by one of the same form (section 7.1). `robosled cancel` renam
 the run looks for it each second. Asking, or before the pack's last byte, it closes its sessions. After that byte it closes the
 session's stdin, which ends the lease, and waits up to 10 s for the peer's trailer; without one it says that
 the peer did not confirm. It then exits as a cancelled waiting run does (section 13.1) and never waits again; a command
-that has ended meanwhile keeps its own exit.
+that has ended meanwhile keeps its own exit. A cancel published in the very step in which a waiting run is
+taken is lost with its ticket; the run is listed at once, and another cancel reaches it.
 
 ### 25.7 Staging and `prepare`
 
