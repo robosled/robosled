@@ -23,7 +23,7 @@ use robosled_sys::spawn::{Child, Exit, Group, Search, SpawnSpec, kill_group};
 use serde_json::{Value, json};
 
 use super::caller::OFFER_DEADLINE;
-use super::corner::{Corner, RunDir, Want, Workspace, class, clear};
+use super::corner::{Corner, RunDir, Want, Workspace, class};
 use super::offer::{answer_offer, half_awake};
 use super::wire::{LINE_MAX, OfferRequest, POOL, PeerEvent, Verdict, end_mark, marked, valid_id};
 use crate::cmd::run::signals::SIGTERM;
@@ -41,26 +41,33 @@ pub const GRACE: Duration = Duration::from_secs(5);
 /// the stamp, runs `prepare` (a failure is written to `prepare-failed` and is its exit) and
 /// stamps after exit 0, the seconds it took behind the key; then it puts
 /// the `.env` files into the tree, where no link leads them out and `prepare` never finds them, not
-/// in a restart either, and `exec`s the command.
+/// in a restart either, and `exec`s the command. Until then `verdict` says that the command has not
+/// started, written before any of this: on a full disk no failure could be written down.
 const GO_WRAPPER: &str = r#"r=$ROBOSLED_POOL_RUN_DIR; unset ROBOSLED_POOL_RUN_DIR
-t=$(cat "$r/tree" 2>/dev/null)
+stop() { echo "robosled: $1" >&2; exit 70; }
+[ ! -L "$r" ] || stop "the run's directory is a link now"
+exec 8>"$r/prepare-failed"
+t=
+if [ -e "$r/tree" ]; then
+  t=$(cat "$r/tree") && p=$(cd "$t" && pwd -P) || stop "cannot find the workspace"
+fi
 if [ -e "$r/prepare" ]; then
-k=$(cat "$r/key") s=$(cat "$r/stamp")
+k=$(cat "$r/key") && s=$(cat "$r/stamp") && c=$(cat "$r/prepare") || stop "cannot read prepare"
 h=$(cat "$s" 2>/dev/null)
 if [ -z "$k" ] || [ "${h%% *}" != "$k" ]; then
   rm -f "$s"; b=$(date +%s)
-  "${SHELL:-/bin/sh}" -c "$(cat "$r/prepare")" || { e=$?; echo $e > "$r/prepare-failed"; exit $e; }
-  echo "$k $(($(date +%s) - b))" > "$s"
+  "${SHELL:-/bin/sh}" -c "$c" 8>&- || { e=$?; echo $e >&8; exit $e; }
+  rm -f "$s"; (set -C; echo "$k $(($(date +%s) - b))" > "$s")
 fi
 fi
 if [ -n "$t" ]; then
+  [ "$(cd "$t" 2>/dev/null && pwd -P)" = "$p" ] || stop "cannot put the .env files there"
   rm -f "$r/prepare"
-  { tar -C "$r/files" -cf - . || : > "$r/verdict"; } | tar -C "$t" -xpf - || : > "$r/verdict"
-  if [ -e "$r/verdict" ] || [ ! -d "$r" ]; then
-    echo "robosled: cannot put the .env files there" >&2; exit 70
-  fi
+  e=$({ { tar -C "$r/files" -cf - .; echo $? >&3; } | tar -C "$t" -xpf - >&2 || echo 1 >&3; } 3>&1)
+  [ "$e" = 0 ] || stop "cannot put the .env files there"
 fi
-exec "$@""#;
+[ ! -L "$r" ] && rm -f "$r/verdict" || stop "cannot start the command there"
+exec "$@" 8>&-"#;
 /// The command of a stage's `prepare`, given the key, the stamp's path and `prepare`, in the tree
 /// staged at `ROBOSLED_POOL_TREE`. Unless a `go` has since moved the tree or stamped it, it
 /// removes the stamp, runs `prepare` and stamps after exit 0, as `go` does. It runs no command.
@@ -68,7 +75,7 @@ const STAGE_WRAPPER: &str = r#"t=$ROBOSLED_POOL_TREE; unset ROBOSLED_POOL_TREE
 h=$(cat "$2" 2>/dev/null)
 [ "$(git rev-parse -q --verify 'HEAD^{tree}')" = "$t" ] && [ "${h%% *}" != "$1" ] || exit 0
 rm -f "$2"; b=$(date +%s)
-"${SHELL:-/bin/sh}" -c "$3" && echo "$1 $(($(date +%s) - b))" > "$2""#;
+"${SHELL:-/bin/sh}" -c "$3" && rm -f "$2" && (set -C; echo "$1 $(($(date +%s) - b))" > "$2")"#;
 
 /// Reads the request, evicts what has aged in the corner, and answers in one line marked with
 /// the request's nonce; an offer with nothing missing goes on with its proxy. A request without
@@ -121,9 +128,13 @@ fn answer(value: Value, corner: &Corner) -> (PeerEvent, Option<OfferRequest>) {
     if value["pool"] != POOL {
         return (withdrawn("protocol"), None);
     }
-    match serde_json::from_value::<OfferRequest>(value) {
-        Err(_) => (withdrawn("invalid"), None),
-        Ok(req) => (answer_offer(&req, corner, half_awake), Some(req)),
+    match (
+        serde_json::from_value::<OfferRequest>(value),
+        corner.foreign(),
+    ) {
+        (Err(_), _) => (withdrawn("invalid"), None),
+        (Ok(req), Some(part)) => (withdrawn(&format!("linked {part}")), Some(req)),
+        (Ok(req), None) => (answer_offer(&req, corner, half_awake), Some(req)),
     }
 }
 
@@ -169,8 +180,6 @@ fn offered(
             .timeout_s
             .map(|s| s.saturating_sub(offered.elapsed().as_secs()).max(1));
         let start = setup((req, corner), input, &go, (left, &run.path));
-        let commit = String::from_utf8_lossy(&go).split(' ').take(1).collect();
-        let start = start.map(|(ws, line)| (ws, commit, line));
         return went(io, nonce, (&child, to, run), input, start);
     }
     let lapsed = !matches!(end, Ok(End::Exited));
@@ -178,7 +187,7 @@ fn offered(
     drop(to);
     let killed = matches!(child.try_reap(), Ok(Some((Exit::Signal(_), _))));
     if lapsed || killed {
-        end_group(&child, &run.path);
+        end_group(&child, &run);
     }
     if lapsed {
         return ExitStatus::Ok;
@@ -186,7 +195,7 @@ fn offered(
     while reports.from.is_some() {
         reports.read(io, nonce, &prepared);
     }
-    let verdict = std::fs::read_to_string(run.path.join("verdict")).unwrap_or_default();
+    let verdict = run.read("verdict").unwrap_or_default();
     let why = verdict.split_whitespace().nth(2).unwrap_or("state");
     say(io, nonce, &withdrawn(why))
 }
@@ -200,6 +209,9 @@ fn setup(
     go: &[u8],
     (left, run): (Option<u64>, &Path),
 ) -> io::Result<(Workspace, Vec<u8>)> {
+    if wrapped(req) {
+        std::fs::write(run.join("verdict"), "not started\n")?;
+    }
     let own = req.env_files.then_some(run);
     let (ws, _) = workspace((req, corner), input, go, own)?;
     if let Some(prepare) = &req.prepare {
@@ -228,10 +240,7 @@ fn env_files(input: &mut Input, n: u64, ws: &Workspace, run: &Path) -> io::Resul
     let files: BTreeMap<String, String> =
         serde_json::from_slice(&json).map_err(|_| io::ErrorKind::InvalidData)?;
     let unsaid: String = files.keys().map(|name| format!("/{name}\n")).collect();
-    // git's own templates make `info/`, and a machine may have none.
-    let info = ws.tree.join(".git/info");
-    std::fs::create_dir_all(&info)?;
-    std::fs::write(info.join("exclude"), unsaid)?;
+    ws.exclude(&unsaid)?;
     std::fs::write(run.join("tree"), ws.tree.as_os_str().as_bytes())?;
     for (name, text) in &files {
         let at = run.join("files").join(name);
@@ -347,9 +356,12 @@ fn went(
     nonce: &str,
     (child, mut to, run): (&Child, PipeWriter, RunDir),
     input: &mut Input,
-    start: io::Result<(Workspace, String, Vec<u8>)>,
+    start: io::Result<(Workspace, Vec<u8>)>,
 ) -> ExitStatus {
-    let ws = start.and_then(|(ws, commit, line)| to.write_all(&line).map(|()| (ws, commit)));
+    let ws = start.and_then(|(ws, line)| to.write_all(&line).map(|()| ws));
+    if let Err(e) = &ws {
+        let _ = io.err(&format!("robosled: pool: cannot set the run up there: {e}"));
+    }
     drop(to);
     let mut none = Reports {
         from: None,
@@ -358,23 +370,24 @@ fn went(
     let end = watch(io, nonce, child, (&mut none, &|| false), (input, true));
     let lapsed = !matches!(end, Ok(End::Exited));
     if lapsed || !matches!(child.try_reap(), Ok(Some((Exit::Code(_), _)))) {
-        end_group(child, &run.path);
+        end_group(child, &run);
     }
-    let failed = std::fs::read_to_string(run.path.join("prepare-failed")).ok();
+    let failed = run.read("prepare-failed");
     let verdict = match child.try_reap() {
         _ if lapsed => Verdict::LostLease,
         Ok(Some((Exit::Code(n), _))) => match failed {
             Some(failed) => Verdict::LostPrepare(failed.trim().parse().unwrap_or(n)),
-            None if run.path.join("verdict").exists() => Verdict::Refused,
+            // A signal, a memory stop, that came before the command is the run's end all the same.
+            None if n <= 128 && run.read("verdict").is_some() => Verdict::Refused,
             None => match &ws {
-                Ok((ws, commit)) => Verdict::Exit(n, ws.changed(commit)),
+                Ok(ws) => Verdict::Exit(n, ws.changed()),
                 Err(_) => Verdict::Refused,
             },
         },
         _ => Verdict::LostWorker,
     };
     drop(ws);
-    if let Err(e) = clear(&run.path) {
+    if let Err(e) = run.clear() {
         let at = run.path.display();
         let _ = io.err(&format!(
             "robosled: pool: cannot delete {at}, its next session tries again: {e}"
@@ -397,6 +410,11 @@ fn environment(req: &OfferRequest) -> Vec<(OsString, OsString)> {
     env
 }
 
+/// Whether the command of `req` starts through `GO_WRAPPER`.
+fn wrapped(req: &OfferRequest) -> bool {
+    req.prepare.is_some() || req.env_files
+}
+
 /// Starts `robosled run` as the proxy of `req`, waiting here at the home's arrival, in a group of
 /// its own, with stdin `/dev/null`, the session's stdout and stderr, and this environment: the
 /// pipe from its 3, what it reports, and the pipe to its 4, the start line's.
@@ -410,7 +428,7 @@ fn proxy(req: &OfferRequest, run: &Path) -> io::Result<(Child, PipeReader, PipeW
     args.extend(req.timeout_s.map(|s| format!("--timeout={s}s").into()));
     args.extend(["--label", &req.label, "--"].map(OsString::from));
     let mut env = environment(req);
-    if req.prepare.is_some() || req.env_files {
+    if wrapped(req) {
         args.extend(["/bin/sh", "-c", GO_WRAPPER, "sh"].map(OsString::from));
         env.push(("ROBOSLED_POOL_RUN_DIR".into(), run.into()));
     }
@@ -534,8 +552,8 @@ impl Reports {
 /// Ends the proxy and its command's group, named in the run directory: SIGTERM to both, then
 /// SIGKILL to that group `GRACE` later, whether or not its leader or the proxy is gone by then;
 /// the proxy is reaped.
-fn end_group(child: &Child, run: &Path) {
-    let pgid = std::fs::read_to_string(run.join("pgid")).ok();
+fn end_group(child: &Child, run: &RunDir) {
+    let pgid = run.read("pgid");
     let group = pgid.and_then(|p| p.trim().parse::<i32>().ok());
     let _ = child.signal(SIGTERM);
     if let Some(group) = group {

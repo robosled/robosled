@@ -387,7 +387,8 @@ pub(super) fn start_ticking(
         }
     };
     launch.started = true;
-    if let Some(dir) = launch.run_dir {
+    // A command that ran before a restart may have left a link there.
+    if let Some(dir) = launch.run_dir.filter(|dir| !dir.is_symlink()) {
         let _ = std::fs::write(dir.join("pgid"), format!("{}\n", child.pid()));
     }
     let mut tick = attempt.and_then(|a| Tick::start(a, &child, started, terminal));

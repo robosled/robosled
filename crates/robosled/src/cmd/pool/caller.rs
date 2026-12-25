@@ -25,7 +25,7 @@ use robosled_sys::signal::SIGKILL;
 use robosled_sys::spawn::{Child, Exit, Group, Search, SpawnSpec, set_nonblocking};
 use serde_json::json;
 
-use super::corner::class;
+use super::corner::{FOREIGN, class};
 use super::offer::NO_ANSWER;
 use super::order;
 use super::send::{UNMADE, prepare_key, repo_id, snapshot};
@@ -287,6 +287,9 @@ impl Session {
                 ready @ PeerEvent::Ready { .. } => self.ready = Some(ready),
                 PeerEvent::Withdrawn { why } if why == "asleep" => return Turn::Asleep,
                 PeerEvent::Withdrawn { why } => {
+                    if let Some(part) = why.strip_prefix("linked ") {
+                        return Turn::Declined(format!("{part} there {FOREIGN}"));
+                    }
                     return Turn::Declined(match why.as_str() {
                         "timeout" => NO_ROOM.into(),
                         "system" => "another system".into(),

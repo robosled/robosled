@@ -2427,7 +2427,7 @@ other line (a login shell's output), a marked line of another nonce, and a line 
 | `offer` | `missing`, `bases`, `prepared`, `prepare_s`, `machine`, `system` | `missing` names each of `needs` that is not found, fails or gives no answer there (section 25.1), and the program of a command without `/` that `PATH` does not find; the peer can take the run when it is empty. `bases` are the commits the peer's store of `repo` names in `refs/robosled/last/*`, `prepared` that a free workspace is stamped with `key`; `prepare_s` the longest that `prepare` took of those the stamps of the class's workspaces tell (section 25.7), null when none does; `machine` the peer's short name (the first 12 ASCII letters and digits of its host name up to the first dot, in upper case), null without one; `system` the peer's operating system |
 | `queued` | `exp_s` | the proxy waits; its expected wait in seconds, null when unknown; at each of its waiting lines |
 | `ready` | `d_s`, `prepared`, `forced` | the proxy is admitted and holds its reservation; `d_s` the label's typical run time there, `forced` for a `robosled start` there |
-| `withdrawn` | `why` | `protocol` (another `pool`), `invalid` (a request outside section 25.2's rules, an empty `argv`, or a `label` `robosled run` would refuse), `system` (a request for another one), `asleep`, `state`, or the name of the proxy's refusal (section 25.4) |
+| `withdrawn` | `why` | `protocol` (another `pool`), `invalid` (a request outside section 25.2's rules, an empty `argv`, or a `label` `robosled run` would refuse), `system` (a request for another one), `asleep`, `linked <part>` (that part of the corner there is no directory of its own, section 25.8), `state`, or the name of the proxy's refusal (section 25.4) |
 
 An `offer` with a `missing` name and a `withdrawn` decline the run: the session ends.
 
@@ -2521,7 +2521,7 @@ on stdout, a newline and the marked **trailer** on stderr, each in one write and
 | Trailer | What happened there | The home |
 |---|---|---|
 | `exit=<n>`, or `exit=<n> <changed>` | the proxy exited `n`; `<changed>` is JSON: `total`, how many paths differ from the commit in the workspace, ignored ones aside, and `names`, the first 20, or null when that is not known; left out when none does | reports, exits `n` |
-| `refused` | the pack, the checkout or the start line failed, or the proxy refused | back in its queue |
+| `refused` | the pack, the checkout or the start line failed, the proxy refused, or the command never started (`verdict`, section 25.7) | back in its queue |
 | `lost=lease` | the lease ended (section 25.6) | 69, or back in its queue |
 | `lost=worker` | the proxy died by a signal; its command's group was ended | 69, or back in its queue |
 | `lost=prepare exit=<n>` | `prepare` failed (section 25.7) | 69 |
@@ -2593,7 +2593,9 @@ a base at `go`; a run back in its queue forgets it.
 A label with `prepare` runs its command through the go wrapper: unless the stamp has the key, it
 removes the stamp and runs `prepare` inside the reservation, writes a failure's status into the run
 directory's `prepare-failed` and exits with it (`lost=prepare`), and stamps likewise after exit 0; then it
-`exec`s the command. `prepare` is never skipped over a half-made workspace, and `go` never waits
+`exec`s the command. At `go` `pool-serve` writes into the run directory's `verdict` that the command has not
+started, and the wrapper removes the file just before the `exec`: a step that fails between them, on a
+full disk too, starts no command and is `refused`, unless a signal ended the run. `prepare` is never skipped over a half-made workspace, and `go` never waits
 for a lock. The key is the `git hash-object --stdin` id, in the home's repository, of `<class>\n`
 and the `git hash-object` ids of the `prepare_key` files, and the request's `env` when it has any, so that
 without `prepare_key` a workspace runs `prepare` once for each set of those variables' values; with a file missing there is no key, and
@@ -2605,11 +2607,12 @@ else 16 hex of the 64-bit FNV-1a of `prepare`.
 ```
 pool/repos/<repo>.git         a bare store, gc.auto 0; refs/robosled/last/<caller> name its bases
 pool/repos/<repo>.lock        held shared while a session uses the store; its mtime, the last use
-pool/ws/<repo>/<class>-<n>    a workspace: a work tree on the store's objects
-pool/ws/<repo>/<class>-<n>.lock, .tmp/, .stamp
-                              held while a run or stage uses it; the command's TMPDIR; the key
+pool/ws/<repo>/<class>-<n>    a workspace: a work tree, and a `.git` on the store's objects for the command
+pool/ws/<repo>/<class>-<n>.lock, .tmp/, .stamp, .git/
+                              held while a run or stage uses it; the command's TMPDIR; the key;
+                              Robosled's own git directory for the tree
 pool/run/<id>/                a session's: .lock, held while it lives; pgid, verdict, prepare,
-                              key, stamp, prepare-failed; files/, tree, ws-1 (25.9)
+                              key, stamp, prepare-failed; files/, tree, ws-1 with its .git (25.9)
 pool/out/                     the home's index copies and unlinked packs
 pool/away/<id>[.cancel]       the home's runs sent and not back or asking, each locked while it lives
 ```
@@ -2617,7 +2620,16 @@ pool/away/<id>[.cancel]       the home's runs sent and not back or asking, each 
 A session takes, of the class's free workspaces, the lowest-numbered of the first kind there is:
 stamped with the key at the snapshot's tree, stamped with the key, any; else a new one. It empties
 `.tmp/`, checks out with `-f --detach` and cleans without `-x`, so ignored files, a `node_modules`,
-stay for the next run. A store above 50 packs is repacked with `repack -a -d -k` by a session that
+stay for the next run. A tree is its command's, the `.git` in it included, and either can lead elsewhere
+after a run: a link, a `core.worktree`, a hook. So `pool-serve` runs `git` on a tree with the directory
+beside it, without hooks and `core.fsmonitor` and otherwise with the user's configuration, and makes the
+tree's `.git` anew at each checkout: what a command or `prepare` wrote into it does not last. A
+workspace whose tree or git directory is no directory, or whose first checkout never ended, is made
+anew, its stamp gone, and so is, once, one that cannot be checked out; when that fails too, the run is
+`refused` and stderr says why; a link in their place is removed, never followed. When `pool/` or a directory
+directly in it is there and is no directory, or an entry of `ws/` or `repos/` is a link, a session
+takes no run (`linked`), and the home sends none; neither removes anything. This is against a command's
+accident; one that means to can remove by itself whatever its user can. A store above 50 packs is repacked with `repack -a -d -k` by a session that
 gets its lock alone. At each session start `pool-serve` evicts, each lock taken without waiting and
 a locked entry kept: a workspace unused for 7 days, a repository, store and workspaces, unused for
 30, and every run directory whose lock is free. A session that opens a store removes its temporary
