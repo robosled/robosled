@@ -869,8 +869,8 @@ mod tests {
         }
     }
 
-    /// Mutations: letting a sample with no reading clear the window delays red; never emptying the
-    /// bucket turns the hidden sleep red.
+    /// Mutations: letting a sample with no reading clear the window, or never emptying the bucket,
+    /// turns the hidden sleep red.
     #[test]
     fn no_reading_keeps_the_bucket_and_the_window() {
         for (wall, awake, want) in [(4e9, 4e9, Level::Red), (600e9, 4e9, Level::Green)] {
@@ -1013,7 +1013,7 @@ mod tests {
         let same = keeps(&near(3, 3), None, now).unwrap().left_s;
         let rows = [
             (10.0, 8, 0.0, 50, None, Some((10.0, 10.0))),
-            (0.0, 8, 0.0, 50, None, None),
+            (0.0, 0, 0.0, 50, None, None),
             (10.0, 10, 0.0, 50, None, None),
             (10.0, 1, 0.2, 50, None, None),
             (10.0, 5, 0.5, 50, None, None),
@@ -1059,8 +1059,8 @@ mod tests {
     /// Rows over the oldest, a younger 2 (CPU s, MiB) and a nearly finished newest 3: the
     /// shortage, the floor flag, the list and the kept. Mutations: dropping the CPU comparison
     /// keeps 3 when 2 did more; dropping the coverage test keeps it when 2 does not cover or it
-    /// takes a chain; keeping behind the newest lists only 4 in the last case; applying the rule at
-    /// the floor lists nothing there.
+    /// takes a chain; keeping behind the newest lists 4 and 2 where 4 and 3 go; applying the rule at
+    /// the floor lists 2 there.
     #[test]
     fn a_red_round_passes_over_a_nearly_finished_newest_victim() {
         type Row = (u64, u64, u64, bool, &'static [u32], &'static [u32]);
@@ -1138,7 +1138,7 @@ mod tests {
         assert_eq!(seqs(&preview), [2]);
     }
 
-    /// Mutation: pruning by the running holds instead drops a hold that missed a tick.
+    /// Mutation: keep every record, and that of 2, no longer live, stays.
     #[test]
     fn prune_keeps_the_records_of_live_holds() {
         let mut d = Detector::default();

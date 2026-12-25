@@ -305,7 +305,7 @@ jobs:
           ASSET: cargo-deny-${{ env.CARGO_DENY_VERSION }}-${{ env.DENY_ASSET }}
         run: |
           cd "$RUNNER_TEMP"
-          curl -fsSL --proto '=https' --tlsv1.2 -o "$ASSET.tar.gz" \
+          curl -fsSL --proto '=https' --tlsv1.2 --retry 5 --retry-all-errors --connect-timeout 20 -o "$ASSET.tar.gz" \
             "https://github.com/EmbarkStudios/cargo-deny/releases/download/${CARGO_DENY_VERSION}/$ASSET.tar.gz"
           echo "$DENY_SHA256  $ASSET.tar.gz" | shasum -a 256 -c -
           tar -xzf "$ASSET.tar.gz"

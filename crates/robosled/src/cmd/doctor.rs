@@ -329,6 +329,7 @@ fn problems(f: &mut Findings) -> Option<ExitStatus> {
 fn readings(f: &mut Findings, snap: &Snapshot, sampler: &mut Sampler) {
     let host = memsample::read_host();
     f.check("of paging counters, swap and clocks", host.is_some());
+    // A test build's `ROBOSLED_TESTHOOK_HEADROOM_MIB` passes this even where the kernel's fails.
     f.check("of free memory", memsample::headroom().is_some());
     let me = Pid::new(std::process::id().into());
     let root = me.map(|pid| ProcRoot {

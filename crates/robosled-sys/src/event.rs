@@ -377,7 +377,9 @@ mod tests {
 
     /// The k-th event comes no earlier than k periods after arming, and events keep coming after a
     /// whole second. A wake late by more than a period folds the expirations it missed into one
-    /// event, so a count has no lower bound.
+    /// event, so a count has no lower bound; instead, of many arming tries one brings its second
+    /// event within 4 periods, which no stall of this thread fakes for a slower timer. Mutations:
+    /// arm 5 times the period, or arm it for one event.
     #[test]
     fn a_100_ms_timer_keeps_its_schedule_for_a_second() {
         let (period, slack) = (Duration::from_millis(100), Duration::from_millis(5));
@@ -396,8 +398,18 @@ mod tests {
             assert!(*t + slack >= period * k, "event {k} early: {at:?}");
         }
         assert!(at.len() <= 11, "too many events: {at:?}");
-        // Another comes, however long this thread was kept from running at the end of the second.
         assert!(matches!(next(&mut events), Some(Event::Timer)), "{at:?}");
+        let second = |events: &mut EventLoop| {
+            events.disarm_timer().unwrap();
+            let armed = Instant::now();
+            events.arm_timer(period).unwrap();
+            for _ in 0..2 {
+                assert!(matches!(next(events), Some(Event::Timer)), "{at:?}");
+            }
+            armed.elapsed()
+        };
+        let in_time = (0..25).any(|_| second(&mut events) < period * 4);
+        assert!(in_time, "25 times the second event came after 4 periods");
     }
 
     /// A disarmed timer wakes no one, even with an expiration pending, and one armed again fires.

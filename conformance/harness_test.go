@@ -632,12 +632,29 @@ const noTicket = "00000000000000000000-0000000001-000000"
 
 // Reconcile forces a reconciliation now: a cancel request for a ticket nobody has, from a client
 // whose clock is 60 s ahead, enters the section, reconciles there because the last one is due and
-// every temporary file old enough, and is then refused (PROTOCOL.md section 10.4).
+// every temporary file old enough, and is then refused (PROTOCOL.md section 10.4). The refusal alone
+// does not show that a reconciliation ran; gen's reconciled_ns, which only one changes, does.
+// Mutation: a cancel that refuses before it reconciles fails every trace that calls this.
 func (e Env) Reconcile() {
 	e.t.Helper()
+	reconciled := func() int64 {
+		body, err := os.ReadFile(filepath.Join(e.Dir, GenFile))
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		g, err := wire.DecodeGen(body)
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		return g.ReconciledNS
+	}
+	before := reconciled()
 	p := e.Offset(time.Minute).Start("cancel", noTicket)
 	if code := p.Wait(); code != exitRefusal {
 		e.t.Fatalf("forced reconciliation exited %d, want %d: %s", code, exitRefusal, p.Stderr())
+	}
+	if reconciled() == before {
+		e.t.Fatalf("no reconciliation ran: gen's reconciled_ns is still %d", before)
 	}
 }
 

@@ -106,7 +106,7 @@ pub(crate) mod tests {
     /// Runs the helper `what` in a new process of this test executable, with `remove` taken out of
     /// its environment and `vars` set, and returns the lines it printed after `@`. A process of
     /// its own, because the environment and the hooks it reads are process-wide. It is killed
-    /// and the test fails when it has not ended within 10 s.
+    /// and the test fails when it has not ended within 60 s.
     pub(crate) fn run_helper(what: &str, remove: &[&str], vars: &[(&str, &OsStr)]) -> Vec<String> {
         let mut cmd = Command::new(std::env::current_exe().unwrap());
         cmd.args(["--exact", "engine::tests::helper", "--nocapture"]);

@@ -21,7 +21,9 @@ impl Engine {
     /// which a reused pid cannot move because a process that started later than the hold fails the
     /// start-time test. It does not stop a forged hold, whose writer writes the start time too. Both
     /// starts are wall-clock times: after a step back of that clock, a process that took the pid
-    /// within the step passes. A run in another pid namespace is outside this check.
+    /// within the step passes. So does one that took it within the 1 s allowed below, while a
+    /// descendant of the ended run still keeps the hold live. A run in another pid namespace is
+    /// outside this check.
     ///
     /// Outside the section, for the live hold with the id of `hold` (its display is not read):
     /// refused unless its body marks it a victim (a do-not-stop hold is none) whose command has
