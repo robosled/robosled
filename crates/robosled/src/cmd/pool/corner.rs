@@ -29,6 +29,21 @@ const REPO_AGE: Duration = Duration::from_secs(30 * DAY);
 /// A temporary pack this old is an `index-pack` a lost session killed.
 const STALE_PACK: Duration = Duration::from_secs(3600);
 const MAX_PACKS: usize = 50;
+/// What is said of a [`foreign`] part.
+pub const FOREIGN: &str = "is not a directory of its own";
+/// The parts of the corner, directories of its own each: the repositories and the workspaces sent
+/// to it, its sessions, and on the machine that sends, what it packs and what is away.
+const PARTS: [&str; 6] = ["", "/repos", "/ws", "/run", "/out", "/away"];
+/// Before each `git` step in a workspace: nothing of a hook or a monitor, which can come from the
+/// tree, and an index in one file, which is copied. All else is the user's own configuration.
+const PLAIN: [&str; 6] = [
+    "-c",
+    "core.hooksPath=/dev/null",
+    "-c",
+    "core.fsmonitor=false",
+    "-c",
+    "core.splitIndex=false",
+];
 /// How long one git step may take.
 const GIT_DEADLINE: Duration = Duration::from_secs(600);
 
@@ -51,9 +66,12 @@ pub struct Store {
 }
 
 /// A workspace of a class, its lock held: the work tree, the run's `TMPDIR` beside it (so that
-/// a check listing the tree's untracked files sees the tree the home had), and the stamp.
+/// a check listing the tree's untracked files sees the tree the home had), and the stamp. The tree is
+/// the command's, its `.git` included, which may lead anywhere after a run: `git` is Robosled's own
+/// directory for it, beside it, and no step of Robosled's reads the other.
 pub struct Workspace {
     pub tree: PathBuf,
+    git: PathBuf,
     pub tmp: PathBuf,
     pub stamp: PathBuf,
     lock: File,
@@ -68,11 +86,33 @@ pub struct RunDir {
     _lock: File,
 }
 
+/// The part of `corner`, the state directory's `pool/`, that is there and is no directory of its own,
+/// as `pool/ws`: a link in the place of one, which a command may have left, leads elsewhere. Then no
+/// run is taken or sent, and nothing is removed. What a command puts there while this looks, or
+/// after, it could as well do to that place itself.
+pub fn foreign(corner: &Path) -> Option<String> {
+    let state = corner.parent()?;
+    let kind = |part: &String| fs::symlink_metadata(state.join(part)).ok();
+    let mut parts = PARTS.iter().map(|part| format!("pool{part}"));
+    let other = parts.find(|part| kind(part).is_some_and(|m| !m.is_dir()));
+    other.or_else(|| {
+        let under = |part: &str| names(&state.join(part)).unwrap_or_default().into_iter();
+        let ws = under("pool/ws").map(|n| format!("pool/ws/{n}"));
+        let mut all = ws.chain(under("pool/repos").map(|n| format!("pool/repos/{n}")));
+        all.find(|part| kind(part).is_some_and(|m| m.is_symlink()))
+    })
+}
+
 impl Corner {
     pub fn new(state_dir: &Path) -> Corner {
         Corner {
             dir: state_dir.join("pool"),
         }
+    }
+
+    /// [`foreign`], of this corner.
+    pub fn foreign(&self) -> Option<String> {
+        foreign(&self.dir)
     }
 
     fn repos(&self) -> PathBuf {
@@ -126,7 +166,7 @@ impl Corner {
         if let Ok(store) = File::options().append(true).open(store) {
             store.set_modified(now)?;
         }
-        gone(fs::remove_dir_all(&ws.tmp))?;
+        away(&ws.tmp)?;
         fs::create_dir(&ws.tmp)?;
         Ok(ws)
     }
@@ -179,8 +219,12 @@ impl Corner {
     /// Removes, each lock taken without waiting and each age read under it: a repository (store
     /// and workspaces) whose store lock is older than 30 days, a workspace whose lock is older
     /// than 7, and every run directory whose lock is free. Run at each session start. An entry
-    /// that cannot be removed is named on stderr, and the rest are still evicted.
+    /// that cannot be removed is named on stderr, and the rest are still evicted. With a [`foreign`]
+    /// part nothing is.
     pub fn evict(&self, now: SystemTime) -> io::Result<()> {
+        if let Some(part) = self.foreign() {
+            return Err(io::Error::other(format!("{part} {FOREIGN}")));
+        }
         // Adversary: disk growth. Anchor: the peer's own lock files and clock.
         let (ws, runs) = (self.dir.join("ws"), self.dir.join("run"));
         let (repos, dirs) = (names(&self.repos())?, names(&ws)?);
@@ -217,6 +261,7 @@ impl Corner {
                     };
                     if older(&at(".lock"), now, WORKSPACE_AGE) {
                         gone(fs::remove_dir_all(at("")))?;
+                        gone(fs::remove_dir_all(at(".git")))?;
                         gone(fs::remove_dir_all(at(".tmp")))?;
                         gone(fs::remove_file(at(".stamp")))?;
                         fs::remove_file(at(".lock"))?;
@@ -311,13 +356,14 @@ impl RunDir {
         clear(&self.runs, id, &self.own)
     }
 
-    /// The text of the file `name` in it, when there is one, also after the command closed it.
+    /// The text of the file `name` in it, when there is one and it is not empty, also after the command
+    /// closed it.
     pub fn read(&self, name: &str) -> Option<String> {
         let _ = self.own.reopen();
         let mut text = String::new();
         let file = self.own.open_at(OsStr::new(name), OpenHow::READ);
         file.ok()?.read_to_string(&mut text).ok()?;
-        Some(text)
+        Some(text).filter(|t| !t.is_empty())
     }
 }
 
@@ -388,6 +434,7 @@ impl Workspace {
         let (tree, tmp, stamp) = (at(""), at(".tmp"), at(".stamp"));
         Ok(Some(Workspace {
             tree,
+            git: at(".git"),
             tmp,
             stamp,
             lock,
@@ -400,7 +447,7 @@ impl Workspace {
             return 2;
         }
         let head = ["rev-parse", "-q", "--verify", "HEAD^{tree}"];
-        let tree = git(("-C", &self.tree), &head);
+        let tree = self.git(&head);
         let tree = tree.is_ok_and(|t| Some(t.trim_ascii()) == want.tree.map(str::as_bytes));
         if tree { 0 } else { 1 }
     }
@@ -413,34 +460,69 @@ impl Workspace {
         Ok(ws)
     }
 
+    /// A `git` step of Robosled's on the tree, with its own git directory.
+    fn git(&self, args: &[&str]) -> io::Result<Vec<u8>> {
+        let (at, args) = (("--git-dir", &*self.git), [&PLAIN[..], args].concat());
+        let env = [("GIT_WORK_TREE", self.tree.as_os_str())];
+        let io = (Input::Null, Output::Captured);
+        support::git(at, &args, &env, io, GIT_DEADLINE)
+    }
+
+    /// Whether a checkout here ended once, and the tree and its git directory are directories still, not
+    /// links that a command left. The index is what a first checkout writes last.
+    fn is_made(&self) -> bool {
+        let real = |p: &Path| fs::symlink_metadata(p).is_ok_and(|m| m.is_dir());
+        real(&self.tree) && real(&self.git) && self.git.join("index").is_file()
+    }
+
     /// Checks the tree out at `commit`. It is made on first use with the store's objects as its
-    /// alternates, and made again when half-made: no worktree registration can go stale.
+    /// alternates, and made again when half-made: no worktree registration can go stale. The tree's
+    /// `.git`, for the command, is made anew each time.
     pub fn checkout(&self, store: &Store, commit: &str) -> io::Result<()> {
-        let dot_git = self.tree.join(".git");
-        if !dot_git.join("HEAD").exists() {
-            gone(fs::remove_dir_all(&self.tree))?;
+        if !self.is_made() {
+            // A link goes itself: what it leads to is somebody's. What `prepare` made goes too.
+            for part in [&self.stamp, &self.git, &self.tree] {
+                away(part)?;
+            }
             fs::create_dir(&self.tree)?;
-            git(("-C", &self.tree), &["init", "-q"])?;
+            git(("--git-dir", &self.git), &["init", "-q", "--bare"])?;
         }
         let objects = store.git_dir.join("objects");
         let alternates = [objects.as_os_str().as_bytes(), b"\n"].concat();
-        fs::write(dot_git.join("objects/info/alternates"), alternates)?;
+        fs::write(self.git.join("objects/info/alternates"), &alternates)?;
         // No other git runs here while the lock is held.
-        gone(fs::remove_file(dot_git.join("index.lock")))?;
-        let at = ("-C", self.tree.as_path());
-        git(at, &["checkout", "-q", "-f", "--detach", commit])?;
+        for lock in ["index.lock", "HEAD.lock"] {
+            gone(fs::remove_file(self.git.join(lock)))?;
+        }
+        self.git(&["checkout", "-q", "-f", "--detach", commit])?;
         // Without `-x`: ignored files, a `node_modules`, survive between runs.
-        git(at, &["clean", "-ffdq"]).map(drop)
+        self.git(&["clean", "-ffdq"])?;
+        let (at, dot_git) = (("-C", &*self.tree), self.tree.join(".git"));
+        away(&dot_git)?;
+        git(at, &["init", "-q"])?;
+        fs::write(dot_git.join("objects/info/alternates"), alternates)?;
+        fs::copy(self.git.join("index"), dot_git.join("index"))?;
+        git(at, &["update-ref", "--no-deref", "HEAD", commit]).map(drop)
     }
 
-    /// What changed in the tree since `commit` was checked out, ignored files aside; `None` when
-    /// git cannot say.
-    pub fn changed(&self, commit: &str) -> Option<Changed> {
-        let at = ("-C", self.tree.as_path());
-        // What the command committed there is lost to the home as well.
-        git(at, &["reset", "-q", "--soft", commit]).ok()?;
+    /// Leaves the files that `patterns` names out of what git says of the tree, here and to the command.
+    pub fn exclude(&self, patterns: &str) -> io::Result<()> {
+        // git's own templates make `info/`, and a machine may have none.
+        for info in [self.git.join("info"), self.tree.join(".git/info")] {
+            fs::create_dir_all(&info)?;
+            fs::write(info.join("exclude"), patterns)?;
+        }
+        Ok(())
+    }
+
+    /// What changed in the tree since it was checked out, what the command committed there too, ignored
+    /// files aside; `None` when git cannot say.
+    pub fn changed(&self) -> Option<Changed> {
+        if !self.is_made() {
+            return None;
+        }
         let status = ["status", "--porcelain", "-z", "--no-renames", "-unormal"];
-        let out = String::from_utf8_lossy(&git(at, &status).ok()?).into_owned();
+        let out = String::from_utf8_lossy(&self.git(&status).ok()?).into_owned();
         let names: Vec<_> = (out.split_terminator('\0'))
             .filter_map(|e| e.get(3..))
             .collect();
@@ -450,8 +532,11 @@ impl Workspace {
         })
     }
 
-    /// The key the `prepare` stamp starts with, when it is one.
+    /// The key the `prepare` stamp starts with, when it is one and the workspace is still there.
     pub fn stamp_key(&self) -> Option<String> {
+        if !self.is_made() {
+            return None;
+        }
         let stamp = fs::read_to_string(&self.stamp).ok()?;
         let key = stamp.split_whitespace().next().filter(|k| valid_id(k));
         key.map(String::from)
@@ -471,7 +556,12 @@ fn git(at: (&str, &Path), args: &[&str]) -> io::Result<Vec<u8>> {
     support::git(at, args, &[], (Input::Null, Output::Captured), GIT_DEADLINE)
 }
 
+/// The lock at `path`, made when absent; a link there goes, or what it leads to would be made or
+/// touched.
 fn open_lock(path: &Path) -> io::Result<File> {
+    if path.is_symlink() {
+        gone(fs::remove_file(path))?;
+    }
     File::options().create(true).append(true).open(path)
 }
 
@@ -521,6 +611,12 @@ fn each(path: &Path, evict: impl FnOnce() -> io::Result<()>) {
 
 fn said(path: &Path, e: &io::Error) {
     eprintln!("robosled: pool: cannot evict {}: {e}", path.display());
+}
+
+/// Removes what is at `path`, whatever it is; of a link, the link.
+fn away(path: &Path) -> io::Result<()> {
+    let up = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+    Dir::open(up)?.remove(path.file_name().unwrap_or_default())
 }
 
 /// A removal of what is already gone succeeds.
@@ -605,6 +701,63 @@ mod tests {
         std::fs::remove_file(ws.tree.join(".git/HEAD")).unwrap();
         ws.checkout(&store, &snap).unwrap();
         assert_eq!(git(&ws.tree, &["rev-parse", "HEAD"]), snap);
+    }
+
+    /// What a killed session leaves at each step of a checkout: the next one ends with the snapshot's
+    /// tree and a `.git` of it for the command. Where Robosled's own part is not whole, all is made anew
+    /// and `prepare` runs again; else its stamp stays. Mutations: take a git directory without an index
+    /// for whole; keep the command's `.git`; keep a lock of `git`'s.
+    #[test]
+    fn a_half_made_workspace_is_made_whole() {
+        let s = Scratch::new("half-made");
+        let repo = s.repo();
+        let old = repo.snapshot(&[(".gitignore", "made\n"), ("a", "1"), ("sub/b", "1")]);
+        let new = repo.snapshot(&[("a", "2"), ("sub/b", "2")]);
+        let corner = Corner::new(&s.state());
+        let store = corner.store(REPO).unwrap();
+        send(&store, &repo, &[&old, &new]);
+        let ws = corner.take(REPO, "c", Want::default()).unwrap();
+        let (tree, own) = (ws.tree.clone(), ws.git.clone());
+        let write = |p: PathBuf| fs::write(p, "x").unwrap();
+        let steps: [(&str, bool, &dyn Fn()); 7] = [
+            ("no index yet", false, &|| {
+                fs::remove_file(own.join("index")).unwrap();
+            }),
+            ("an empty git directory", false, &|| {
+                fs::remove_dir_all(&own).unwrap();
+                fs::create_dir(&own).unwrap();
+            }),
+            ("no tree", false, &|| fs::remove_dir_all(&tree).unwrap()),
+            ("git's locks", true, &|| {
+                write(own.join("index.lock"));
+                write(own.join("HEAD.lock"));
+            }),
+            ("half the files", true, &|| {
+                write(tree.join("a"));
+                fs::remove_dir_all(tree.join("sub")).unwrap();
+            }),
+            ("no .git", true, &|| {
+                fs::remove_dir_all(tree.join(".git")).unwrap();
+            }),
+            ("half a .git", true, &|| {
+                fs::remove_dir_all(tree.join(".git/objects")).unwrap();
+                fs::remove_file(tree.join(".git/index")).unwrap();
+            }),
+        ];
+        for (left, whole, leave) in steps {
+            ws.checkout(&store, &old).unwrap();
+            fs::write(&ws.stamp, format!("{} 1\n", "ab".repeat(32))).unwrap();
+            write(tree.join("made"));
+            leave();
+            ws.checkout(&store, &new).unwrap();
+            let is = |p: &str| fs::read_to_string(tree.join(p)).unwrap();
+            assert_eq!([is("a"), is("sub/b")], ["2", "2"], "{left}");
+            assert_eq!(git(&tree, &["rev-parse", "HEAD"]), new, "{left}");
+            assert_eq!(git(&tree, &["status", "--porcelain"]), "", "{left}");
+            assert_eq!(ws.changed().unwrap().total, 0, "{left}");
+            let kept = (ws.stamp_key().is_some(), tree.join("made").exists());
+            assert_eq!(kept, (whole, whole), "{left}");
+        }
     }
 
     /// Above 50 packs the store is repacked into one, and a workspace checked out at an early

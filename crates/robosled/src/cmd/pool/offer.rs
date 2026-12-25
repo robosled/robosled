@@ -288,6 +288,7 @@ mod tests {
         store.add_pack(&pack, n, "alpha", &snap).unwrap();
         let ws = corner.take(REPO, &class(Some("make deps")), Want::default());
         let ws = ws.unwrap();
+        ws.checkout(&store, &snap).unwrap();
         std::fs::write(&ws.stamp, format!("{} 3\n", "ab".repeat(32))).unwrap();
         assert_eq!(read(&req, &corner), (vec![], vec![snap.clone()], false));
         drop(ws);
