@@ -60,7 +60,7 @@ boundary and does not enforce anything.
   tree as a commit, the command's argv, label, `needs` and `prepare`. For a
   label without `env_files`, a tree with an `.env*` file or directory that is not committed as it is here
   sends nothing, but for one in a directory that git ignores as a whole and one hidden with
-  `git update-index --skip-worktree`, neither of which is seen. With `env_files`, even an empty list, an untracked or
+  `git update-index --skip-worktree` or `--assume-unchanged`, none of which is seen. With `env_files`, even an empty list, an untracked or
   ignored `.env*` file no longer stops the run: those named go as the bullet above says, and the others stay
   here. A snapshot leaves ignored files behind,
   and untracked or edited secret-looking files (`.npmrc`, `.netrc`, `*.pem`, `*.key`, `id_*`, `*.p12`,
