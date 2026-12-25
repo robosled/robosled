@@ -7,7 +7,7 @@
 mod history;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use std::time::Duration;
 
@@ -260,7 +260,7 @@ fn attempt(snap: &Snapshot, me: &Observer, ahead: &[TicketView], h: &mut History
 }
 
 /// Whether `need` MiB is over `room`.
-fn over(need: u64, room: i64) -> bool {
+pub(crate) fn over(need: u64, room: i64) -> bool {
     i128::from(need) > i128::from(room)
 }
 
