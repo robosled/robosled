@@ -49,6 +49,8 @@ pub enum Refusal {
     },
     /// A mark set on an id that is no live ticket or hold.
     NotLive(TicketId),
+    /// A quiet mark set on a hold that is no command running in the budget: its id, and why.
+    NotQuiet(TicketId, &'static str),
     /// A mark removed from an id that carries none, nor does a live hold of its run.
     NoMark(TicketId),
     /// No live hold has the id of this name, for `verb`, a trim or a stop.
@@ -211,6 +213,7 @@ impl Refusal {
                 "no live ticket or hold {} (it ended, or was cancelled or removed)",
                 id.format()
             ),
+            NotQuiet(id, why) => format!("{} cannot be marked quiet: {why}", id.format()),
             NoMark(id) => format!(
                 "{} carries no such mark, and no live hold of its run does",
                 id.format()

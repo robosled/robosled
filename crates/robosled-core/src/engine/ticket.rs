@@ -735,6 +735,10 @@ fn pressure_normal() -> Option<bool> {
         Some(l) => u32::try_from(l).ok(),
         None => robosled_sys::host::pressure_level().ok(),
     };
+    is_normal(level)
+}
+
+fn is_normal(level: Option<u32>) -> Option<bool> {
     level.filter(|&l| l != 0).map(|l| l == 1)
 }
 
@@ -758,6 +762,17 @@ pub(crate) mod tests {
     use crate::wire::files::Cancel;
 
     const MS: u64 = 1_000_000;
+
+    // Only level 1 is normal, and a level of 0 or none is unknown; the kernel's own reading is
+    // known on macOS alone. Mutations: read 0 as not normal; answer normal without reading.
+    #[test]
+    fn the_pressure_is_normal_at_level_1_alone() {
+        let known = [(1, true), (2, false), (4, false)].map(|(l, n)| (Some(l), Some(n)));
+        for (level, want) in known.into_iter().chain([(Some(0), None), (None, None)]) {
+            assert_eq!(is_normal(level), want, "{level:?}");
+        }
+        assert_eq!(pressure_normal().is_some(), cfg!(target_os = "macos"));
+    }
 
     // Mutation: include an exact cold start in the margin by changing < to <=.
     #[test]
@@ -1101,13 +1116,12 @@ pub(crate) mod tests {
         assert_eq!(admitted(step(&mut w, 5_000)).how, How::Idle);
     }
 
-    /// Known defect, kept on purpose as the reference client has it: a waiter stopped between its
-    /// election and its section counts the stop as time it watched the head. The clock moves 30 s
-    /// between the step's two readings, the head ahead never refreshed, and the waiter, watching
-    /// it for 39 s, calls it STALLED and starts. Mutation: read the clock once per step, and the
-    /// waiter waits behind the head.
+    /// A waiter stopped between its election and its section did not watch meanwhile. The clock
+    /// moves 30 s between the step's two readings and the head ahead never refreshed: the waiter,
+    /// which watched it for 9 s, waits, and a second later calls it STALLED and starts. Mutation:
+    /// count the absence in the re-election, and the stopped step starts.
     #[test]
-    fn known_defect_a_stop_between_the_election_and_the_section_counts_as_watched() {
+    fn a_stop_between_the_election_and_the_section_is_not_watched() {
         let s = Scratch::new();
         let e = engine(&s, "");
         let _ahead = enqueue(&e, 128, 0);
@@ -1127,7 +1141,9 @@ pub(crate) mod tests {
         }
         let mut reads = [at(9_000), at(39_000)].into_iter().cycle();
         let stopped = w.step(&mut || reads.next().unwrap(), &mut Sampler::new());
-        assert_eq!(admitted(stopped.map_err(|r| r.text())).how, How::Idle);
+        let stopped = waiting(stopped.map_err(|r| r.text()));
+        assert_eq!(stopped, (2, WaitReason::BehindHead));
+        assert_eq!(admitted(step(&mut w, 40_000)).how, How::Idle);
     }
 
     /// A malformed cancel or start request naming the ticket is ignored: it neither refuses the

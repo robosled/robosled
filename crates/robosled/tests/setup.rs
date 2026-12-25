@@ -84,9 +84,11 @@ fn prints_commands_for_found_agents_only() {
     s.agent("codex", "");
     let (code, out, _) = s.run(&["setup"]);
     let want = "  codex plugin marketplace add robosled/robosled\n  \
-                codex plugin add robosled@robosled\n  (undo: codex plugin remove robosled@robosled; \
-                then: trust it in /hooks (again after each update))\n\
-                robosled setup --apply runs these commands.\n";
+                codex plugin add robosled@robosled\n  \
+                (Codex runs its hook once you trust it in /hooks, and again after each plugin update)\n  \
+                (undo: codex plugin remove robosled@robosled; \
+                codex plugin marketplace remove robosled)\n\
+                robosled setup --apply runs the commands of each agent without the plugin.\n";
     let ok = code == 0 && out.contains(want) && !out.contains("claude");
     assert!(ok && out.contains(SNIPPET) && out.ends_with(SKILL), "{out}");
     assert!(!s.0.join("calls").exists());
@@ -109,7 +111,8 @@ fn apply_runs_in_order_and_stops_at_failure() {
     s.agent("codex", "");
     let (code, _, err) = s.run(&["setup", "--apply"]);
     let calls = std::fs::read_to_string(s.0.join("calls")).unwrap();
-    let want = "claude plugin marketplace add robosled/robosled\n\
+    let want = "claude plugin list --json\n\
+                claude plugin marketplace add robosled/robosled\n\
                 claude plugin install robosled@robosled\n";
     assert_eq!((code, calls.as_str()), (1, want), "{err}");
     let said = "robosled: setup: claude plugin install robosled@robosled exited 3\n";
@@ -126,11 +129,70 @@ fn apply_ends_with_doctor_status() {
     let ok = code == 0 && out.ends_with("no problems found\n");
     assert!(ok, "{out}{err}");
     let calls = std::fs::read_to_string(s.0.join("calls")).unwrap();
-    let first = calls.starts_with("claude plugin marketplace add ");
+    let first = calls.starts_with("claude plugin list --json\nclaude plugin marketplace add ");
     assert!(
         first && calls.ends_with("claude plugin list --json\n"),
         "{calls}"
     );
+}
+
+/// An agent whose plugin is enabled is named and skipped, so its refusal of a repeated command cannot
+/// keep the next agent from the hook. Mutations: run every agent's commands (claude's `add` ends it);
+/// leave the marketplace out of claude's undo.
+#[test]
+fn apply_skips_an_agent_that_has_the_plugin() {
+    let s = Scratch::new("skips");
+    let list = r#"[{"id":"robosled@robosled","enabled":true}]"#;
+    s.agent(
+        "claude",
+        &format!("[ \"$2\" = list ] && echo '{list}' || exit 1"),
+    );
+    s.agent(
+        "codex",
+        "[ \"$2\" = list ] && echo '{\"installed\":[]}'; exit 0",
+    );
+    let (code, out, err) = s.run(&["setup", "--apply"]);
+    let calls = std::fs::read_to_string(s.0.join("calls")).unwrap();
+    let want = "claude plugin list --json\ncodex plugin list --json\n\
+                codex plugin marketplace add robosled/robosled\ncodex plugin add robosled@robosled\n";
+    assert!(code == 0 && calls.starts_with(want), "{calls}{err}");
+    let said = "\nclaude: looking for the plugin (up to 10s)\n\
+                claude: skipped, it has the plugin robosled@robosled already\n\
+                codex: looking for the plugin (up to 10s)\n";
+    let undo = "\n  (undo: claude plugin uninstall robosled@robosled; \
+                claude plugin marketplace remove robosled)\n";
+    assert!(out.contains(said) && out.contains(undo), "{out}");
+}
+
+/// The plugin enabled for one project does not count: the commands, whose install is for the user,
+/// run. An agent that gives no list is named with why, and its commands run too. Mutations: take a
+/// project's entry for the user's (claude is skipped); say nothing of a list that failed.
+#[test]
+fn apply_installs_for_the_user_beside_a_project_or_no_answer() {
+    let s = Scratch::new("scope");
+    for (scope, why) in [
+        ("project", ""),
+        ("local", ""),
+        (
+            "",
+            "claude: could not tell (exited 7); running its commands\n",
+        ),
+    ] {
+        let _ = std::fs::remove_file(s.0.join("calls"));
+        let list = format!(
+            r#"[{{"id":"robosled@robosled","scope":"{scope}","enabled":true,"projectEnabled":true}}]"#
+        );
+        let list = match scope {
+            "" => "exit 7".into(),
+            _ => format!("echo '{list}'"),
+        };
+        s.agent("claude", &format!("[ \"$2\" = list ] && {list}; exit 0"));
+        let (code, out, err) = s.run(&["setup", "--apply"]);
+        let calls = std::fs::read_to_string(s.0.join("calls")).unwrap();
+        let ran = calls.contains("claude plugin install robosled@robosled\n");
+        assert!(code == 0 && ran && out.contains(why), "{scope}: {out}{err}");
+        assert!(!out.contains("skipped"), "{scope}: {out}");
+    }
 }
 
 /// A command that reads its stdin gets end of file, not setup's own stdin, which a test holds open

@@ -43,6 +43,7 @@ pub const GRACE: Duration = Duration::from_secs(5);
 /// the `.env` files into the tree, where no link leads them out and `prepare` never finds them, not
 /// in a restart either, and `exec`s the command.
 const GO_WRAPPER: &str = r#"r=$ROBOSLED_POOL_RUN_DIR; unset ROBOSLED_POOL_RUN_DIR
+t=$(cat "$r/tree" 2>/dev/null)
 if [ -e "$r/prepare" ]; then
 k=$(cat "$r/key") s=$(cat "$r/stamp")
 h=$(cat "$s" 2>/dev/null)
@@ -52,9 +53,12 @@ if [ -z "$k" ] || [ "${h%% *}" != "$k" ]; then
   echo "$k $(($(date +%s) - b))" > "$s"
 fi
 fi
-if [ -d "$r/files" ]; then
+if [ -n "$t" ]; then
   rm -f "$r/prepare"
-  tar -C "$r/files" -cf - . | tar -C "$(cat "$r/tree")" -xpf - || { echo 70 > "$r/prepare-failed"; exit 70; }
+  { tar -C "$r/files" -cf - . || : > "$r/verdict"; } | tar -C "$t" -xpf - || : > "$r/verdict"
+  if [ -e "$r/verdict" ] || [ ! -d "$r" ]; then
+    echo "robosled: cannot put the .env files there" >&2; exit 70
+  fi
 fi
 exec "$@""#;
 /// The command of a stage's `prepare`, given the key, the stamp's path and `prepare`, in the tree
@@ -224,7 +228,10 @@ fn env_files(input: &mut Input, n: u64, ws: &Workspace, run: &Path) -> io::Resul
     let files: BTreeMap<String, String> =
         serde_json::from_slice(&json).map_err(|_| io::ErrorKind::InvalidData)?;
     let unsaid: String = files.keys().map(|name| format!("/{name}\n")).collect();
-    std::fs::write(ws.tree.join(".git/info/exclude"), unsaid)?;
+    // git's own templates make `info/`, and a machine may have none.
+    let info = ws.tree.join(".git/info");
+    std::fs::create_dir_all(&info)?;
+    std::fs::write(info.join("exclude"), unsaid)?;
     std::fs::write(run.join("tree"), ws.tree.as_os_str().as_bytes())?;
     for (name, text) in &files {
         let at = run.join("files").join(name);

@@ -15,15 +15,29 @@ use crate::store::section::Section;
 
 const MAX_SETTINGS_BYTES: usize = 4 << 10;
 
+/// One setting a command changes; no mode and a reserve of 0 clear theirs.
+#[derive(Clone, Copy, Debug)]
+pub enum Change {
+    WatchMode(Option<Mode>),
+    ReservePct(u8),
+}
+
+/// `watch_mode`'s value, `None` when it is no mode.
+fn mode_of(v: &Value) -> Option<Mode> {
+    v.as_str().and_then(Mode::named)
+}
+
+/// `reserve_pct`'s value, `None` when it is no percent.
+fn reserve_of(v: &Value) -> Option<u8> {
+    let p = v.as_u64().and_then(|p| u8::try_from(p).ok());
+    p.filter(|p| *p <= 100)
+}
+
 /// The settings `m` holds, each key read alone.
 fn settings_of(m: &Map<String, Value>) -> Settings {
-    let name = |key| m.get(key).and_then(Value::as_str);
     Settings {
-        watch_mode: name("watch_mode").and_then(Mode::named),
-        reserve_pct: (m.get("reserve_pct").and_then(Value::as_u64))
-            .and_then(|p| u8::try_from(p).ok())
-            .filter(|p| *p <= 100)
-            .unwrap_or(0),
+        watch_mode: m.get("watch_mode").and_then(mode_of),
+        reserve_pct: m.get("reserve_pct").and_then(reserve_of).unwrap_or(0),
     }
 }
 
@@ -39,17 +53,24 @@ impl Store {
 }
 
 impl Section<'_> {
-    /// Reads the settings, applies `f` and writes them back with the time they were set, keeping
-    /// the keys it does not know; with none left, no mode and a reserve of 0, the file is removed,
-    /// and removing none is no error. No `gen` bump.
-    pub fn update_settings(&self, f: impl FnOnce(&mut Settings)) -> Result<(), StateError> {
+    /// Reads the settings, makes `change` and writes them back with the time they were set, keeping
+    /// every other key, one whose value it cannot read included; with none left, no mode and a
+    /// reserve of 0, the file is removed, and removing none is no error. No `gen` bump.
+    pub fn update_settings(&self, change: Change) -> Result<(), StateError> {
         let file = self
             .store
             .read_object(Entry::Settings, MAX_SETTINGS_BYTES)?;
         let mut kept = file.unwrap_or_default();
-        let mut s = settings_of(&kept);
-        f(&mut s);
-        if s == Settings::default() {
+        let (key, v) = match change {
+            Change::WatchMode(m) => ("watch_mode", m.map(|m| m.name().into())),
+            Change::ReservePct(p) => ("reserve_pct", (p > 0).then(|| p.into())),
+        };
+        match v {
+            Some(v) => kept.insert(key.into(), v),
+            None => kept.remove(key),
+        };
+        let reserve = kept.get("reserve_pct");
+        if !kept.contains_key("watch_mode") && reserve.is_none_or(|v| reserve_of(v) == Some(0)) {
             let name = OsStr::new(Entry::Settings.row().name);
             return match self.store.root.unlink(name) {
                 Err(e) if e.kind() != NotFound => {
@@ -58,30 +79,19 @@ impl Section<'_> {
                 _ => Ok(()),
             };
         }
-        let set_ns = self.store.now_ns().0;
-        let body = |m: &mut Map<String, Value>| {
-            let keys = [
-                ("watch_mode", s.watch_mode.map(|m| m.name().into())),
-                (
-                    "reserve_pct",
-                    (s.reserve_pct > 0).then(|| s.reserve_pct.into()),
-                ),
-                ("set_ns", Some(set_ns.into())),
-            ];
-            for (key, v) in keys {
-                match v {
-                    Some(v) => m.insert(key.into(), v),
-                    None => m.remove(key),
-                };
-            }
-            serde_json::to_vec(&m).unwrap_or_default()
-        };
-        let mut bytes = body(&mut kept);
-        if bytes.len() > MAX_SETTINGS_BYTES {
-            // The keys kept would make it no override: write it without them.
-            bytes = body(&mut Map::new());
+        kept.insert("set_ns".into(), self.store.now_ns().0.into());
+        let bytes = |m: &Map<String, Value>| serde_json::to_vec(m).unwrap_or_default();
+        let mut body = bytes(&kept);
+        if body.len() > MAX_SETTINGS_BYTES {
+            // The keys kept would make it no override: write it with those it reads alone.
+            kept.retain(|k, v| match k.as_str() {
+                "watch_mode" => mode_of(v).is_some(),
+                "reserve_pct" => reserve_of(v).is_some(),
+                k => k == "set_ns",
+            });
+            body = bytes(&kept);
         }
-        self.store.replace(Entry::Settings, OsStr::new(""), &bytes)
+        self.store.replace(Entry::Settings, OsStr::new(""), &body)
     }
 }
 
@@ -119,14 +129,16 @@ mod tests {
             watch_mode: Some(Mode::Observe),
             reserve_pct: 25,
         };
-        ok(sec.update_settings(|s| *s = all));
+        ok(sec.update_settings(Change::WatchMode(all.watch_mode)));
+        ok(sec.update_settings(Change::ReservePct(all.reserve_pct)));
         assert_eq!(store.settings(), all);
         let b = body(&p);
         assert_eq!((&b["later"][0], &b["Mode"]), (&1.into(), &"x".into()));
         assert_eq!(b["reserve_pct"], 25);
         assert!(b["set_ns"].as_i64().unwrap() > 1 << 60);
-        ok(sec.update_settings(|s| *s = Settings::default()));
-        ok(sec.update_settings(|s| *s = Settings::default()));
+        ok(sec.update_settings(Change::WatchMode(None)));
+        ok(sec.update_settings(Change::ReservePct(0)));
+        ok(sec.update_settings(Change::ReservePct(0)));
         assert!(!p.exists());
     }
 
@@ -186,14 +198,14 @@ mod tests {
         let s = Scratch::new();
         let store = open(&s);
         let sec = entered(store.enter(WAIT));
-        ok(sec.update_settings(|s| s.watch_mode = Some(Mode::Observe)));
-        ok(sec.update_settings(|s| s.reserve_pct = 20));
+        ok(sec.update_settings(Change::WatchMode(Some(Mode::Observe))));
+        ok(sec.update_settings(Change::ReservePct(20)));
         let both = Settings {
             watch_mode: Some(Mode::Observe),
             reserve_pct: 20,
         };
         assert_eq!(store.settings(), both);
-        ok(sec.update_settings(|s| s.watch_mode = None));
+        ok(sec.update_settings(Change::WatchMode(None)));
         let reserve = Settings {
             reserve_pct: 20,
             ..Settings::default()

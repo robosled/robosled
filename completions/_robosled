@@ -6,7 +6,7 @@ local -a commands
 commands=(
   'run:run a command inside the budget'
   'status:show the budget, its holders and its queue'
-  'cancel:cancel a waiting request'
+  'cancel:cancel a waiting request, or a run sent to another machine'
   'start:start a waiting request now, out of turn'
   'move:change the place of a waiting request in the queue'
   'quiet:let no other job start while this one runs'

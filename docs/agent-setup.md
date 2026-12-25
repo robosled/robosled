@@ -1,8 +1,9 @@
 # Robosled for coding agents
 
-Claude Code and Codex load Robosled's plugin: its hook refuses a bare heavy command once and offers
-it back wrapped in `robosled run`. `robosled setup` prints the commands that install it for the agents
-on your `PATH`, and `robosled setup --apply` runs them. Every other agent gets the same rule as a
+Claude Code and Codex load Robosled's plugin: its hook refuses a bare heavy command once and offers it
+back wrapped in `robosled run`. `robosled setup` prints the commands that install it for the agents on
+your `PATH`, and `robosled setup --apply` runs them for each agent that does not have the plugin enabled
+for you; one enabled for a single project does not count. Every other agent gets the same rule as a
 paragraph in the instructions file it reads:
 
 ```markdown
@@ -31,9 +32,22 @@ codex plugin add robosled@robosled
 ```
 
 Codex runs a plugin's hook only once you trust it in `/hooks`, and again after each update of the
-plugin. To remove the plugin: `claude plugin uninstall robosled@robosled`, `codex plugin remove
-robosled@robosled`. The hook runs with `python3` (3.9 or newer); without it the hook cannot run and
-the command runs unguarded.
+plugin. The hook runs with `python3` (3.9 or newer); without it the hook cannot run and the command
+runs unguarded.
+
+To remove the plugin and its marketplace from Claude Code:
+
+```sh
+claude plugin uninstall robosled@robosled
+claude plugin marketplace remove robosled
+```
+
+From Codex:
+
+```sh
+codex plugin remove robosled@robosled
+codex plugin marketplace remove robosled
+```
 
 ## Gemini CLI and Copilot CLI: an untested hook
 

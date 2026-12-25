@@ -7,11 +7,12 @@ use std::io::{self, BufRead, PipeWriter, Read, Seek, Write};
 use std::os::fd::AsFd;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::Thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use robosled_core::config;
+use robosled_core::engine::cancel::CANCELLED;
 use robosled_core::engine::report::SentRun;
 use robosled_core::spec::{Label, PoolName};
 use robosled_sys::event::{Event, EventLoop};
@@ -26,7 +27,7 @@ use super::wire::{
 };
 use crate::cmd::run::label::repo_name;
 use crate::cmd::run::signals;
-use crate::cmd::run::wait::Taken;
+use crate::cmd::run::wait::{Taken, signal};
 use crate::exit::{ExitStatus, Io};
 use crate::support::{self, RealClock};
 use crate::text::{duration_text, escaped};
@@ -48,6 +49,8 @@ const COPY_ENDS: Duration = Duration::from_secs(SILENCE.as_secs() + GRACE.as_sec
 pub const UNMADE: &str = "its snapshot could not be made";
 /// A file in `out/` unchanged this long is a killed run's.
 const STALE: Duration = Duration::from_secs(3600);
+/// How long the peer of a cancelled run has to say that it ended it: 5 s there, and the way.
+const CONFIRM: Duration = Duration::from_secs(10);
 /// A pack over this many bytes is named in the `sent to` line, since untracked files travel unless
 /// ignored: this repository packs to about 8 MB, with its build directory unignored to 124 MB.
 const BIG_PACK: u64 = 50_000_000;
@@ -404,6 +407,8 @@ pub enum Sent {
     /// A run that may be repeated, lost with its machine, as the text says: it waits again too, but
     /// not there, where its command may still be running.
     Lost(String),
+    /// `robosled cancel` ended it.
+    Cancelled,
 }
 
 /// Sends the run `t` took. Its snapshot and the thin pack against the peer's bases and the
@@ -412,8 +417,9 @@ pub enum Sent {
 /// marks are in. A failure before the pack's last byte, or `refused`, puts the run back in the
 /// queue; after it a loss of the machine does so with `restart` and is 69 without, said in a line;
 /// a signal that ends a wait closes the session. A command that ended there is reported last:
-/// where it ran, what stayed here, what it changed there. From the pack's last byte until it
-/// returns, an away file shows the run sent, of `label`.
+/// where it ran, what stayed here, what it changed there. Until it returns, an away file shows the
+/// run sent, of `label`, and takes a cancel: a run cancelled before the pack's last byte is not
+/// sent, and one after it is ended there.
 pub fn go(
     mut t: Taken,
     (label, restart): (&Label, bool),
@@ -423,6 +429,23 @@ pub fn go(
 ) -> Sent {
     let Some(stdin) = t.session.stdin.take() else {
         return requeue(&t.host, false);
+    };
+    let now = RealClock.now().wall.0;
+    let away = Away::publish(
+        corner,
+        &SentRun {
+            id: t.id.format(),
+            label: String::from_utf8_lossy(label.as_bytes()).into_owned(),
+            host: t.host.clone(),
+            since_ns: now,
+            asking: false,
+        },
+    );
+    let cancelled = || away.as_ref().is_some_and(Away::cancelled);
+    let host = t.host.clone();
+    let back = |here| match cancelled() {
+        true => Sent::Cancelled,
+        false => requeue(&host, here),
     };
     let mut bases = std::mem::take(&mut t.session.bases);
     bases.extend(t.staged.take());
@@ -437,8 +460,8 @@ pub fn go(
         let (pack, n) = pack(&dir, corner, &snap.commit, &bases).ok()?;
         Some((snap, pack, n))
     });
-    let Some((snap, mut pack, n)) = built else {
-        return requeue(&t.host, true);
+    let Some((snap, mut pack, n)) = built.filter(|_| !cancelled()) else {
+        return back(true);
     };
     let sent: Vec<String> = snap.env_files.keys().cloned().collect();
     let files = match sent.is_empty() {
@@ -451,21 +474,11 @@ pub fn go(
         .and_then(|()| io::copy(&mut pack, &mut to))
         .and_then(|_| to.write_all(&files));
     if written.is_err() {
-        return requeue(&t.host, false);
+        return back(false);
     }
-    let now = RealClock.now().wall.0;
     let waited = now.saturating_sub(t.first_arrival.0);
     let waited = duration_text(Duration::from_nanos(u64::try_from(waited).unwrap_or(0)));
-    let host = t.host.as_str();
-    let _away = Away::publish(
-        corner,
-        &SentRun {
-            label: String::from_utf8_lossy(label.as_bytes()).into_owned(),
-            host: host.to_owned(),
-            since_ns: now,
-        },
-    );
-    let _ = io.err(&sent_line(host, (&waited, &t.session.env), n));
+    let _ = io.err(&sent_line(&host, (&waited, &t.session.env), n));
     // They may be there until its next session.
     let went = match sent.is_empty() {
         true => String::new(),
@@ -483,10 +496,17 @@ pub fn go(
         true => Sent::Lost(format!("{why}{went}")),
         false => failed(io, why),
     };
-    match relay(&mut t.session, &stdin, events, io) {
+    let may_run = "it may still be running there: up to 35 s while that machine is awake, longer if \
+                   it sleeps";
+    let unconfirmed = |io: &mut Io| {
+        let line = format!("robosled: {host} did not confirm the cancel; {may_run}{went}");
+        let _ = io.err(&line);
+        Sent::Cancelled
+    };
+    match relay(&mut t.session, stdin, &cancelled, events, io) {
         Err(sig) => Sent::Exit(ExitStatus::ChildSignal(sig)),
         Ok(Some(Verdict::Exit(n, changed))) => {
-            let ran = (host, t.session.system.as_str());
+            let ran = (host.as_str(), t.session.system.as_str());
             let _ = io.err(&escaped(report(
                 ran,
                 &sent,
@@ -495,7 +515,9 @@ pub fn go(
             )));
             Sent::Exit(ExitStatus::Child(n))
         }
-        Ok(Some(Verdict::Refused)) => requeue(host, false),
+        Ok(None) if cancelled() => unconfirmed(io),
+        Ok(Some(_)) if cancelled() => Sent::Cancelled,
+        Ok(Some(Verdict::Refused)) => requeue(&host, false),
         Ok(Some(Verdict::LostLease)) => lost(
             io,
             format!("{host} ended the run: no word from this machine for 30 s"),
@@ -515,35 +537,29 @@ pub fn go(
             };
             let line = format!("{host} lost mid-run ({why})");
             if !restart {
-                return failed(
-                    io,
-                    format!(
-                        "{line}; it may still be running there: up to 35 s while that machine is \
-                     awake, longer if it sleeps"
-                    ),
-                );
+                return failed(io, format!("{line}; {may_run}"));
             }
             // A copy there must not meet the next one: `pool-serve` ends it by itself.
             let secs = COPY_ENDS.as_secs();
             let _ = io.err(&format!(
                 "robosled: {line}; waiting {secs} s for its copy there to end"
             ));
-            match pause(events, COPY_ENDS) {
+            match pause(events, COPY_ENDS, &cancelled) {
                 Err(sig) => Sent::Exit(ExitStatus::ChildSignal(sig)),
+                Ok(()) if cancelled() => unconfirmed(io),
                 Ok(()) => lost(io, line),
             }
         }
     }
 }
 
-/// The file `corner/away/<pid>-<seq>` of a run sent, locked while it lives, removed when it is
-/// dropped. A file in `away/` whose lock is free, and that has a body, is a killed run's: the
+/// The file `corner/away/<id>` of a run sent, locked while it lives, removed when it is dropped; a
+/// cancel renames it. A file in `away/` whose lock is free, and that has a body, is a killed run's: the
 /// next one made removes it. An empty one may be another run's, made and not yet locked.
-struct Away(PathBuf, File);
+pub(super) struct Away(PathBuf, File);
 
 impl Away {
-    fn publish(corner: &Path, run: &SentRun) -> Option<Away> {
-        static SEQ: AtomicU32 = AtomicU32::new(0);
+    pub(super) fn publish(corner: &Path, run: &SentRun) -> Option<Away> {
         let away = corner.join("away");
         fs::create_dir_all(&away).ok()?;
         for entry in fs::read_dir(&away).ok()?.flatten() {
@@ -553,8 +569,7 @@ impl Away {
                 let _ = fs::remove_file(entry.path());
             }
         }
-        let seq = SEQ.fetch_add(1, Ordering::Relaxed);
-        let path = away.join(format!("{}-{seq}", std::process::id()));
+        let path = away.join(&run.id);
         let file = File::options()
             .write(true)
             .create_new(true)
@@ -565,23 +580,27 @@ impl Away {
         serde_json::to_writer(&away.1, run).ok()?;
         Some(away)
     }
+
+    pub(super) fn cancelled(&self) -> bool {
+        self.0.with_extension(CANCELLED).exists()
+    }
 }
 
 impl Drop for Away {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.0);
+        let _ = fs::remove_file(self.0.with_extension(CANCELLED));
     }
 }
 
-/// Waits `time` of wall clock, which goes on while this machine sleeps; the signal that ends it.
-fn pause(events: &mut EventLoop, time: Duration) -> Result<(), i32> {
+/// Waits `time` of wall clock, which goes on while this machine sleeps, or until `over`; the signal
+/// that ends it.
+fn pause(events: &mut EventLoop, time: Duration, over: &dyn Fn() -> bool) -> Result<(), i32> {
     let nanos = i64::try_from(time.as_nanos()).unwrap_or(i64::MAX);
     let until = RealClock.now().wall.0.saturating_add(nanos);
-    while RealClock.now().wall.0 < until {
-        match events.wait(Some(Duration::from_millis(250))) {
-            Ok(Some(Event::Signal(sig))) if signals::between_steps(sig) => return Err(sig),
-            Ok(_) => {}
-            Err(_) => std::thread::sleep(Duration::from_millis(100)),
+    while RealClock.now().wall.0 < until && !over() {
+        if let Some(sig) = signal(events, Duration::from_millis(250)) {
+            return Err(sig);
         }
     }
     Ok(())
@@ -619,10 +638,12 @@ impl Drop for StopBeat<'_> {
 
 /// Passes the session's stdout and stderr on, each through its filter, beating the lease every
 /// 5 s on a 1 s timer, until both marks are in or both streams have ended: the trailer's verdict,
-/// `None` without both marks; a signal that ends a wait ends it with that signal.
+/// `None` without both marks; a signal that ends a wait ends it with that signal. Once `cancelled`,
+/// it closes the session's stdin, which ends the run there, and gives the peer `CONFIRM` to say so.
 fn relay(
     s: &mut Session,
-    stdin: &PipeWriter,
+    stdin: PipeWriter,
+    cancelled: &dyn Fn() -> bool,
     events: &mut EventLoop,
     io: &mut Io,
 ) -> Result<Option<Verdict>, i32> {
@@ -635,6 +656,7 @@ fn relay(
     let _ = events.arm_timer(Duration::from_secs(1));
     let mut next_beat = Instant::now() + BEAT_EVERY;
     let mut last = [b'\n'; 2];
+    let (mut stdin, mut until) = (Some(stdin), None);
     let ended = loop {
         let mut over = true;
         for (i, (stream, filter, mark)) in streams.iter_mut().enumerate() {
@@ -648,13 +670,16 @@ fn relay(
             });
             over &= gone || mark.is_some();
         }
-        if over {
+        if over || until.is_some_and(|end| Instant::now() >= end) {
             break Ok(());
+        }
+        if until.is_none() && cancelled() {
+            (stdin, until) = (None, Some(Instant::now() + CONFIRM));
         }
         match events.wait(None) {
             Ok(Some(Event::Signal(sig))) if signals::between_steps(sig) => break Err(sig),
             Ok(Some(Event::Timer)) if Instant::now() >= next_beat => {
-                let _ = (&*stdin).write(b"\n");
+                let _ = stdin.as_ref().map(|mut to| to.write(b"\n"));
                 next_beat = Instant::now() + BEAT_EVERY;
             }
             Err(_) => std::thread::sleep(Duration::from_millis(100)),

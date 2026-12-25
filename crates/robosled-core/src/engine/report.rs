@@ -204,9 +204,14 @@ pub struct TicketView {
 /// locked until it removes it at its exit.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct SentRun {
+    /// Its ticket's id, or one of that form for a run that never had a ticket; the file's name.
+    pub id: String,
     pub label: String,
     pub host: String,
     pub since_ns: i64,
+    /// It cannot run here and waits for one of the machines that `host` lists.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub asking: bool,
 }
 
 /// A pending start request, and when it was written; `None` when its body is malformed.
@@ -603,7 +608,7 @@ fn queue(st: &Store, malformed: &mut usize) -> Result<Vec<Queued>, StateError> {
 
 /// The runs in `pool/away/` whose lock is held, oldest first. A file whose lock is free is a
 /// killed run's, and one that cannot be read is skipped: this is for display only.
-fn sent(st: &Store) -> Vec<SentRun> {
+pub(crate) fn sent(st: &Store) -> Vec<SentRun> {
     let away = std::fs::read_dir(st.path().join("pool/away"));
     let run = |e: std::fs::DirEntry| {
         let file = std::fs::File::open(e.path()).ok()?;

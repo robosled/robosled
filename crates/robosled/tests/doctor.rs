@@ -516,14 +516,24 @@ fn agents_section_names_found_agents() {
 
 /// The plugin is installed when an entry has exactly its id and is enabled: in Claude Code's
 /// array, or in Codex's `installed`; another marketplace's plugin of that name is not it. Codex's
-/// line says its hook waits for trust. Mutations: match the id by its prefix (the `robosled@other`
-/// row says installed); give Codex Claude's line.
+/// line says its hook waits for trust. A plugin enabled for the project alone is
+/// not the user's. Mutations: match the id by its prefix (the `robosled@other` row says installed);
+/// give Codex Claude's line; leave the scope unread.
 #[test]
 fn plugin_enabled_and_absent_named() {
     let rows = [
         (
             r#"[{"id":"robosled@robosled","enabled":true}]"#,
             "installed",
+        ),
+        (
+            r#"[{"id":"robosled@robosled","scope":"project","enabled":true},
+                {"id":"robosled@robosled","scope":"user","enabled":true}]"#,
+            "installed",
+        ),
+        (
+            r#"[{"id":"robosled@robosled","scope":"local","enabled":true}]"#,
+            "enabled for this project only, not for the user (robosled setup)",
         ),
         (r#"[{"id":"robosled@other","enabled":true}]"#, NOT),
         (r#"[{"id":"robosled@robosled","enabled":false}]"#, NOT),
@@ -618,6 +628,9 @@ read mode < "$0.mode"
 case "$mode" in
 127) exit 127 ;;
 255) echo 'ssh: connection refused' >&2; exit 255 ;;
+killed) exit 255 ;;
+silent) exit 3 ;;
+hangs) kill -STOP $$ ;;
 126) echo 'zsh: permission denied' >&2; exit 126 ;;
 other) echo 'robosled 9 (protocol formats: 99)' ;;
 *) echo 'robosled 9 (protocol formats: {FORMAT})' ;;
@@ -628,17 +641,26 @@ esac"#
 }
 
 /// Each pool peer is named with what its probe found: its robosled, none on its `PATH` (127),
-/// unreachable (255, ssh's own failure), a robosled that failed there, or another format; doctor's
-/// exit status is the same in each. Mutations: take 127 for a reachable peer; call each failure
-/// unreachable.
+/// no answer (the time limit, or 255: ssh's own failure, or the command there was killed, when the
+/// line on stderr can be the far shell's), a robosled that failed there, or another format;
+/// doctor's exit status is the same in each. Mutations: take 127 for a reachable peer; leave out
+/// ssh's message; end a failure without a message in a colon.
 #[test]
 fn pool_peer_without_robosled_named() {
     const OTHER: &str = "not this version's format";
+    const KILLED: &str = "no answer (ssh exited 255 without a message: the command there may have \
+                          been killed)";
     let s = pooled("pool");
     let rows = [
         ("ok", format!("robosled 9 (protocol formats: {FORMAT})")),
         ("127", "no robosled on its PATH".into()),
-        ("255", "unreachable (ssh: connection refused)".into()),
+        (
+            "255",
+            "no answer (ssh exited 255: ssh: connection refused)".into(),
+        ),
+        ("killed", KILLED.into()),
+        ("hangs", "no answer within 10s".into()),
+        ("silent", "reached, but robosled version exited 3".into()),
         (
             "126",
             "reached, but robosled version exited 126: zsh: permission denied".into(),
@@ -648,14 +670,17 @@ fn pool_peer_without_robosled_named() {
             format!("answers robosled 9 (protocol formats: 99), {OTHER}"),
         ),
     ];
+    let mut wrong = Vec::new();
     for (mode, want) in rows {
         std::fs::write(s.0.join("bin/ssh.mode"), mode).unwrap();
-        let ((code, out, _), line) = (doctor(&s.state(), &[]), format!("alpha: {want}\n"));
-        assert!(
-            code == 0 && out.contains(&format!("\npool peer {line}")),
-            "{out}"
-        );
+        let (code, out, _) = doctor(&s.state(), &[]);
+        let said = out.lines().find(|l| l.starts_with("pool peer "));
+        let said = said.unwrap_or_default().to_owned();
+        if code != 0 || said != format!("pool peer alpha: {want}") {
+            wrong.push((mode, code, said));
+        }
     }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 /// The probe goes over the pool's own ssh: its options, the host, and the login-shell wrapper of

@@ -2,7 +2,9 @@
 //! from the run's waiting lines, with its beats, deadline and backoff; the confirm test that
 //! grants a peer's `ready`, and the prediction of the likely taker.
 
-use std::collections::{BTreeMap, BTreeSet};
+pub mod away;
+
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::{self, ErrorKind, PipeReader, PipeWriter, Read, Write};
@@ -16,7 +18,7 @@ use robosled_core::engine::report::Snapshot;
 use robosled_core::engine::ticket::Waiting;
 use robosled_core::engine::tunables::backoff_s;
 use robosled_core::needs::Where;
-use robosled_core::spec::{PoolName, WallNs};
+use robosled_core::spec::{PoolName, TicketId, WallNs};
 use robosled_core::wire::names::TicketName;
 use robosled_sys::event::EventLoop;
 use robosled_sys::signal::SIGKILL;
@@ -24,6 +26,7 @@ use robosled_sys::spawn::{Child, Exit, Group, Search, SpawnSpec, set_nonblocking
 use serde_json::json;
 
 use super::corner::class;
+use super::offer::NO_ANSWER;
 use super::order;
 use super::send::{UNMADE, prepare_key, repo_id, snapshot};
 use super::wire::{MarkReader, OfferRequest, POOL, PeerEvent, nonce};
@@ -44,6 +47,8 @@ pub(super) const BEAT_EVERY: Duration = Duration::from_secs(5);
 const TURN_READS: usize = 64;
 /// The longest the run skips a failed peer, after doubling from `backoff_s`.
 const BACKOFF_MAX: Duration = Duration::from_secs(600);
+/// Why a peer did not take a run whose `--timeout` ended.
+const NO_ROOM: &str = "no room within the --timeout";
 /// What a line about `[pool]` starts with.
 const IN_CONFIG: &str = "robosled: [pool] in config.toml";
 /// What a `prepare` that has never run on the peer is taken to last there.
@@ -153,7 +158,8 @@ pub fn predict(w_here: Option<Duration>, peers: &[(String, Option<u64>)]) -> Opt
 pub struct Kept {
     /// Per host: skipped until, and the next skip.
     backoff: BTreeMap<String, (Instant, Duration)>,
-    declined: BTreeSet<String>,
+    /// Each peer that will not take this run, and why.
+    declined: BTreeMap<String, String>,
     /// Each peer staged once by this run, with the stage's commit once its child ended with 0.
     staged: BTreeMap<String, Option<String>>,
     /// How long the run was with machines it was lost with.
@@ -174,9 +180,14 @@ impl Kept {
     /// Never offers this run to the host `name` again, which it was lost with after `away`: time
     /// the run did not wait, for `--timeout` and for the comparison.
     pub fn lost(&mut self, name: &str, away: Duration) {
-        self.declined.insert(name.to_owned());
+        self.decline(name, "lost mid-run".into());
         self.away += away;
         self.end = self.end.and_then(|end| end.checked_add(away));
+    }
+
+    /// Never offers this run to the host `name` again, for the reason `why`.
+    pub fn decline(&mut self, name: &str, why: String) {
+        self.declined.insert(name.to_owned(), why);
     }
 
     /// Forgets the commit staged on the host `name`, which did not take the run: its later
@@ -221,8 +232,10 @@ pub struct Session {
 /// What a session's turn ended with.
 enum Turn {
     Open,
-    /// It ended, was not answered in time, or could not be written: back off.
+    /// It ended, or could not be written: back off.
     Failed,
+    /// It is up, but has not answered the offer in time, or a check there gave no answer: back off.
+    Slow(String),
     /// The peer will not take this run, for the reason given.
     Declined(String),
 }
@@ -246,7 +259,12 @@ impl Session {
         for event in said {
             match event {
                 PeerEvent::Offer { missing, .. } if !missing.is_empty() => {
-                    return Turn::Declined(format!("missing {}", missing.join(", ")));
+                    let silent = |m: &String| m.ends_with(NO_ANSWER);
+                    let (silent, missing): (Vec<_>, Vec<_>) = missing.into_iter().partition(silent);
+                    return match missing.is_empty() {
+                        true => Turn::Slow(silent.join(", ")),
+                        false => Turn::Declined(format!("missing {}", missing.join(", "))),
+                    };
                 }
                 PeerEvent::Offer {
                     bases,
@@ -265,17 +283,21 @@ impl Session {
                     (self.exp_s, self.arrival, self.queued) = (exp_s, arrival, true);
                 }
                 ready @ PeerEvent::Ready { .. } => self.ready = Some(ready),
-                PeerEvent::Withdrawn { why } if why == "system" => {
-                    return Turn::Declined("another system".into());
+                PeerEvent::Withdrawn { why } => {
+                    return Turn::Declined(match why.as_str() {
+                        "timeout" => NO_ROOM.into(),
+                        "system" => "another system".into(),
+                        "protocol" => "another version of Robosled there".into(),
+                        _ => format!("withdrawn: {why}"),
+                    });
                 }
-                PeerEvent::Withdrawn { why } => return Turn::Declined(format!("withdrawn: {why}")),
             }
         }
         let late = !self.answered && now.duration_since(self.opened) >= OFFER_DEADLINE;
-        if ended || late {
-            Turn::Failed
-        } else {
-            Turn::Open
+        match (ended, late) {
+            (true, _) => Turn::Failed,
+            (_, true) => Turn::Slow("no answer to the offer".into()),
+            _ => Turn::Open,
         }
     }
 
@@ -348,14 +370,18 @@ pub struct Pool<'a> {
     /// Stage children started since the loop last watched them.
     fresh_stages: Vec<i32>,
     first_arrival: Option<WallNs>,
+    /// The run's ticket's, or its own while it asks without one.
+    id: Option<TicketId>,
     /// The run's expected wait here, from its last step.
     w_here: Option<Duration>,
     /// The label's typical run time here.
     d_here: Option<u64>,
-    /// The first snapshot, made in the background once the run waits: until it is there nobody is
-    /// asked, and a tree that may not go keeps the run here.
+    /// The first snapshot, made in the background once the run waits, and whether the run may leave
+    /// by it: until that is known nobody is asked.
     look: Option<JoinHandle<Result<(), String>>>,
-    goes: Option<bool>,
+    leaves: Option<Result<(), String>>,
+    /// A variable the command needs that does not travel, as the reason says.
+    bound: Option<String>,
     corner: PathBuf,
     /// Each host whose `ready` came too early, and when the run is offered to it again.
     again: BTreeMap<String, Instant>,
@@ -405,14 +431,15 @@ impl<'a> Pool<'a> {
         if hosts.is_empty() {
             return None;
         }
-        if sends {
-            // Adversary: a label that may go anywhere, its secret readable by whoever else works on that
-            // machine. Anchor: the configuration directory, which no repository writes.
-            hosts.retain(|(n, _)| pool.env_files_to.contains(n));
-            if hosts.is_empty() {
-                let why = "no machine may get its .env files (env_files_to)";
-                return say(&format!("robosled: this run stays here: {why}"));
+        // Adversary: a label that may go anywhere, its secret readable by whoever else works on that
+        // machine. Anchor: the configuration directory, which no repository writes.
+        let gets = |n: &PoolName| !sends || pool.env_files_to.contains(n);
+        let nobody = !hosts.iter().any(|(n, _)| gets(n));
+        if !nobody {
+            for (n, _) in hosts.iter().filter(|(n, _)| !gets(n)) {
+                kept.decline(n.as_str(), "may not get .env files (env_files_to)".into());
             }
+            hosts.retain(|(n, _)| gets(n));
         }
         let dir = std::env::current_dir().ok()?;
         let (repo, subdir) = match repo_id(&dir) {
@@ -420,11 +447,11 @@ impl<'a> Pool<'a> {
             Err(e) => return say(&format!("robosled: this run stays here: {}", e.0)),
         };
         let entry = &asked.entry;
-        if let Some(n) = opts.needs_env.iter().find(|n| !entry.env.contains(n)) {
-            return say(&format!(
-                "robosled: this run stays here: {n} does not travel (env in needs.toml)"
-            ));
-        }
+        let bound = opts.needs_env.iter().find(|n| !entry.env.contains(n));
+        let bound = bound.map(|n| format!("{n} does not travel (env in needs.toml)"));
+        // With this, or the above, nobody is asked.
+        let nobody = nobody.then(|| "no machine may get its .env files (env_files_to)".into());
+        let bound = bound.or(nobody);
         // One that is not UTF-8 cannot travel, as an argv that is not.
         let env = entry.env.iter().map(|n| match std::env::var_os(n) {
             Some(value) => Some((n.clone(), Some(value.into_string().ok()?))),
@@ -469,57 +496,72 @@ impl<'a> Pool<'a> {
             staging: Vec::new(),
             fresh_stages: Vec::new(),
             first_arrival: None,
+            id: None,
             w_here: None,
             d_here: Some(asked.request.typical_s).filter(|&s| s > 0),
             again: BTreeMap::new(),
             look: None,
-            goes: None,
+            leaves: None,
+            bound,
             corner: paths.state_dir.join("pool"),
             order: None,
             env_files,
         })
     }
 
-    /// Whether the tree may go, once a look at it has ended, which begins at a waiting line and not
-    /// `again`, between two; why not is said once.
-    /// The wait steps on meanwhile, so `--timeout` and signals end it as ever.
-    fn goes(&mut self, again: bool) -> bool {
-        if self.goes.is_some() || again {
-            return self.goes == Some(true);
+    /// Whether the run may leave, and why not: a variable that does not travel, or what a look at
+    /// the tree finds. It begins with the first call and is `None` until it has ended: the caller
+    /// goes on meanwhile, so `--timeout` and signals end the run as ever.
+    fn may_leave(&mut self) -> Option<&Result<(), String>> {
+        if self.leaves.is_none() {
+            let (corner, bound, files) = (&self.corner, &self.bound, &self.env_files);
+            let look = self.look.get_or_insert_with(|| {
+                let (corner, bound, files) = (corner.clone(), bound.clone(), files.clone());
+                std::thread::spawn(move || {
+                    bound.map_or(Ok(()), Err)?;
+                    let dir = std::env::current_dir().map_err(|e| e.to_string())?;
+                    snapshot(&dir, &corner, files.as_deref()).map(drop)
+                })
+            });
+            if !look.is_finished() {
+                return None;
+            }
+            let ended = self.look.take().map(JoinHandle::join);
+            let ended = ended.and_then(Result::ok);
+            self.leaves = Some(ended.unwrap_or_else(|| Err(UNMADE.into())));
         }
-        let corner = &self.corner;
-        let look = self.look.get_or_insert_with(|| {
-            let (corner, env_files) = (corner.clone(), self.env_files.clone());
-            std::thread::spawn(move || {
-                let dir = std::env::current_dir().map_err(|e| e.to_string())?;
-                snapshot(&dir, &corner, env_files.as_deref()).map(drop)
-            })
-        });
-        if !look.is_finished() {
+        self.leaves.as_ref()
+    }
+
+    /// [`Pool::may_leave`] for a run that waits here too, asked first at a waiting line and not
+    /// `again`, between two; why not is said once.
+    fn goes(&mut self, again: bool) -> bool {
+        let known = self.leaves.is_some();
+        if again && !known {
             return false;
         }
-        let why = match self.look.take().map(JoinHandle::join) {
-            Some(Ok(Ok(()))) => None,
-            Some(Ok(Err(why))) => Some(why),
-            _ => Some(UNMADE.into()),
-        };
-        if let Some(why) = &why {
-            say::<()>(&format!("robosled: this run stays here: {why}"));
+        match self.may_leave() {
+            Some(Err(why)) if !known => {
+                say::<()>(&format!("robosled: this run stays here: {why}"));
+                false
+            }
+            leaves => matches!(leaves, Some(Ok(()))),
         }
-        *self.goes.insert(why.is_none())
     }
 
     /// Opens a session to each host without one that has not declined and is not backed off;
-    /// with `again`, only to a host whose early `ready` the confirm test would now pass.
-    fn offer(&mut self, now: Instant, again: bool) {
+    /// with `again`, only to a host whose early `ready` the confirm test would now pass. Returns those
+    /// whose ssh did not start, backed off from.
+    fn offer(&mut self, now: Instant, again: bool) -> Vec<String> {
         if !self.goes(again) {
-            return;
+            return Vec::new();
         }
+        let mut unstarted = Vec::new();
         self.ask_order();
         for (name, host) in self.hosts.clone() {
             let name = name.as_str().to_owned();
             let backed_off = self.kept.backoff.get(&name).is_some_and(|b| now < b.0);
-            let declined = self.kept.declined.contains(&name);
+            let declined = self.kept.declined.contains_key(&name);
             let due = self.again.get(&name).is_some_and(|&at| now >= at);
             if self.sessions.contains_key(&name) || declined || backed_off || (again && !due) {
                 continue;
@@ -530,9 +572,13 @@ impl<'a> Pool<'a> {
                     self.sessions.insert(name.clone(), s);
                     self.fresh.push(name);
                 }
-                Err(_) => self.kept.back_off(&name, now),
+                Err(_) => {
+                    self.kept.back_off(&name, now);
+                    unstarted.push(name);
+                }
             }
         }
+        unstarted
     }
 
     /// Starts ssh to `host` with the request queued, its age counted from the first arrival.
@@ -596,9 +642,8 @@ impl<'a> Pool<'a> {
         }
     }
 
-    /// Each session's turn: one that failed is closed and backed off from; one declined is closed
-    /// and never offered again by this run, its reason said once.
-    fn serve(&mut self, now: Instant) {
+    /// Each session's turn: those that failed or were declined are taken out and returned.
+    fn turns(&mut self, now: Instant) -> Vec<(String, Session, Turn)> {
         let mut done = Vec::new();
         for (name, s) in &mut self.sessions {
             match s.turn(now) {
@@ -607,12 +652,19 @@ impl<'a> Pool<'a> {
                 turn => done.push((name.clone(), turn)),
             }
         }
-        for (name, turn) in done {
-            self.sessions.remove(&name);
+        let done = done.into_iter();
+        done.filter_map(|(name, turn)| self.sessions.remove(&name).map(|s| (name, s, turn)))
+            .collect()
+    }
+
+    /// Each session's turn: one that failed is backed off from; one declined is never offered again
+    /// by this run, its reason said once.
+    fn serve(&mut self, now: Instant) {
+        for (name, _, turn) in self.turns(now) {
             if let Turn::Declined(why) = turn {
                 // Peer to home, a caller bug there and no adversary: its text is escaped.
                 say::<()>(&format!("robosled: waiting here; {name}: {why}"));
-                self.kept.declined.insert(name);
+                self.kept.decline(&name, why);
             } else {
                 self.kept.back_off(&name, now);
             }
@@ -744,6 +796,7 @@ impl Around for Pool<'_> {
         // A ticket's order key is its arrival.
         let arrival = i64::try_from(name.id.order_key).unwrap_or(i64::MAX);
         self.first_arrival.get_or_insert(WallNs(arrival));
+        self.id = Some(name.id);
     }
 
     /// `wait` drops `Readable` events, which only wake it, so every session is served here.
@@ -778,7 +831,7 @@ impl Around for Pool<'_> {
     /// adversary, races; anchor, this single-threaded wait, which returns the one taken run, withdraws
     /// its ticket before `go` is written, and drops every other session with the pool.
     fn taken(&mut self) -> Option<Taken> {
-        let first_arrival = self.first_arrival?;
+        let (first_arrival, id) = (self.first_arrival?, self.id?);
         let now = Instant::now();
         let asks = self.sessions.iter().map(|(n, s)| (n.clone(), self.ask(s)));
         let asks: Vec<_> = asks.filter_map(|(n, a)| Some((n, a?))).collect();
@@ -813,6 +866,7 @@ impl Around for Pool<'_> {
         // The commit a stage shipped there, once its child ended with 0.
         let staged = self.kept.staged.get(&host).cloned().flatten();
         Some(Taken {
+            id,
             host,
             session,
             first_arrival,

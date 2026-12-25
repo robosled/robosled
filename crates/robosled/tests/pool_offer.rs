@@ -205,7 +205,8 @@ fn beats_every_five_seconds() {
 /// Mutation: write the request blocking, and no refresh comes until the peer reads.
 #[test]
 fn big_request_does_not_block() {
-    let needs = format!("{ANYWHERE}needs = [\"{}\"]\n", "x".repeat(900 << 10));
+    let need = format!(": {}", "x".repeat(100 << 10));
+    let needs = format!("{ANYWHERE}needs = {:?}\n", vec![&need; 9]);
     let h = Home::new("big", ALPHA, &needs, true);
     h.set("alpha", "delay", "3");
     let _run = h.wait("t", &[]);
@@ -216,7 +217,7 @@ fn big_request_does_not_block() {
     assert!(early.is_empty(), "the peer read early");
     let first = h.first("alpha", "stdin");
     let req: serde_json::Value = serde_json::from_str(&h.record("alpha", 0, "req")).unwrap();
-    assert_eq!(req["needs"][0].as_str().map(str::len), Some(900 << 10));
+    assert_eq!(req["needs"], serde_json::json!(vec![need; 9]));
     assert!(first.lines().next().unwrap().ends_with(' '), "{first}");
 }
 

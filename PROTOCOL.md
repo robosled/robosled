@@ -404,8 +404,8 @@ at every admission attempt.
 The needs file is `needs.toml` in the configuration's directory: `<home>/.config/robosled/needs.toml`,
 or `$S/needs.toml` under the override. It says what a labelled request needs, and which labels a
 stop round must spare. No client is required to read it, and none of the protocol's decisions
-depends on it; a client that reads it MUST NOT refuse a run because of it: a file or an entry that
-cannot be read is a notice, and the request goes on without it. It is read through symbolic links,
+depends on it; a client that reads it MUST NOT refuse a run because the file or an entry cannot be
+read: that is a notice, and the request goes on without it. It is read through symbolic links,
 as the real configuration is, and is not checked as in section 4.2, also under the override.
 
 ```toml
@@ -1307,8 +1307,8 @@ requested; that is not an error. On finding it, the owner closes its ticket desc
 is dead at once), removes the ticket, the cancel request, and its order override, start request and marks, if any, in its next section if it can enter one
 (bumping `gen`, section 7.8), and stops: the CLI exits with the refusal code.
 
-> **Implementation note.** The CLI checks `queue/` first and refuses, with a diagnostic that no
-> such ticket is waiting, when there is none.
+> **Implementation note.** The CLI checks `queue/` first, then the runs sent to a peer or asking them
+> (section 25.6), and refuses, with a diagnostic that no such ticket is waiting, when there is none.
 
 ### 13.2 Withdrawal
 
@@ -2346,10 +2346,37 @@ at its top, or with an `.env*` file that would not travel (section 25.5). Such a
 
 At each waiting line (section 22) where its position is at most 8, the run opens one **session** to
 each such peer that has none, has not declined the run and is not backed off. A session that
-cannot start, ends, or has not answered within 15 s is closed, and the peer is skipped for 60 s,
-doubled at each further failure up to 10 min; an answered offer clears that. A peer that
-declines (section 25.3) is not offered the run again, and the run says so once:
-`robosled: waiting here; alpha: missing node`.
+cannot start, ends, has not answered within 15 s, or names in `missing` only checks that gave no
+answer is closed, and the peer is skipped for 60 s, doubled at each further failure up to 10 min; an answered offer
+clears that. A peer that declines (section 25.3) is not offered the run again, and the run says so
+once: `robosled: waiting here; alpha: missing node`.
+
+**Needs.** Each machine checks the label's `needs` (section 5.4) itself: the home before the first
+wait of a run it may offer, a peer when it answers. A program is looked up on `PATH`. The command
+lines run side by side, each as `/bin/sh -c`, in `/`, in a process group of its own, with `/dev/null`
+as its stdin, stdout and stderr. A group is killed after 10 s, or with what
+is left in it when the line ends. Exit 0 passes and 1 to 128 fails; any other end, the 10 s
+included, is **no answer**. Nothing is kept between runs, and the time the home's checks take is not
+counted in `--timeout`.
+
+A failed check on the home sends the run **away**: it takes no place in the home's queue and never
+starts there, `--on-timeout run` and a run handed back included. It is offered to every peer at once,
+and a peer whose proxy is admitted takes it by section 25.5 as if the wait on the home had no end.
+A peer that declines, whose first session ends without an answer, or that does not take the run at
+`go` is not asked again. One that is slow (its offer unanswered for 15 s, or its `missing` naming only checks
+that gave no answer), whose `ssh` cannot start, or lost after it answered is asked again, a session at most every 5 s, until 60 s
+after that began, whatever ends those sessions; a session that answered and lasted 60 s ends the count. The run says
+`robosled: cannot run here: docker info failed; asking alpha, beta` at once and then every 30 s, and
+once of each peer it asks again. When no peer is left, or `--timeout` ends, or it can no longer be
+offered, it is refused with 75, and the line names each peer's reason:
+`robosled: cannot run here: docker info failed; alpha: asleep, unreachable or without Robosled; beta: missing node`.
+A run that may not leave either, for a variable in `--needs-env` or an `.env*` file, is refused so before any
+peer is asked: `robosled: cannot run here: docker info failed; it may not leave: with files that do not travel: .env`.
+One made while the run waits is found at the send, and refuses it then. One lost with its machine asks the
+peers left, `--restart=yes` alone (section 25.5).
+
+No answer on the home is said and not counted: the run waits there as any other, and may be sent as
+any other.
 
 ### 25.2 The session
 
@@ -2395,7 +2422,7 @@ other line (a login shell's output), a marked line of another nonce, and a line 
 
 | `ev` | Keys | Meaning |
 |---|---|---|
-| `offer` | `missing`, `bases`, `prepared`, `prepare_s`, `machine`, `system` | `missing` names each of `needs`, and the program of a command without `/`, that `PATH` does not find; the peer can take the run when it is empty. `bases` are the commits the peer's store of `repo` names in `refs/robosled/last/*`, `prepared` that a free workspace is stamped with `key`; `prepare_s` the longest that `prepare` took of those the stamps of the class's workspaces tell (section 25.7), null when none does; `machine` the peer's short name (the first 12 ASCII letters and digits of its host name up to the first dot, in upper case), null without one; `system` the peer's operating system |
+| `offer` | `missing`, `bases`, `prepared`, `prepare_s`, `machine`, `system` | `missing` names each of `needs` that is not found, fails or gives no answer there (section 25.1), and the program of a command without `/` that `PATH` does not find; the peer can take the run when it is empty. `bases` are the commits the peer's store of `repo` names in `refs/robosled/last/*`, `prepared` that a free workspace is stamped with `key`; `prepare_s` the longest that `prepare` took of those the stamps of the class's workspaces tell (section 25.7), null when none does; `machine` the peer's short name (the first 12 ASCII letters and digits of its host name up to the first dot, in upper case), null without one; `system` the peer's operating system |
 | `queued` | `exp_s` | the proxy waits; its expected wait in seconds, null when unknown; at each of its waiting lines |
 | `ready` | `d_s`, `prepared`, `forced` | the proxy is admitted and holds its reservation; `d_s` the label's typical run time there, `forced` for a `robosled start` there |
 | `withdrawn` | `why` | `protocol` (another `pool`), `invalid` (a request outside section 25.2's rules, an empty `argv`, or a `label` `robosled run` would refuse), `system` (a request for another one), `state`, or the name of the proxy's refusal (section 25.4) |
@@ -2465,13 +2492,14 @@ letter case. The report names what so differs there from the tree here: those un
 deleted since they were staged, and an untracked repository inside the tree. It names no ignored file, and
 no file whose changes git was told not to look at (`skip-worktree`, `assume-unchanged`), which goes as staged.
 
-A tree with an `.env*` file or directory, in any letter case, that is not in `HEAD` as it is here (untracked,
-ignored, edited, or staged alone) makes no snapshot: the run stays here and says which, unless its label has `env_files` (section 25.9). A directory ignored
-as a whole is not looked into. The home makes one snapshot in the background when the run's first waiting line
-would open a session, and opens none before it is there; the one at `go` looks again. The **pack** is
-`git pack-objects --revs --thin` of the snapshot less the bases this repository has: the whole
-history at a repository's first send, 0 bytes when the snapshot is a base. The home writes
-`go <commit> <n> <m>`, the pack's `n` bytes and the `m` bytes of section 25.9, 0 without any.
+A tree with an `.env*` file or directory, in any letter case, that is not in `HEAD` as it is here
+(untracked, ignored, edited, or staged alone) makes no snapshot: the run stays here and says which,
+unless its label has `env_files` (section 25.9). A directory ignored as a whole is not looked into.
+The home makes one snapshot in the background when the run's first waiting line would open a
+session, and opens none before it is there; the one at `go` looks again. The **pack** is `git
+pack-objects --revs --thin` of the snapshot less the bases this repository has: the whole history at
+a repository's first send, 0 bytes when the snapshot is a base. The home writes `go <commit> <n>
+<m>`, the pack's `n` bytes and the `m` bytes of section 25.9, 0 without any.
 
 `pool-serve` reads exactly `n` bytes, indexes them (`index-pack --fix-thin`, none for 0), points
 `refs/robosled/last/<caller>` at the commit, which refuses one the store lacks, checks a workspace
@@ -2498,7 +2526,7 @@ its second and third part only when they name something. After the pack's last b
 `; <n> MB sent: untracked files travel unless ignored` before the parenthesis closes when the pack
 is over 50,000,000 bytes, and a line for each 69. A failure before that byte, its snapshot or pack failing here included, and `refused`
 put the run back in its queue at its first arrival, in the same attempt and under the same
-`--timeout` end, with the peer backed off as in section 25.1. After that byte a run
+`--timeout` end, with the peer backed off as in section 25.1; a run sent away asks the peers left. After that byte a run
 that a stop round may restart, `--restart=yes` without the label's `no_restart`, goes back in the same
 way when the peer is lost, but is not offered to it again, and says so. After `lost=lease` and `lost=worker`
 its command has ended there. Without a trailer the home first waits 40 s of wall clock, the lease, the
@@ -2515,6 +2543,14 @@ group in `pgid`, and SIGKILL to both 5 s later, the group whether or not its lea
 `go` it says nothing more; after it the trailer is `lost=lease`. A proxy that dies by a signal
 after `go` has its group ended the same way. After `go`, a home that is stopped, asleep or blocked
 for 30 s on output its caller does not read loses its run so.
+
+A run sent, from the grant on, or asking away has a file in the home's `pool/away/`, named by the id of the
+ticket it had, or by one of the same form (section 7.1). `robosled cancel` renames that file to `<id>.cancel`;
+the run looks for it each second. Asking, or before the pack's last byte, it closes its sessions. After that byte it closes the
+session's stdin, which ends the lease, and waits up to 10 s for the peer's trailer; without one it says that
+the peer did not confirm, and so does one cancelled in the 40 s after a lost peer (section 25.5). It then exits as a cancelled waiting run does (section 13.1) and never waits again; a command
+that has ended meanwhile keeps its own exit. A cancel published in the very step in which a waiting run is
+taken is lost with its ticket; the run is listed at once, and another cancel reaches it.
 
 ### 25.7 Staging and `prepare`
 
@@ -2562,7 +2598,7 @@ pool/ws/<repo>/<class>-<n>.lock, .tmp/, .stamp
 pool/run/<id>/                a session's: .lock, held while it lives; pgid, verdict, prepare,
                               key, stamp, prepare-failed; files/, tree, ws-1 (25.9)
 pool/out/                     the home's index copies and unlinked packs
-pool/away/<pid>-<seq>         the home's runs sent and not back, each locked while it lives
+pool/away/<id>[.cancel]       the home's runs sent and not back or asking, each locked while it lives
 ```
 
 A session takes, of the class's free workspaces, the lowest-numbered of the first kind there is:
@@ -2581,10 +2617,11 @@ only as `HEAD` has it. One whose index or work tree differs from `HEAD` (staged,
 keeps the run here, named or not. An untracked or ignored one goes apart when it is named; one that
 is not named stays, and the report names it.
 
-With names in the list the run is offered only to hosts of `env_files_to`; without one it stays here
-and says so. The adversary is a label that may go anywhere, taking a secret to a machine where
-others work; the anchor is the home's configuration directory, which no repository writes. A peer
-gives no consent of its own: the home's login runs anything there.
+With names in the list the run is offered only to hosts of `env_files_to`; another is named with
+that reason where a run says who cannot take it, and without any the run may not leave (section
+25.1). The adversary is a label that may go anywhere, taking a secret to a machine where others
+work; the anchor is the home's configuration directory, which no repository writes. A peer gives no
+consent of its own: the home's login runs anything there.
 
 The home reads the named files with each snapshot: regular files of UTF-8 text, 64 KiB in all, no
 part of the path a symbolic link; otherwise the run stays here and says which file. One that is not
@@ -2597,10 +2634,10 @@ run that was lost: `went there for the run: .env.test`, `went there: .env.test`.
 has a random name and is given to no other run. It leaves the files in `files/` beside it, for the
 owner only. The go wrapper runs `prepare`, once even when the command is restarted, and then unpacks
 them into the tree with `tar`, which replaces what has their name and follows no link; when it
-cannot, the run is lost as by a failed `prepare`.
+cannot, it says so, the command does not start, and the run ends as `refused`.
 
 The run directory is deleted before the trailer, however the run ends: folders the command closed
-are opened, and no link is followed. A failure is a line on stderr, and the next session there, of
-any repository, deletes what is left before it answers, as it does after a crash of the peer or of
-`pool-serve`. A command that outlives its `pool-serve` can make its folder again; a run directory
-without a lock is deleted once it is a minute old.
+are opened, and no link is followed. A failure is a line on stderr. The next session there, of any
+repository, tries again before it answers, as it does after a crash of the peer or of `pool-serve`.
+A command that outlives its `pool-serve` can make its folder again; a run directory without a lock
+is deleted once it is a minute old.

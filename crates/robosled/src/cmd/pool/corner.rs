@@ -250,15 +250,25 @@ impl Corner {
     }
 }
 
-/// Deletes the run directory `run`, with a workspace in it, a folder that its command closed too. No link
-/// is followed, and the lock goes last: the next session finds what is left, and tries again.
+/// Deletes the run directory `run` with all that is in it, a folder that its command closed too. No
+/// link in it is followed, and the lock goes last: the next session finds what is left, and tries again.
 pub fn clear(run: &Path) -> io::Result<()> {
-    for part in ["files", "ws-1", "ws-1.tmp"].map(|part| run.join(part)) {
-        if gone(fs::remove_dir_all(&part)).is_err() {
-            open_up(&part);
-            gone(fs::remove_dir_all(&part))?;
+    let mut left = Ok(());
+    for entry in fs::read_dir(run).into_iter().flatten().flatten() {
+        let (part, dir) = (entry.path(), entry.file_type()?.is_dir());
+        if entry.file_name() == ".lock" {
+            continue;
         }
+        let gone = match dir {
+            true => gone(fs::remove_dir_all(&part)).or_else(|_| {
+                open_up(&part);
+                gone(fs::remove_dir_all(&part))
+            }),
+            false => gone(fs::remove_file(&part)),
+        };
+        left = left.and(gone);
     }
+    left?;
     gone(fs::remove_dir_all(run))
 }
 

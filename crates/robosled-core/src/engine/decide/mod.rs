@@ -90,8 +90,8 @@ pub enum Decision {
 ///   a live ticket without a typical run time, and no container request, waits behind it. Any
 ///   other waiter enters the section and decides again there; what this call returns for it is
 ///   the attempt on this snapshot, and changes nothing of the history beyond the election;
-/// - inside the section, the attempt, which starts no pass: an absence since the election counts
-///   as time watched;
+/// - inside the section, the attempt, which starts no pass; an absence since the election does not
+///   count as time watched;
 /// - step 1c: a quiet hold holds every request back;
 /// - steps 2 to 4: with a hold live and the headroom known, a request over the room waits; a
 ///   container request's room leaves the holds out; with none, a headroom known and below the
@@ -266,14 +266,15 @@ fn over(need: u64, room: i64) -> bool {
 
 /// The re-election: the first ticket `ahead`, from the front, that is neither dead nor STALLED
 /// for this observer at `now`, observing each live one it has seen before; one it has never
-/// observed, such as one published after its election, counts as live. `read` hears of each
-/// ticket it reads.
+/// observed, such as one published after its election, counts as live. The observer's absence
+/// since its election is left out first. `read` hears of each ticket it reads.
 fn reelect<'a>(
     ahead: &'a [TicketView],
     h: &mut History,
     now: MonoNs,
     read: &mut dyn FnMut(usize, bool),
 ) -> Option<&'a TicketView> {
+    h.leave_out_absence(now);
     let mut i = 0;
     ahead.iter().find(|t| {
         let (k, dead) = (key(t.name.id), t.position == 0);
@@ -317,7 +318,7 @@ fn passes(
 /// Whether the waiter may go out of turn ahead of `head`: the head does not fit `room`; the
 /// kernel's pressure is normal; every live hold's body parses and none arrived at or after the
 /// head's effective order key, so no other run is out of turn; and the waiter's typical run time
-/// is at most the time it has watched the head, its absences before its last pass excluded, or
+/// is at most the time it has watched the head, its own absences excluded, or
 /// `calm`, the calm a restart head still needs when its expected wait is unknown, if longer.
 fn out_of_turn(
     snap: &Snapshot,

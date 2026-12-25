@@ -2,23 +2,19 @@
 
 use std::time::Duration;
 
-use crate::config::Settings;
 use crate::engine::Engine;
 use crate::engine::errors::Refusal;
+use crate::store::settings::Change;
 
 impl Engine {
-    /// Changes this machine's settings by `f` in the section, entered within `bound`; a key set
+    /// Makes `change` to this machine's settings in the section, entered within `bound`; a key set
     /// holds until it is set again or cleared (`watch config`), and every reader
     /// reads them through `Engine::config`. It bumps no `gen`. A section held for the whole bound
     /// and another format refuse, having written nothing.
-    pub fn update_settings(
-        &self,
-        f: impl FnOnce(&mut Settings),
-        bound: Duration,
-    ) -> Result<(), Refusal> {
+    pub fn update_settings(&self, change: Change, bound: Duration) -> Result<(), Refusal> {
         let sec = self.store().enter(bound)?;
         sec.reconcile()?;
-        Ok(sec.update_settings(f)?)
+        Ok(sec.update_settings(change)?)
     }
 }
 
@@ -53,19 +49,18 @@ mod tests {
             .into_iter()
             .chain([(Some(Observe), Observe), (Some(Enforce), Enforce)])
         {
-            let set_mode = |s: &mut Settings| s.watch_mode = set;
-            e.update_settings(set_mode, WAIT)
+            e.update_settings(Change::WatchMode(set), WAIT)
                 .map_err(|r| r.text())
                 .unwrap();
             assert_eq!(mode(), Ok(want), "{set:?}");
         }
         assert_eq!(ok(e.store().r#gen()).n, generation.n);
         let sec = entered(e.store().enter(WAIT));
-        let held = e.update_settings(|s| s.watch_mode = Some(Observe), Duration::ZERO);
+        let held = e.update_settings(Change::WatchMode(Some(Observe)), Duration::ZERO);
         assert!(matches!(held, Err(Refusal::SectionHeld)));
         drop(sec);
         std::fs::write(s.state().join("FORMAT"), Format { n: 9 }.encode()).unwrap();
-        let other = e.update_settings(|s| s.watch_mode = None, WAIT);
+        let other = e.update_settings(Change::WatchMode(None), WAIT);
         assert!(matches!(other, Err(Refusal::OtherFormat(9))));
         assert_eq!(mode(), Ok(Enforce));
     }

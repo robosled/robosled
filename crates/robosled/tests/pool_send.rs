@@ -442,6 +442,61 @@ fn sigint_ends_remote_group() {
     within(Duration::from_secs(7), "the group's end", gone);
 }
 
+/// `cancel` by the id that `status` shows ends a repeatable run here, as it ends a waiting one, and
+/// its group there, and the run does not come back; one that is still being packed is not sent, and
+/// one whose machine is lost does not wait for its copy there. Mutations: do not close the session's
+/// stdin; put a cancelled run back in the queue; look for the cancel only once the run is sent; wait
+/// for the copy to its end.
+#[test]
+fn cancel_ends_a_sent_run() {
+    let (h, _peer) = sent("send-cancel", ANYWHERE, "");
+    let run = shell(&h, "sleep 60 & echo $$ $! >> \"$0\"; wait", "pids");
+    let pids = || std::fs::read_to_string(h.marker("pids").0).unwrap_or_default();
+    until("the command's pids", || pids().contains(' '));
+    cancel(&h, &run);
+    assert!(
+        !run.stderr().contains("did not confirm"),
+        "{}",
+        run.stderr()
+    );
+    let gone = || pids().split_whitespace().all(|p| !kill("-0", p));
+    within(Duration::from_secs(1), "the group's end", gone);
+    assert_eq!(pids().lines().count(), 1);
+
+    slow_git(&h, "sleep 3");
+    let run = shell(&h, "echo >> \"$0\"", "ran");
+    until("the pack", || shown(&h).1[0]["id"].is_string());
+    cancel(&h, &run);
+    assert_eq!((h.marker("ran").1, gos(&h)), (0, 1));
+
+    let run = h.wait(
+        "t",
+        &[&OLD[..], &["--", "/bin/sh", "-c", "echo started; sleep 2"]].concat(),
+    );
+    until("started", || stdout(&run).starts_with("started"));
+    let n = h.sessions(Some("alpha")) - 1;
+    assert!(kill("-KILL", &h.record("alpha", n, "serve")));
+    until("the wait", || {
+        run.stderr().contains("; waiting 40 s for its copy")
+    });
+    cancel(&h, &run);
+    let line = "\nrobosled: alpha did not confirm the cancel; it may still be running there";
+    assert!(run.stderr().contains(line), "{}", run.stderr());
+}
+
+/// Cancels the one sent run, `run`, which then ends as a waiting run does.
+fn cancel(h: &Home, run: &home::Run) {
+    let id = shown(h).1[0]["id"].as_str().unwrap().to_owned();
+    let out = h.s.command().args(["cancel", "--", &id]).output().unwrap();
+    let said = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(out.status.success(), "{said}");
+    assert_eq!(run.exited(BOUND), Some(75), "{}", run.stderr());
+    let line = "\nrobosled: the request was cancelled\n";
+    assert!(run.stderr().ends_with(line), "{}", run.stderr());
+    let away = std::fs::read_dir(h.s.state().join("pool/away")).unwrap();
+    assert_eq!((away.count(), h.tickets().len()), (0, 0));
+}
+
 /// The sent run stopped while the peer's wall clock moves 31 s, then continued: 69 and the lease's
 /// line.
 #[test]
@@ -648,11 +703,13 @@ fn status_lists_sent_while_running() {
     until("started", || stdout(&run).starts_with("started"));
     let (text, sent) = shown(&h);
     let line = text.lines().find(|l| l.starts_with("sent: "));
-    assert!(line.is_some_and(|l| l.starts_with("sent: t to alpha (") && l.ends_with("s)")));
+    assert!(line.is_some_and(|l| l.starts_with("sent: t to alpha (")));
     let now = i64::try_from(std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos()).unwrap();
     let since = sent[0]["since_ns"].as_i64().unwrap_or(0);
     assert!(now - 60_000_000_000 < since && since <= now, "{sent}");
-    let want = serde_json::json!([{"label": "t", "host": "alpha", "since_ns": since}]);
+    let id = sent[0]["id"].as_str().unwrap_or("");
+    assert!(line.is_some_and(|l| l.ends_with(id)), "{line:?}");
+    let want = serde_json::json!([{"id": id, "label": "t", "host": "alpha", "since_ns": since}]);
     assert_eq!(sent, want);
     assert_eq!(run.finish(), 0, "{}", run.stderr());
     let (text, sent) = shown(&h);
@@ -745,23 +802,27 @@ fn leaves_nothing(h: &Home, peer: &Scratch, run: &home::Run) {
     assert!(![run.stderr(), stdout(run)].concat().contains(SECRET));
 }
 
-/// The arguments of the process `root` and of all it started.
-fn args_under(root: u32) -> String {
+/// The arguments of the processes that `root` started, all of them; `None` when `ps` gives a name alone,
+/// in parentheses, for one, as it does now and then on macOS.
+fn args_under(root: u32) -> Option<String> {
     let all = sh("ps -axo pid=,ppid=,args=");
     let mut tree = vec![root.to_string()];
     let mut args = String::new();
     // A child may be listed before its parent.
     for _ in 0..12 {
         for line in all.lines() {
-            let mut words = line.split_whitespace().map(String::from);
-            let (pid, parent) = (words.next().unwrap(), words.next().unwrap());
+            let words: Vec<_> = line.split_whitespace().collect();
+            let (pid, parent) = (words[0].to_owned(), words[1].to_owned());
             if tree.contains(&parent) && !tree.contains(&pid) {
+                if words.len() < 3 || words[2].starts_with('(') {
+                    return None;
+                }
                 tree.push(pid);
                 args += line;
             }
         }
     }
-    args
+    Some(args)
 }
 
 /// The command there finds the named files, for the owner only, and `prepare` does not. Whatever ends
@@ -773,17 +834,25 @@ fn args_under(root: u32) -> String {
 #[test]
 fn env_files_reach_the_command_and_go() {
     let (h, peer) = with_env_files("send-env-files", "! ls .env.test && ! ls web/.env");
-    let build = "mkdir -p out/ro; cp .env.test out/ro/built; chmod 555 out/ro; echo started";
+    let build =
+        "for d in out/ro ../beside/ro; do mkdir -p $d; cp .env.test $d/built; chmod 555 $d; done
+        echo started";
     let script = "ls -l .env.test web/.env | cut -c1-10 > \"$0\"; cat .env.test web/.env >> \"$0\"
         ls .env.none;";
-    let run = shell(&h, &format!("{script} {build}; sleep 1; exit 3"), "got");
+    let run = shell(
+        &h,
+        &format!("{script} {build}; until [ -e \"$0.seen\" ]; do sleep 0.2; done; exit 3"),
+        "got",
+    );
     let started = |run: &home::Run| until("started", || stdout(run).starts_with("started"));
     started(&run);
-    let args = args_under(run.child.borrow().id());
-    assert!(
-        args.contains("pool-serve") && !args.contains(SECRET),
-        "{args}"
-    );
+    let mut args = String::new();
+    until("the arguments of all its processes", || {
+        args = args_under(run.child.borrow().id()).unwrap_or_default();
+        args.contains("pool-serve")
+    });
+    assert!(!args.contains(SECRET), "{args}");
+    std::fs::write(h.marker("got").0 + ".seen", "").unwrap();
     assert_eq!(run.exited(BOUND), Some(3), "{}", run.stderr());
     let got = std::fs::read_to_string(h.marker("got").0).unwrap();
     assert_eq!(got, format!("-rw-------\n-rw-------\n{SECRET}{SECRET}"));
@@ -834,8 +903,9 @@ fn env_files_reach_the_command_and_go() {
 }
 
 /// What `prepare` leaves under a file's name gives way to it, and a folder outside that `prepare` or
-/// the command links into the tree is neither written nor emptied. Mutations: `cp` the files; delete
-/// them by name.
+/// the command links into the tree is neither written nor emptied, on a machine whose `git` has no
+/// templates too. Files that cannot be put there are said, and the command does not start.
+/// Mutations: `cp` the files; delete them by name; start whatever `tar` did, first or second.
 #[test]
 fn env_files_follow_no_link() {
     let out = std::env::temp_dir().join(format!("robosled-env-out-{}", std::process::id()));
@@ -844,6 +914,11 @@ fn env_files_follow_no_link() {
     let link = format!("rm -rf web; ln -s '{}' web", out.display());
     let prepare = format!("echo old > .env.test; {link}");
     let (h, _peer) = with_env_files("send-env-link", &prepare);
+    slow(
+        &h,
+        "init",
+        "set -- -c init.templateDir=ATnone \"$@\"; touch ATinit",
+    );
     let script = format!("ls -l .env.test | cut -c1-10; cat .env.test > \"$0\"; {link}");
     let run = shell(&h, &script, "got");
     assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
@@ -851,4 +926,19 @@ fn env_files_follow_no_link() {
     assert_eq!(std::fs::read_to_string(h.marker("got").0).unwrap(), SECRET);
     assert_eq!(std::fs::read_to_string(out.join(".env")).unwrap(), "kept");
     std::fs::remove_dir_all(out).unwrap();
+    assert!(h.s.0.join("init").exists());
+
+    for (i, prepare) in ["mkdir -p .env.test/x", "rm -r ../files"]
+        .iter()
+        .enumerate()
+    {
+        let (h, _peer) = with_env_files(&format!("send-env-unput-{i}"), prepare);
+        let run = shell(&h, "echo >> \"$0\"", "ran");
+        let line = "robosled: cannot put the .env files there\n";
+        until(line, || run.stderr().contains(line));
+        until("its return", || {
+            run.stderr().contains("alpha did not take the run")
+        });
+        assert_eq!(h.marker("ran").1, 0, "{}", run.stderr());
+    }
 }

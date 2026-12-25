@@ -410,7 +410,7 @@ fn ticket_of(store: &Store, pid: u32) -> TicketId {
 
 /// `start` asks a waiting ticket's run, here one behind the head that would not be elected, to
 /// start now: the run admits itself with a forced hold, and `start` says so with its label and
-/// full need. A ticket that leaves the queue without a forced hold is said so; both exit 0. A
+/// full need. A ticket that leaves the queue without a hold is said so; both exit 0. A
 /// ticket that is not waiting is refused and publishes nothing. Mutation: look for the hold
 /// without a sampler, which lists none, and the started row reads `left the queue`.
 #[test]
@@ -457,8 +457,20 @@ fn a_start_says_how_the_run_answered() {
     assert_eq!(robosled(&s.state(), &["start", &late], &[]), started);
 
     let (left, lock) = ticket(&store, "left", 2);
+    let want = format!(
+        "0 | robosled: ticket {} left the queue and no command of its run is in the budget \
+         (cancelled, withdrawn, finished, or running outside the budget)",
+        left.format()
+    );
+    assert_eq!(start_answered(&s, left, || drop(lock)), want);
+}
+
+/// Starts `id` as the binary, runs `answer` once the request shows, and returns what it said:
+/// `code | stdout`.
+fn start_answered(s: &Scratch, id: TicketId, answer: impl FnOnce()) -> String {
+    let store = s.store();
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_robosled"));
-    cmd.args(["start", &left.format()])
+    cmd.args(["start", &id.format()])
         .env("ROBOSLED_STATE_DIR", s.state());
     let mut asking = cmd
         .stdout(Stdio::piped())
@@ -466,19 +478,55 @@ fn a_start_says_how_the_run_answered() {
         .spawn()
         .unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
-    while !names(&store, Entry::Start).contains(&left.format()) && Instant::now() < deadline {
+    while !names(&store, Entry::Start).contains(&id.format()) && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(10));
     }
-    drop(lock);
+    answer();
     ended(&mut asking, Duration::from_secs(30));
     let out = asking.wait_with_output().unwrap();
     let said = String::from_utf8_lossy(&out.stdout);
-    let want = format!(
-        "robosled: ticket {} left the queue and no forced hold of its run is live (cancelled, \
-         withdrawn, or already finished)\n",
-        left.format()
-    );
-    assert_eq!((out.status.code(), said.as_ref()), (Some(0), want.as_str()));
+    format!("{} | {}", out.status.code().unwrap_or(-1), said.trim_end())
+}
+
+/// A start names the ticket's own attempt, the live hold of its pid and arrival whose command has
+/// not ended: neither another job of that process, nor the hold of an attempt stopped before, which
+/// a descendant keeps live. Mutations: look for a forced hold only; match the pid alone; take a
+/// hold whose command has ended.
+#[test]
+fn a_start_names_the_attempt_the_ticket_became() {
+    let pid = std::process::id();
+    for (forced, want) in [
+        (Some(false), "job started in its turn"),
+        (
+            Some(true),
+            "job started now, out of turn; its full need (128 MiB) still counts",
+        ),
+        (
+            None,
+            "ID left the queue and no command of its run is in the budget",
+        ),
+    ] {
+        let s = Scratch::new("attempt");
+        let store = s.store();
+        let publish = |b: &Hold| store.enter(SECOND).ok().unwrap().publish_hold(b).ok();
+        let mut other = hold_body(pid, 1, true, false);
+        (other.label, other.forced) = (label("other"), true);
+        let mut stopped = hold_body(pid, 1, true, true);
+        stopped.arrival_ns = WallNs(2);
+        let _before = [&other, &stopped].map(|b| publish(b).unwrap());
+        let (id, lock) = ticket(&store, "job", 2);
+        let mut own = None;
+        let got = start_answered(&s, id, || {
+            own = forced.and_then(|forced| {
+                let mut b = hold_body(pid, 3, true, false);
+                (b.arrival_ns, b.forced) = (WallNs(2), forced);
+                publish(&b)
+            });
+            drop(lock);
+        });
+        let want = want.replace("ID", &format!("ticket {}", id.format()));
+        assert!(got.starts_with(&format!("0 | robosled: {want}")), "{got}");
+    }
 }
 
 /// A run that does not answer within 8 s is no refusal: `start` says it asked, exit 0, and the
@@ -501,10 +549,8 @@ fn a_start_that_is_not_answered_exits_0_after_8_s() {
     assert_eq!(names(&store, Entry::Start), [id.format()]);
 }
 
-/// A live hold labelled `job` of `pid` started at `start_ns`, a victim or not (then marked
-/// do-not-stop), its command exited or not, published in `holds/` and live while its lock is
-/// kept; its id as `status` shows it.
-fn hold(store: &Store, pid: u32, start_ns: i64, victim: bool, exited: bool) -> (String, HoldLock) {
+/// The body of a hold labelled `job` of `pid`, started and arrived at `start_ns`.
+fn hold_body(pid: u32, start_ns: i64, victim: bool, exited: bool) -> Hold {
     let name = HoldName::new(
         WallNs(start_ns),
         Pid::new(pid.into()).unwrap(),
@@ -517,7 +563,14 @@ fn hold(store: &Store, pid: u32, start_ns: i64, victim: bool, exited: bool) -> (
         "d_page_wait_ns":0,"normal_share":0,"sampled_ns":0,"victim":{victim},"learned":false,
         "child_exited":{exited}}}"#
     );
-    let body = Hold::decode(body.as_bytes(), &name.unwrap()).unwrap();
+    Hold::decode(body.as_bytes(), &name.unwrap()).unwrap()
+}
+
+/// A live hold labelled `job` of `pid` started at `start_ns`, a victim or not (then marked
+/// do-not-stop), its command exited or not, published in `holds/` and live while its lock is
+/// kept; its id as `status` shows it.
+fn hold(store: &Store, pid: u32, start_ns: i64, victim: bool, exited: bool) -> (String, HoldLock) {
+    let body = hold_body(pid, start_ns, victim, exited);
     let sec = store.enter(SECOND).ok().unwrap();
     let (name, lock) = sec.publish_hold(&body).ok().unwrap();
     let id = hold_id(&name).unwrap();
