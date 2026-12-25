@@ -37,9 +37,6 @@ pub struct Entry {
     pub any_system: bool,
     /// The variables that travel with a sent run.
     pub env: Vec<String>,
-    /// The `.env*` files the command needs, by path from the repository's top; `None` when the
-    /// entry does not say.
-    pub env_files: Option<Vec<String>>,
     /// Run in that machine's workspace when the files of `prepare_key` changed.
     pub prepare: Option<String>,
     pub prepare_key: Vec<String>,
@@ -128,7 +125,9 @@ impl Needs {
             entry.where_ = where_(value).ok_or_else(|| bad("where", want.into()))?;
         }
         if let Some(value) = table.get("needs") {
-            let need = |n: &str| !n.trim().is_empty() && (is_check(n) || !n.contains('/'));
+            // A stray space must not make a command line of a name.
+            let whole = |n: &str| !n.is_empty() && n.trim() == n && !n.contains('\0');
+            let need = |n: &str| whole(n) && (is_check(n) || !n.contains('/'));
             let want = "want a list of program names and command lines";
             entry.needs = strings(value, need).ok_or_else(|| bad("needs", want.into()))?;
         }
@@ -140,12 +139,8 @@ impl Needs {
             };
         }
         if let Some(value) = table.get("env") {
-            let want = "want a list of variable names, none of them PATH or ROBOSLED_*";
+            let want = "want a list of variable names, not PATH, HOME, LD_*, DYLD_* or ROBOSLED_*";
             entry.env = strings(value, variable).ok_or_else(|| bad("env", want.into()))?;
-        }
-        if let Some(value) = table.get("env_files") {
-            let files = strings(value, inside).ok_or_else(|| bad("env_files", INSIDE.into()))?;
-            entry.env_files = Some(files);
         }
         if let Some(value) = table.get("prepare") {
             let line = value.as_str().filter(|s| !s.is_empty());
@@ -160,8 +155,11 @@ impl Needs {
             entry.prepare = Some(line.to_owned());
         }
         if let Some(value) = table.get("prepare_key") {
+            let inside =
+                |p: &str| !p.is_empty() && !p.starts_with('/') && !p.split('/').any(|c| c == "..");
+            let want = "want a list of paths inside the repository";
             entry.prepare_key =
-                strings(value, inside).ok_or_else(|| bad("prepare_key", INSIDE.into()))?;
+                strings(value, inside).ok_or_else(|| bad("prepare_key", want.into()))?;
         }
         Ok(Some(entry))
     }
@@ -188,18 +186,15 @@ fn where_(value: &toml::Value) -> Option<Where> {
     }
 }
 
-const INSIDE: &str = "want a list of paths inside the repository";
-
-fn inside(path: &str) -> bool {
-    !path.is_empty() && !path.starts_with('/') && !path.split('/').any(|c| c == "..")
-}
-
-/// Whether a shell could set a variable of this name, and it may travel: `PATH` and Robosled's own
-/// would change the `robosled run` that starts the command there.
+/// Whether a shell could set a variable of this name, and it may travel: not one that decides there
+/// which programs are found, how they load, or what Robosled itself does.
 fn variable(name: &str) -> bool {
     let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
-    let own = name == "PATH" || name.starts_with("ROBOSLED_");
-    !own && name.starts_with(|c: char| word(c) && !c.is_ascii_digit()) && name.chars().all(word)
+    let there = ["PATH", "HOME"].contains(&name)
+        || ["ROBOSLED_", "LD_", "DYLD_"]
+            .iter()
+            .any(|p| name.starts_with(p));
+    !there && name.starts_with(|c: char| word(c) && !c.is_ascii_digit()) && name.chars().all(word)
 }
 
 /// A list of strings, each of which `ok` takes.
@@ -374,10 +369,10 @@ mem = 1
 
     // The pool keys: `where` is "anywhere", "local", or a list of host names, empty for never;
     // `needs` program names and command lines; `system` "same" or "any"; `env` variable names;
-    // `prepare` a command line; `prepare_key` and `env_files` paths inside the repository, an
-    // empty `env_files` told from none. Mutations: read `where = []` as anywhere → "d" red; accept
-    // a path above the repository → its bad rows red; a name of digits first in `env` → its bad
-    // row red; no check of Robosled's own names → their bad rows red; `env_files = []` as `None` → "d" red.
+    // `prepare` a command line; `prepare_key` paths inside the repository. Mutations: read
+    // `where = []` as anywhere → "d" red; accept a path above the repository in `prepare_key`, a
+    // name with a space after it in `needs`, a name of digits first or one of those that stay in
+    // `env` → its bad row red.
     #[test]
     fn pool_keys() {
         let needs = parse(
@@ -387,7 +382,6 @@ where = "anywhere"
 needs = ["node", "test -d /opt/x"]
 system = "any"
 env = ["E2E_DEVICE", "_x1"]
-env_files = [".env.test", "web/.env"]
 prepare = "npm ci"
 prepare_key = ["package-lock.json", "sub/x.lock"]
 [needs."b"]
@@ -397,7 +391,6 @@ where = "local"
 system = "same"
 [needs."d"]
 where = []
-env_files = []
 "#,
         )
         .unwrap();
@@ -407,7 +400,6 @@ env_files = []
             needs: strings(&["node", "test -d /opt/x"]),
             any_system: true,
             env: strings(&["E2E_DEVICE", "_x1"]),
-            env_files: Some(strings(&[".env.test", "web/.env"])),
             prepare: Some("npm ci".into()),
             prepare_key: strings(&["package-lock.json", "sub/x.lock"]),
             ..Entry::default()
@@ -418,11 +410,7 @@ env_files = []
             ..Entry::default()
         };
         let got = ["a", "b", "c", "d"].map(|n| needs.lookup(&label(n)).unwrap().unwrap());
-        let d = Entry {
-            env_files: Some(vec![]),
-            ..Entry::default()
-        };
-        assert_eq!(got, [a, b, Entry::default(), d]);
+        assert_eq!(got, [a, b, Entry::default(), Entry::default()]);
         for key in [
             r#"where = "somewhere""#,
             "where = 1",
@@ -433,6 +421,8 @@ env_files = []
             r#"needs = [""]"#,
             r#"needs = ["bin/node"]"#,
             r#"needs = [" "]"#,
+            r#"needs = ["node "]"#,
+            r#"needs = ["a\u0000 b"]"#,
             r#"system = "linux""#,
             "system = true",
             r#"env = "A""#,
@@ -440,10 +430,10 @@ env_files = []
             r#"env = ["A=1"]"#,
             r#"env = [""]"#,
             r#"env = ["PATH"]"#,
+            r#"env = ["HOME"]"#,
+            r#"env = ["LD_PRELOAD"]"#,
+            r#"env = ["DYLD_INSERT_LIBRARIES"]"#,
             r#"env = ["ROBOSLED_STATE_DIR"]"#,
-            r#"env_files = ["../.env"]"#,
-            r#"env_files = ["/x/.env"]"#,
-            "env_files = true",
             "prepare = 1",
             r#"prepare = """#,
             &format!("prepare = \"{}\"", "x".repeat(128 << 10)),
