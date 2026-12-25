@@ -24,11 +24,12 @@ release could change anything, and this file says what it changed.
 
 - A waiting run goes to another machine of the pool as soon as sending it and running it there takes less time
   than waiting here, or, where the wait here is unknown, once it has waited as long as sending takes. It
-  used to wait at least 60 s first. What sending takes is measured: the peer's answer, and its own time for
-  `prepare`.
+  used to wait at least 60 s first. What sending takes is the peer's answer and its own time for
+  `prepare`, both measured; the pack is not counted.
 - Of several machines that would take a run, the first in the machine order of
   [shuntman](https://github.com/shuntman/shuntman) gets it (`shuntman order`).
-- The local record says what was compared when a run was sent, and how long it took (`sent`, `returned`).
+- The local record says what was compared when a run was sent or kept here (`sent`,
+  `declined`), and how a sent one ended and how long it took (`returned`).
 
 ## v1.0.4 (2026-12-24)
 

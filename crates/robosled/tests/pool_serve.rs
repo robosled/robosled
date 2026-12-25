@@ -589,13 +589,18 @@ fn stage(h: &Home, offer: &Value, go: &[u8]) {
     kill("-HUP", &group);
 }
 
-/// The stamps of the peer's workspaces, each as it reads.
+/// The keys of the stamps of the peer's workspaces, each with the seconds `prepare` took behind it.
 fn stamps(h: &Home) -> Vec<String> {
     let dir = std::fs::read_dir(h.s.state().join("pool/ws/examplemac"));
     let paths = dir.into_iter().flatten().flatten().map(|e| e.path());
     let stamps = paths.filter(|p| p.extension().is_some_and(|e| e == "stamp"));
     stamps
-        .map(|p| std::fs::read_to_string(p).unwrap())
+        .map(|p| {
+            let stamp = std::fs::read_to_string(p).unwrap();
+            let (key, took) = stamp.trim_end().split_once(' ').expect(&stamp);
+            assert!(took.parse::<u64>().is_ok(), "{stamp}");
+            key.to_owned()
+        })
         .collect()
 }
 
@@ -608,7 +613,7 @@ fn stage_outlives_home_and_stamps() {
     let prepare = format!("sleep 1; echo >> '{}'", h.marker("prepared").0);
     let offer = prepared(&prepare, KEY, &["true"]);
     stage(&h, &offer, &go(&h, &[("f", "x")]));
-    until("the stamp", || stamps(&h) == [format!("{KEY}\n")]);
+    until("the stamp", || stamps(&h) == [KEY]);
     assert_eq!(h.marker("prepared").1, 1);
 }
 
@@ -620,7 +625,7 @@ fn longest_label_is_staged() {
     let mut offer = prepared("true", KEY, &["true"]);
     offer["label"] = json!(format!("{}{}", "a".repeat(119), "é".repeat(4)));
     stage(&h, &offer, &go(&h, &[("f", "x")]));
-    until("the stamp", || stamps(&h) == [format!("{KEY}\n")]);
+    until("the stamp", || stamps(&h) == [KEY]);
 }
 
 /// A run offered here again, its request a second faster on its way than the first, still waits
@@ -658,7 +663,7 @@ fn staged_workspace_reused_at_go() {
     let repo = pool::Repo(h.repo());
     let commit = repo.snapshot(&[("f", "x")]);
     stage(&h, &offer, &pack(&repo, &commit, &[]));
-    until("the stamp", || stamps(&h) == [format!("{KEY}\n")]);
+    until("the stamp", || stamps(&h) == [KEY]);
     // A lower workspace of the class than the staged one, free and stamped with nothing.
     let ws = h.s.state().join("pool/ws/examplemac");
     let names = std::fs::read_dir(&ws)
@@ -747,7 +752,7 @@ fn stamp_removed_before_prepare() {
         )
     };
     assert_eq!(run(KEY).verdict(), "exit=0");
-    assert_eq!(stamps(&h), [format!("{KEY}\n")]);
+    assert_eq!(stamps(&h), [KEY]);
     std::fs::write(&hang, "").unwrap();
     let b = run(OTHER);
     until("B's prepare", || h.marker("prepared").1 == 2);

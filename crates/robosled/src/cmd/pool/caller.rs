@@ -105,7 +105,7 @@ pub struct Ask {
     pub d_there: Option<u64>,
     /// What sending costs: a question and its answer once more, and a `prepare` still to run there.
     pub ship: Duration,
-    /// Started by hand there, or a run this machine cannot start.
+    /// Started by hand there.
     pub forced: bool,
 }
 
@@ -527,11 +527,11 @@ impl<'a> Pool<'a> {
         }
     }
 
-    /// The predicted taker among the peers that said `queued`, or a `ready` that [`confirm`]
-    /// declines for now (a wait of 0 there) while the wait here is unknown: known and too short to
-    /// send, it ends before a `prepare` there would, when its offer said the run is not `prepared` there and this
-    /// run has not staged it: once per peer per run. A `ready` the confirm test takes is not
-    /// staged: the run goes there and `go` prepares.
+    /// The predicted taker, when its offer said the run is not `prepared` there and this run has not
+    /// staged it: once per peer per run. The peers it is chosen from said `queued`, or a `ready` that
+    /// [`confirm`] declines for now, a wait of 0 there. The latter only while the wait here is
+    /// unknown: a known one that is too short to send ends before a `prepare` there would. A `ready`
+    /// that passes is not staged: the run goes there and `go` prepares.
     pub fn stage_due(&mut self) -> Option<&str> {
         let peers: Vec<_> = (self.sessions.iter())
             .filter_map(|(n, s)| match &s.ready {
@@ -697,6 +697,7 @@ impl Around for Pool<'_> {
                 continue;
             }
             self.sessions.remove(&host);
+            self.inner.declined(&host, &ask);
             // A peer may name a run time past what the clock holds: the next line offers again.
             if let Some(at) = now.checked_add(due_in(&ask)) {
                 self.again.insert(host, at);

@@ -8,8 +8,6 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use robosled_core::runstats;
-use robosled_core::spec::Label;
 use robosled_sys::fs::try_lock_exclusive;
 use robosled_sys::spawn::{Input, Output};
 
@@ -65,14 +63,6 @@ impl Corner {
         Corner {
             dir: state_dir.join("pool"),
         }
-    }
-
-    /// The typical run time of `label` on this machine, from its run log.
-    pub fn typical_s(&self, label: &str) -> Option<u64> {
-        let label = Label::new(label.into()).ok()?;
-        let state = self.dir.parent().filter(|state| state.exists())?;
-        let store = robosled_core::store::Store::open(state).ok()?;
-        runstats::typical_s(&runstats::of(&label, &store.read_runs_of(&label).ok()?))
     }
 
     fn repos(&self) -> PathBuf {
@@ -140,6 +130,18 @@ impl Corner {
             let ws = Workspace::lock(&dir, class, n);
             matches!(ws, Ok(Some(ws)) if ws.stamp_key().as_deref() == Some(key))
         })
+    }
+
+    /// The longest that `prepare` took of those that stamped the workspaces of `class`, in seconds;
+    /// `None` when none says.
+    pub fn prepare_s(&self, repo: &str, class: &str) -> Option<u64> {
+        let dir = self.dir.join("ws").join(repo);
+        let numbers = numbers(&dir, class).unwrap_or_default().into_iter();
+        let took = |n| {
+            let stamp = fs::read_to_string(dir.join(format!("{class}-{n}.stamp"))).ok()?;
+            stamp.split_whitespace().nth(1)?.parse().ok()
+        };
+        numbers.filter_map(took).max()
     }
 
     /// The tips of `refs/robosled/last/*` in the store of `repo`, none when there is no store;

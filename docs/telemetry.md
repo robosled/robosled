@@ -179,8 +179,12 @@ fails writes none of them.
 | `timeout` | `on_timeout`, as on `enqueue` | `--timeout` ran out; a restart's wait never runs outside the budget, whatever this says |
 | `sent` | `host`, the machine's name in `[pool.hosts]`; what was compared: `w_s`, the expected wait here, null when unknown, `ship_s`, what sending was taken to cost, `typical_here_s` and `typical_there_s`, the label's typical run times, and `forced` | another machine of the pool took the run ([`PROTOCOL.md` section 25](../PROTOCOL.md#25-the-pool)); the command runs there, and this machine writes no `ended` for it. When that machine does not take it after all, the run waits here again from a new `enqueue` of the same attempt |
 
-`returned` follows a `sent` whose command ran there: `host`, and `took_s`, the seconds from the grant to
-the end, sending included.
+`returned` follows a `sent` that ended there: `host`; `took_s`, the seconds from the grant to the end, sending
+included; `end`, `exit` for a command that ran to its end, `signal` for a run a signal ended here, `lost` for one
+whose machine or `prepare` failed; and `exit`, the exit code of the run here. Only an `exit` says how long the command takes.
+
+`declined` is written while the run waits, each time a machine has room and the comparison keeps the run here: `host`,
+`w_s`, `ship_s`, `typical_here_s` and `typical_there_s` as on `sent`, and `waited_s`, the time waited since the first arrival.
 
 ### `ended`
 

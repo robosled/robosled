@@ -67,6 +67,8 @@ pub trait Around {
     /// After each step and each line, with the loop the wait sleeps in: the only way a hook
     /// reaches it, since `wait` holds it while the hooks run.
     fn register(&mut self, _events: &mut EventLoop) {}
+    /// When the comparison `_ask` keeps the run here though the peer `_host` has room.
+    fn declined(&mut self, _host: &str, _ask: &Ask) {}
     /// After each step that left the ticket waiting: the peer that took the run, which ends the
     /// wait.
     fn taken(&mut self) -> Option<Taken> {

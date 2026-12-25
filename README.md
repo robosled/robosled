@@ -388,7 +388,9 @@ exports `ROBOSLED_UNBUDGETED`. `--strict` refuses instead. `robosled doctor` nam
 Each machine runs its own Robosled, with its own queue and budget. A **pool** joins their queues
 without a server: a run that waits on one machine also waits in the queue of each other machine it
 may go to, at the place its own arrival gives it, and the first machine that admits it runs it
-when that beats waiting here: when sending it and running it there takes less time than the wait here.
+when that beats waiting here. What is compared is the wait here against the other machine's answer, its `prepare` when
+that is due, and the difference in the command's usual time. Packing and sending the changed files is not counted; the
+first run of a repository sends its whole history.
 A run that finds room here starts here, and nobody is asked. Robosled runs `ssh` for this; nothing listens on a port.
 
 **Opt in** on the machine that starts the runs: name the others in `config.toml` and let a label go

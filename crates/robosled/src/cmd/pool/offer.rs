@@ -3,7 +3,7 @@
 
 use std::ffi::OsStr;
 
-use robosled_core::spec::{Label, MAX_LABEL_BYTES, PoolName};
+use robosled_core::spec::{Label, PoolName};
 use robosled_sys::spawn::{Search, is_executable, resolve};
 
 use super::corner::{Corner, class};
@@ -38,16 +38,9 @@ pub fn answer_offer(req: &OfferRequest, corner: &Corner) -> PeerEvent {
         missing,
         bases,
         prepared,
-        prepare_s: (req.prepare.as_ref())
-            .and_then(|_| corner.typical_s(&prepare_label(&req.label))),
+        prepare_s: corner.prepare_s(&req.repo, &class),
         machine: robosled_sys::host::machine_name(),
     }
-}
-
-/// The label of a stage's `prepare` for runs labelled `label`, cut so that it is one.
-pub fn prepare_label(label: &str) -> String {
-    let kept = label.floor_char_boundary(MAX_LABEL_BYTES - ":prepare".len());
-    format!("{}:prepare", &label[..kept])
 }
 
 /// Whether `name` is found as the spawn primitive finds a program, and is executable.
@@ -140,27 +133,18 @@ mod tests {
             ..offer()
         };
         assert!(!read(&other, &corner).2);
-    }
-
-    /// `prepare_s` is the typical time of the label's `prepare` in the log here, which a stage logs
-    /// under a label of its own. Mutation: read the log of the label itself.
-    #[test]
-    fn prepare_time_is_its_own() {
-        let s = Scratch::new("prepare-time");
-        drop(robosled_core::store::Store::open(&s.state()).ok().unwrap());
-        let run = |label, s| {
-            format!(
-                "{{\"time_ns\":1,\"label\":\"{label}\",\"waited_s\":0,\"ran_s\":{s},\"exit\":0}}\n"
-            )
-        };
-        std::fs::create_dir_all(s.state().join("log")).unwrap();
-        let log = run("unit", 200) + &run("unit:prepare", 13);
-        std::fs::write(s.state().join("log/runs.jsonl"), log).unwrap();
-        let PeerEvent::Offer { prepare_s, .. } = answer_offer(&offer(), &Corner::new(&s.state()))
-        else {
-            panic!("declined");
-        };
-        assert_eq!(prepare_s, Some(13));
+        // What `prepare` took is told for another key too: that is what the next one is like.
+        let answer = answer_offer(&other, &corner);
+        assert!(
+            matches!(
+                answer,
+                PeerEvent::Offer {
+                    prepare_s: Some(3),
+                    ..
+                }
+            ),
+            "{answer:?}"
+        );
     }
 
     /// A caller, subdir, key or label that `robosled run` would not take is `invalid`. Mutation:

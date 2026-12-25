@@ -62,7 +62,7 @@ pub enum PeerEvent {
         missing: Vec<String>,
         bases: Vec<String>,
         prepared: bool,
-        /// How long the label's `prepare` typically takes on this machine, once it has run here.
+        /// How long the label's `prepare` took on this machine, once it has run here.
         prepare_s: Option<u64>,
         /// This machine's short name, for the machine order.
         machine: Option<String>,

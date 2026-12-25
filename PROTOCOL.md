@@ -2387,7 +2387,7 @@ other line (a login shell's output), a marked line of another nonce, and a line 
 
 | `ev` | Keys | Meaning |
 |---|---|---|
-| `offer` | `missing`, `bases`, `prepared`, `prepare_s`, `machine` | `missing` names each of `needs`, and the program of a command without `/`, that `PATH` does not find; the peer can take the run when it is empty. `bases` are the commits the peer's store of `repo` names in `refs/robosled/last/*`, `prepared` that a free workspace is stamped with `key`; `prepare_s` the typical run time there of a stage's `prepare` for the label (section 25.7), null when none is logged; `machine` the peer's short name (the first 12 ASCII letters and digits of its host name up to the first dot, in upper case), null without one |
+| `offer` | `missing`, `bases`, `prepared`, `prepare_s`, `machine` | `missing` names each of `needs`, and the program of a command without `/`, that `PATH` does not find; the peer can take the run when it is empty. `bases` are the commits the peer's store of `repo` names in `refs/robosled/last/*`, `prepared` that a free workspace is stamped with `key`; `prepare_s` the longest that `prepare` took of those the stamps of the class's workspaces tell (section 25.7), null when none does; `machine` the peer's short name (the first 12 ASCII letters and digits of its host name up to the first dot, in upper case), null without one |
 | `queued` | `exp_s` | the proxy waits; its expected wait in seconds, null when unknown; at each of its waiting lines |
 | `ready` | `d_s`, `prepared`, `forced` | the proxy is admitted and holds its reservation; `d_s` the label's typical run time there, `forced` for a `robosled start` there |
 | `withdrawn` | `why` | `protocol` (another `pool`), `invalid` (a request outside section 25.2's rules, an empty `argv`, or a `label` `robosled run` would refuse), `state`, or the name of the proxy's refusal (section 25.4) |
@@ -2442,8 +2442,9 @@ that peer again once it would, or at a later line.
 Peers whose `ready` passes are equally good. The first of them in the **machine order** takes the run, the
 first by name among those the order does not list; while one that comes earlier has said nothing yet but
 its `offer`, or not that, and was asked less than 3 s ago, the home waits for it. The order is the array
-`order.machines` of what `shuntman status --json` prints on the home, whose names are those of `machine`;
-the home runs it once, before its first offer to more than one peer, and no answer within 1 s is no order.
+`order.machines` of what `shuntman status --json` prints on the home, whose names are those of `machine`,
+less the home's own; the home runs it once, before its first offer to more than one peer: the `shuntman` on its `PATH`,
+else, when there is none, the one where its installer puts it. No answer within 1 s is no order.
 Taken, the run's ticket is withdrawn (section 13.2) and every other session closed.
 
 While a thread beats, the home makes a **snapshot** of the working tree: a copy of its index in
@@ -2514,12 +2515,12 @@ robosled run --arrival=<ns> --restart=yes --timeout=30m --label <label>:prepare
 that this and any later proxy of the run wait behind it (`--age=<age_ms>` when no proxy had
 queued); `<label>` is cut so that the whole is at most 128 bytes. Its `--lock` makes it skip when a `go` holds the workspace. The stage wrapper exits 0 when the
 workspace's tree has moved or its stamp has the key; otherwise it removes the stamp, runs `prepare`
-with `"${SHELL:-/bin/sh}" -c` and writes the key into the stamp after exit 0. The staged commit is
+with `"${SHELL:-/bin/sh}" -c` and writes the key and the whole seconds it took into the stamp after exit 0. The staged commit is
 a base at `go`; a run back in its queue forgets it.
 
 A label with `prepare` runs its command through the go wrapper: unless the stamp has the key, it
 removes the stamp and runs `prepare` inside the reservation, writes a failure's status into the run
-directory's `prepare-failed` and exits with it (`lost=prepare`), and stamps after exit 0; then it
+directory's `prepare-failed` and exits with it (`lost=prepare`), and stamps likewise after exit 0; then it
 `exec`s the command. `prepare` is never skipped over a half-made workspace, and `go` never waits
 for a lock. The key is the `git hash-object --stdin` id, in the home's repository, of `<class>\n`
 and the `git hash-object` ids of the `prepare_key` files, so that
