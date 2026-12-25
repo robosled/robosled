@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 
 use super::caller::OFFER_DEADLINE;
 use super::corner::{Corner, RunDir, Want, Workspace, class, clear};
-use super::offer::answer_offer;
+use super::offer::{answer_offer, half_awake};
 use super::wire::{LINE_MAX, OfferRequest, POOL, PeerEvent, Verdict, end_mark, marked, valid_id};
 use crate::cmd::run::signals::SIGTERM;
 use crate::exit::{ExitStatus, Io};
@@ -123,7 +123,7 @@ fn answer(value: Value, corner: &Corner) -> (PeerEvent, Option<OfferRequest>) {
     }
     match serde_json::from_value::<OfferRequest>(value) {
         Err(_) => (withdrawn("invalid"), None),
-        Ok(req) => (answer_offer(&req, corner), Some(req)),
+        Ok(req) => (answer_offer(&req, corner, half_awake), Some(req)),
     }
 }
 

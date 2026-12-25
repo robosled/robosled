@@ -58,6 +58,8 @@ release could change anything, and this file says what it changed.
   which. For a label with `env_files`, even an empty list, an untracked or ignored one no longer does; one
   that is staged, edited or deleted still does.
 - A run goes to a machine of another operating system only when its label says `system = "any"`.
+- A Mac that sleeps and was only woken by `ssh` takes no run: it would fall asleep again in the middle. One
+  that is awake with its lid closed, on an external display, does.
 - A `--restart=yes` run whose machine is lost goes back into the queue here once its command there has
   ended. It ended with 69, and still does when its label has `no_restart = true`.
 - The line `robosled: left on this machine: ...` is gone. The new last line of a sent run names

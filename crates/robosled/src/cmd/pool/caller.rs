@@ -238,6 +238,8 @@ enum Turn {
     Slow(String),
     /// The peer will not take this run, for the reason given.
     Declined(String),
+    /// It says that it sleeps, but for the moment: back off.
+    Asleep,
 }
 
 impl Session {
@@ -283,6 +285,7 @@ impl Session {
                     (self.exp_s, self.arrival, self.queued) = (exp_s, arrival, true);
                 }
                 ready @ PeerEvent::Ready { .. } => self.ready = Some(ready),
+                PeerEvent::Withdrawn { why } if why == "asleep" => return Turn::Asleep,
                 PeerEvent::Withdrawn { why } => {
                     return Turn::Declined(match why.as_str() {
                         "timeout" => NO_ROOM.into(),
