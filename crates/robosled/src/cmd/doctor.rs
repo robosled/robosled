@@ -373,6 +373,9 @@ fn agents(f: &mut Findings) {
         let state = match setup::plugin_state(a, &env) {
             PluginState::Enabled if a.0 == "codex" => format!("installed; {}", setup::CODEX_TRUST),
             PluginState::Enabled => "installed".into(),
+            PluginState::ProjectOnly => {
+                "enabled for this project only, not for the user (robosled setup)".into()
+            }
             PluginState::Absent => "not installed or disabled (robosled setup)".into(),
             PluginState::CouldNotTell(why) => format!("could not tell ({why})"),
         };
@@ -394,13 +397,14 @@ fn pool(f: &mut Findings, paths: &Paths) {
             Err(e) => format!("unreachable ({e})"),
             Ok(c) if c.exit == Exit::Code(127) => "no robosled on its PATH".into(),
             // ssh's own failure, which it names, or a command there ended by a signal, which it
-            // does not; any other status is the far shell's or robosled's.
+            // does not: a line on stderr can be the far shell's. Any other status is that shell's
+            // or robosled's.
             Ok(c) if c.exit == Exit::Code(255) && c.stderr.trim_ascii().is_empty() => {
                 "no answer (ssh exited 255 without a message: the command there may have been \
                  killed)"
                     .into()
             }
-            Ok(c) if c.exit == Exit::Code(255) => format!("unreachable ({})", last_line(&c.stderr)),
+            Ok(c) if c.exit == Exit::Code(255) => format!("no answer (ssh {})", setup::failed(&c)),
             Ok(c) if matches!(c.exit, Exit::Signal(_)) => format!("ssh {}", setup::failed(&c)),
             Ok(c) if c.exit != Exit::Code(0) => {
                 format!("reached, but robosled version {}", setup::failed(&c))
