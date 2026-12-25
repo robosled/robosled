@@ -24,6 +24,24 @@ pub fn hostname() -> Option<String> {
     (got == 0).then(|| String::from_utf8(name.to_vec()).ok())?
 }
 
+/// This machine's short name: the ASCII letters and digits of its host name up to the first dot,
+/// the first 12, in upper case. A Mac's host name is its LocalHostName, as `hostname` there can be
+/// an address the network gave it. `None` when it cannot be read or nothing is left.
+pub fn machine_name() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    let host = crate::host_darwin::local_host_name();
+    #[cfg(target_os = "linux")]
+    let host = hostname();
+    short_name(&host?)
+}
+
+fn short_name(host: &str) -> Option<String> {
+    let first = host.split('.').next().unwrap_or_default();
+    let kept = first.chars().filter(char::is_ascii_alphanumeric).take(12);
+    let name = kept.collect::<String>().to_ascii_uppercase();
+    (!name.is_empty()).then_some(name)
+}
+
 pub struct HostCounters {
     pub decompressions: u64,
     pub swapins: u64,
@@ -79,4 +97,24 @@ pub struct VmParts {
     pub speculative_kib: u64,
     pub purgeable_kib: u64,
     pub external_kib: u64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::short_name;
+
+    // Mutations: cutting to 12 before the filter gives "MYMACBOOK"; dropping the split at the dot
+    // reddens "pc.example.org"; dropping the empty check gives Some("") for "---".
+    #[test]
+    fn a_short_name_is_12_letters_and_digits() {
+        for (host, want) in [
+            ("My-Mac-Book-Pro-2", Some("MYMACBOOKPRO")),
+            ("pc.example.org", Some("PC")),
+            ("b\u{fc}ro-7", Some("BRO7")),
+            ("---", None),
+            ("", None),
+        ] {
+            assert_eq!(short_name(host).as_deref(), want, "{host:?}");
+        }
+    }
 }

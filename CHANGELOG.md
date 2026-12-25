@@ -12,6 +12,8 @@ release could change anything, and this file says what it changed.
 
 - `robosled status --json` says how many logical CPUs are available to Robosled on the machine, as the
   optional `cpus`. It is information only: admission does not read it.
+- `robosled status --json` gives the machine's short name, as the optional `machine`: up to 12 letters
+  and digits of its host name, in upper case. It is information only.
 - In a Linux virtual machine Robosled can count the memory its host uses: a program on the host writes
   two figures to `/run/robosled/host-memory`, and while they are at most 3 minutes old the machine's
   memory, the free memory and the reserve are the host's

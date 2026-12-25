@@ -383,6 +383,9 @@ struct Doc<'a> {
     /// Shown only: admission and the watchdog never read it.
     #[serde(skip_serializing_if = "Option::is_none")]
     cpus: Option<usize>,
+    /// Shown only, as `cpus` is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    machine: Option<String>,
     watch: WatchDoc,
     holds: Vec<HoldDoc>,
     tickets: Vec<TicketDoc>,
@@ -616,6 +619,7 @@ fn document(v: &View) -> Doc<'_> {
         section: SectionDoc { holder },
         mem,
         cpus: std::thread::available_parallelism().ok().map(|n| n.get()),
+        machine: robosled_sys::host::machine_name(),
         watch,
         holds: s.holds.iter().map(|h| hold_doc(h, now)).collect(),
         tickets: s.tickets.iter().map(|t| ticket_doc(t, now)).collect(),
