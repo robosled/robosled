@@ -23,8 +23,8 @@ use robosled_sys::spawn::{Child, Exit, Group, Search, SpawnSpec, kill_group};
 use serde_json::{Value, json};
 
 use super::caller::OFFER_DEADLINE;
-use super::corner::{Corner, RunDir, Want, Workspace, class, clear, enter};
-use super::offer::answer_offer;
+use super::corner::{Corner, RunDir, Want, Workspace, class};
+use super::offer::{answer_offer, half_awake};
 use super::wire::{LINE_MAX, OfferRequest, POOL, PeerEvent, Verdict, end_mark, marked, valid_id};
 use crate::cmd::run::signals::SIGTERM;
 use crate::exit::{ExitStatus, Io};
@@ -55,10 +55,12 @@ fi
 fi
 if [ -n "$t" ]; then
   rm -f "$r/prepare"
-  { tar -C "$r/files" -cf - . || : > "$r/verdict"; } | tar -C "$t" -xpf - || : > "$r/verdict"
-  if [ -e "$r/verdict" ] || [ ! -d "$r" ]; then
+  s=$({ { tar -C "$r/files" -cf - .; echo $? >&3; } | tar -C "$t" -xpf - >&2 || echo 1 >&3; } 3>&1)
+  if [ "$s" != 0 ] || [ ! -d "$r" ]; then
+    (: > "$r/verdict") 2>/dev/null
     echo "robosled: cannot put the .env files there" >&2; exit 70
   fi
+  rm -f "$r/verdict"
 fi
 exec "$@""#;
 /// The command of a stage's `prepare`, given the key, the stamp's path and `prepare`, in the tree
@@ -123,7 +125,7 @@ fn answer(value: Value, corner: &Corner) -> (PeerEvent, Option<OfferRequest>) {
     }
     match serde_json::from_value::<OfferRequest>(value) {
         Err(_) => (withdrawn("invalid"), None),
-        Ok(req) => (answer_offer(&req, corner), Some(req)),
+        Ok(req) => (answer_offer(&req, corner, half_awake), Some(req)),
     }
 }
 
@@ -178,7 +180,7 @@ fn offered(
     drop(to);
     let killed = matches!(child.try_reap(), Ok(Some((Exit::Signal(_), _))));
     if lapsed || killed {
-        end_group(&child, &run.path);
+        end_group(&child, &run);
     }
     if lapsed {
         return ExitStatus::Ok;
@@ -186,7 +188,7 @@ fn offered(
     while reports.from.is_some() {
         reports.read(io, nonce, &prepared);
     }
-    let verdict = std::fs::read_to_string(run.path.join("verdict")).unwrap_or_default();
+    let verdict = run.read("verdict").unwrap_or_default();
     let why = verdict.split_whitespace().nth(2).unwrap_or("state");
     say(io, nonce, &withdrawn(why))
 }
@@ -233,6 +235,8 @@ fn env_files(input: &mut Input, n: u64, ws: &Workspace, run: &Path) -> io::Resul
     std::fs::create_dir_all(&info)?;
     std::fs::write(info.join("exclude"), unsaid)?;
     std::fs::write(run.join("tree"), ws.tree.as_os_str().as_bytes())?;
+    // The command has not started until the wrapper removes this: on a full disk it could not say so.
+    std::fs::write(run.join("verdict"), "")?;
     for (name, text) in &files {
         let at = run.join("files").join(name);
         std::fs::create_dir_all(at.parent().unwrap_or(run))?;
@@ -358,15 +362,14 @@ fn went(
     let end = watch(io, nonce, child, (&mut none, &|| false), (input, true));
     let lapsed = !matches!(end, Ok(End::Exited));
     if lapsed || !matches!(child.try_reap(), Ok(Some((Exit::Code(_), _)))) {
-        end_group(child, &run.path);
+        end_group(child, &run);
     }
-    enter(&run.path);
-    let failed = std::fs::read_to_string(run.path.join("prepare-failed")).ok();
+    let failed = run.read("prepare-failed");
     let verdict = match child.try_reap() {
         _ if lapsed => Verdict::LostLease,
         Ok(Some((Exit::Code(n), _))) => match failed {
             Some(failed) => Verdict::LostPrepare(failed.trim().parse().unwrap_or(n)),
-            None if run.path.join("verdict").exists() => Verdict::Refused,
+            None if run.read("verdict").is_some() => Verdict::Refused,
             None => match &ws {
                 Ok((ws, commit)) => Verdict::Exit(n, ws.changed(commit)),
                 Err(_) => Verdict::Refused,
@@ -375,7 +378,7 @@ fn went(
         _ => Verdict::LostWorker,
     };
     drop(ws);
-    if let Err(e) = clear(&run.path) {
+    if let Err(e) = run.clear() {
         let at = run.path.display();
         let _ = io.err(&format!(
             "robosled: pool: cannot delete {at}, its next session tries again: {e}"
@@ -535,10 +538,8 @@ impl Reports {
 /// Ends the proxy and its command's group, named in the run directory: SIGTERM to both, then
 /// SIGKILL to that group `GRACE` later, whether or not its leader or the proxy is gone by then;
 /// the proxy is reaped.
-fn end_group(child: &Child, run: &Path) {
-    // The command may have closed the directory that names its group.
-    enter(run);
-    let pgid = std::fs::read_to_string(run.join("pgid")).ok();
+fn end_group(child: &Child, run: &RunDir) {
+    let pgid = run.read("pgid");
     let group = pgid.and_then(|p| p.trim().parse::<i32>().ok());
     let _ = child.signal(SIGTERM);
     if let Some(group) = group {

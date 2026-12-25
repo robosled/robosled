@@ -46,7 +46,10 @@ goes only when the hook has understood the line up to it. The offer names the va
 `PATH` aside: `A=1 go test ./...` is offered as `A=1 robosled run --restart=yes --needs-env A -- go test ./...`,
 which stays on this machine unless the label's `env` in `needs.toml` names `A`. Only assignments, `export` and
 `cd` are understood: after any other command (`npm ci && ...`, `source x; ...`), in a loop, or on a line with
-`$(...)`, braces or a comment, the offer says `--where local`. A `robosled run` that says neither is refused once.
+`$(...)`, braces or a comment, the offer says `--where local`.
+A command that is already under `robosled run` is refused once too, when the offer for it would have one of the two
+options and it has neither: `npm ci && robosled run --restart=yes -- npm test` is, `robosled run --restart=yes -- npm test`
+is not.
 
 There is nothing to configure: robosled learns how much memory each command needs from its past
 runs.

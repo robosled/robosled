@@ -989,7 +989,9 @@ fn env_files_follow_no_link() {
     std::fs::remove_dir_all(out).unwrap();
     assert!(h.s.0.join("init").exists());
 
-    for (i, prepare) in ["mkdir -p .env.test/x", "rm -r ../files"]
+    // As on a full disk, nothing can be written there any more.
+    let full = "rm -r ../files; chmod 555 ..";
+    for (i, prepare) in ["mkdir -p .env.test/x", "rm -r ../files", full]
         .iter()
         .enumerate()
     {
@@ -1027,10 +1029,11 @@ while (sysread STDIN, my $b, 4096) {
 "#;
     h.script("link", link);
     for signal in [false, true] {
+        let before = h.sessions(Some("alpha"));
         let run = shell(&h, "echo >> \"$0\"", "ran");
         until("the files on their way", || {
             let n = h.sessions(Some("alpha"));
-            n > 0 && h.shim.join(format!("alpha.{}.half", n - 1)).exists()
+            n > before && h.shim.join(format!("alpha.{}.half", n - 1)).exists()
         });
         std::thread::sleep(SETTLE);
         assert_eq!((runs(&peer), &*secrets(&peer)), (1, ""));
@@ -1044,4 +1047,74 @@ while (sysread STDIN, my $b, 4096) {
         leaves_nothing(&h, &peer, &run);
         assert_eq!(h.marker("ran").1, 0);
     }
+}
+
+/// A Mac that `ssh` woke with its lid closed takes no run, and the same Mac in use does. It is no
+/// refusal for good, so the run says nothing of it. Mutations: do not look there; take its answer
+/// for a refusal.
+#[test]
+fn a_half_awake_mac_takes_nothing() {
+    let (h, _peer) = sent("send-half-awake", ANYWHERE, "");
+    // 9 is what a closed Mac said while `ssh` had it awake, 15 one in use.
+    for (bits, code) in [(9, None), (15, Some(0))] {
+        h.capabilities(bits);
+        let before = h.sessions(Some("alpha"));
+        let run = shell(&h, "echo >> \"$0\"", "ran");
+        until("a session", || h.sessions(Some("alpha")) > before);
+        let bound = if code.is_some() { BOUND } else { SETTLE * 3 };
+        assert_eq!(run.exited(bound), code, "{}", run.stderr());
+        assert_eq!(gos(&h), usize::from(code.is_some()));
+        assert!(!run.stderr().contains("waiting here;"), "{}", run.stderr());
+    }
+}
+
+/// A command that puts a link in the place of its session's directory: what the link leads to keeps
+/// its files, at the run's end and, when `pool-serve` is killed there, at the next session's
+/// cleaning; the link goes, and the files that were sent with it. Mutations: list or empty the
+/// directory by its path.
+#[test]
+fn cleaning_follows_no_link() {
+    let out = std::env::temp_dir().join(format!("robosled-clean-out-{}", std::process::id()));
+    std::fs::create_dir_all(out.join("sub")).unwrap();
+    let files = ["kept", "sub/kept", ".lock2"].map(|f| out.join(f));
+    let all_there = || files.iter().all(|f| f.exists());
+    files
+        .iter()
+        .for_each(|f| std::fs::write(f, "kept").unwrap());
+    let (h, peer) = with_env_files("send-clean-link", "true");
+    let runs = peer.state().join("pool/run");
+    let ids = || std::fs::read_dir(&runs).map_or(0, Iterator::count);
+    let swap = format!(
+        "d=$(cd .. && pwd); mv $d $d.aside; ln -s '{}' $d",
+        out.display()
+    );
+
+    let run = once(&h, &swap);
+    assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
+    assert!(all_there());
+    assert!(
+        !runs
+            .read_dir()
+            .unwrap()
+            .flatten()
+            .any(|e| e.path().is_symlink())
+    );
+
+    let run = once(&h, &format!("{swap}; echo started; sleep 3"));
+    until("started", || stdout(&run).starts_with("started"));
+    let n = h.sessions(Some("alpha")) - 1;
+    assert!(kill("-KILL", &h.record("alpha", n, "serve")));
+    assert_eq!(run.exited(BOUND), Some(69), "{}", run.stderr());
+    // As old as a directory without a lock must be to go.
+    let old = format!(
+        "touch -t 202001010000 '{}' '{}'/*",
+        out.display(),
+        runs.display()
+    );
+    sh(&old);
+    let run = once(&h, "true");
+    assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
+    assert!(all_there());
+    assert_eq!((ids(), &*secrets(&peer)), (0, ""));
+    std::fs::remove_dir_all(out).unwrap();
 }

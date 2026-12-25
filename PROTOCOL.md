@@ -764,8 +764,9 @@ as an unknown mode or a `reserve_pct` that is not a whole number up to 100, read
 An invalid configuration stays a state error (section 14) whatever the file says: an override never
 repairs it. Keys match exactly: a key in another case is unknown, and an unknown key is ignored.
 An override has no end time: a file that carries an `until_ns` reads as a standing override until
-it is removed. A rewrite keeps the keys it does not know, and one that leaves no mode and a reserve
-of 0 removes the file. Every reader reads the effective values: the mode both ticks (section 23.1, the
+it is removed. A rewrite keeps the keys it does not know, and a known key it does not set whose value
+it cannot read. One that leaves no `watch_mode` and no `reserve_pct` but 0 removes the file.
+Every reader reads the effective values: the mode both ticks (section 23.1, the
 restart waiter's included, section 12.4), the stop rounds they write (section 23.5) and whatever a
 client reports; the reserve every admission attempt (section 12.1). It is written and removed only inside the section, replaced with a plain `rename`
 (section 11), without a `gen` bump; it is read with no section. The file itself is checked as in
@@ -820,8 +821,9 @@ watchdog's rounds. A quiet mark fails open: a missing mark holds nothing back, a
 the hold's lock.
 
 > **Implementation note.** The CLI's `robosled quiet <id>` and `robosled no-stop <id>` mark a live
-> ticket or hold by the id `status` shows; `--off` removes the mark and, for a ticket admitted
-> meanwhile, the mark of every live hold of its run (the same `pid`, and the ticket's order key as its
+> ticket or hold by the id `status` shows; `quiet` refuses a hold whose command has ended
+> (`child_exited`) and one outside the budget (`need_mib` 0). `--off`
+> removes the mark and, for a ticket admitted meanwhile, the mark of every live hold of its run (the same `pid`, and the ticket's order key as its
 > `arrival_ns`). `status --json` gives every hold's and ticket's `quiet` and `no_stop`.
 
 ## 8. The admission critical section
@@ -1518,7 +1520,7 @@ itself.
 |---|---|
 | child's own | the command ran (`128 + signal` when killed) |
 | 130 | interrupted while waiting (`Ctrl-C`) |
-| 75 | refusal (section 14), including giving up after 3 stops (section 24); `cancel`: the request was not published (no such waiting ticket, an ambiguous label, a state error, a format it does not implement, or the admission section held for longer than its bound); `start`: the request was not published, for the same reasons, while a run that does not answer within the wait is exit 0; `move`: nothing was moved, for the same reasons or because the ticket it is placed by is not waiting; `trim`: no request was written (no such live hold, a hold whose command has exited, no state directory yet, a state error, a format it does not implement, or the admission section held for longer than its bound), while a hold that reserves nothing, which has nothing to lower, and a run that does not answer within the wait are exit 0; `stop`: nothing was sent (no such live hold, a hold that is not `victim` or whose command has exited, a `pid` not known to be its run's process or a process table that cannot be read, a signal that fails because the process exited meanwhile or is not the user's, no state directory yet, a state error, or a format it does not implement); `watch`: the mode was not changed (no state directory yet, a state error, a format it does not implement, or the admission section held for longer than its bound); `memory`: the setting was not changed (a state error, a format it does not implement, or the admission section held for longer than its bound), while a configuration that is invalid after the change is exit 75 too, with the setting kept; `quiet` and `no-stop`: nothing was marked (no live ticket or hold with that id, a state error, a format it does not implement, or the admission section held for longer than its bound), and with `--off` no such mark was found on the id or on a live hold of its ticket's run; `doctor --clear`: the record is kept because `FORMAT` is malformed or names a format it does not implement; `doctor --reset`: nothing is removed because something is live (a hold, a ticket, a client inside the admission section) |
+| 75 | refusal (section 14), including giving up after 3 stops (section 24); `cancel`: the request was not published (no such waiting ticket, an ambiguous label, a state error, a format it does not implement, or the admission section held for longer than its bound); `start`: the request was not published, for the same reasons, while a run that does not answer within the wait is exit 0; `move`: nothing was moved, for the same reasons or because the ticket it is placed by is not waiting; `trim`: no request was written (no such live hold, a hold whose command has exited, no state directory yet, a state error, a format it does not implement, or the admission section held for longer than its bound), while a hold that reserves nothing, which has nothing to lower, and a run that does not answer within the wait are exit 0; `stop`: nothing was sent (no such live hold, a hold that is not `victim` or whose command has exited, a `pid` not known to be its run's process or a process table that cannot be read, a signal that fails because the process exited meanwhile or is not the user's, no state directory yet, a state error, or a format it does not implement); `watch`: the mode was not changed (no state directory yet, a state error, a format it does not implement, or the admission section held for longer than its bound); `memory`: the setting was not changed (a state error, a format it does not implement, or the admission section held for longer than its bound), while a configuration that is invalid after the change is exit 75 too, with the setting kept; `quiet` and `no-stop`: nothing was marked (no live ticket or hold with that id, for `quiet` also a hold whose command has exited or one outside the budget, a state error, a format it does not implement, or the admission section held for longer than its bound), and with `--off` no such mark was found on the id or on a live hold of its ticket's run; `doctor --clear`: the record is kept because `FORMAT` is malformed or names a format it does not implement; `doctor --reset`: nothing is removed because something is live (a hold, a ticket, a client inside the admission section) |
 | 64 | usage error, including `trim --to` with a SIZE above the need the hold asked (no request is written) and `memory` with anything but one whole percent from `0%` to `100%` |
 | 126 / 127 | the command is not executable / not found |
 | 69 | `run`: a run sent to a peer of its pool and lost after its pack's last byte: the session or the peer lost, its lease ended there, robosled there died, or `prepare` failed there; a `--restart=yes` run goes back in the queue instead, but for `prepare` (section 25.5) |
@@ -2425,9 +2427,15 @@ other line (a login shell's output), a marked line of another nonce, and a line 
 | `offer` | `missing`, `bases`, `prepared`, `prepare_s`, `machine`, `system` | `missing` names each of `needs` that is not found, fails or gives no answer there (section 25.1), and the program of a command without `/` that `PATH` does not find; the peer can take the run when it is empty. `bases` are the commits the peer's store of `repo` names in `refs/robosled/last/*`, `prepared` that a free workspace is stamped with `key`; `prepare_s` the longest that `prepare` took of those the stamps of the class's workspaces tell (section 25.7), null when none does; `machine` the peer's short name (the first 12 ASCII letters and digits of its host name up to the first dot, in upper case), null without one; `system` the peer's operating system |
 | `queued` | `exp_s` | the proxy waits; its expected wait in seconds, null when unknown; at each of its waiting lines |
 | `ready` | `d_s`, `prepared`, `forced` | the proxy is admitted and holds its reservation; `d_s` the label's typical run time there, `forced` for a `robosled start` there |
-| `withdrawn` | `why` | `protocol` (another `pool`), `invalid` (a request outside section 25.2's rules, an empty `argv`, or a `label` `robosled run` would refuse), `system` (a request for another one), `state`, or the name of the proxy's refusal (section 25.4) |
+| `withdrawn` | `why` | `protocol` (another `pool`), `invalid` (a request outside section 25.2's rules, an empty `argv`, or a `label` `robosled run` would refuse), `system` (a request for another one), `asleep`, `state`, or the name of the proxy's refusal (section 25.4) |
 
 An `offer` with a `missing` name and a `withdrawn` decline the run: the session ends.
+
+`asleep` is the answer of a Mac whose `ioreg -rd1 -c IOPMrootDomain` has `System Capabilities`
+without the bit 2, graphics. `ssh` wakes a Mac with its lid closed in this way, and it falls asleep
+again soon, in the middle of a run too. A Mac that does not say, or not within 2 s, is awake. For a
+run that waits on the home it is no refusal for good: the peer is backed off from as in section
+25.1. A run sent away does not ask that peer again, and is refused when no other peer is left.
 
 ### 25.4 The proxy
 
