@@ -1,11 +1,11 @@
 //! A run's tick and watchdog through the built binary on a temporary state directory, with the
 //! machine readings stepped through the readings hook: a floor round stops the newest victim and
 //! nothing else, spares no running hold for an oldest run that is starved and lists a victim that
-//! wrote its sample while another run waited to tick, observe mode and a
-//! do-not-stop mark stop nothing, a failed listing is written as the holder writes it, a panic in
-//! the sample leaves the command its status, a learned run follows its use and a kept run says so.
-//! Every command ends by itself within 30 s, every run is killed when its test lets go of it, and
-//! the tests signal only the runs they started.
+//! wrote its sample while another run waited to tick or was about to list the holds, observe mode
+//! and a do-not-stop mark stop nothing, a failed listing is written as the holder writes it, a
+//! panic in the sample leaves the command its status, a learned run follows its use and a kept run
+//! says so. Every command ends by itself within 30 s, every run is killed when its test lets go of
+//! it, and the tests signal only the runs they started.
 #![cfg(feature = "testhooks")]
 
 #[path = "support/run.rs"]
@@ -253,6 +253,64 @@ fn a_victim_sampled_while_a_tick_waits_is_listed() {
         a.exited(Duration::ZERO).is_some()
     });
     assert_eq!(a.exited(Duration::ZERO), Some(0), "{}", a.stderr());
+}
+
+/// A is held inside the section, its tick's sample due and the holds not yet listed, while B, a
+/// victim, writes a later sample, which needs no section. At the floor A's round lists B. B is held
+/// before its own part in every shared tick, so A alone takes the samples and always gets there.
+/// Mutation: time the running holds at A's entry, and B's sample lies after it: no hold is listed.
+#[test]
+fn a_victim_sampled_before_the_listing_is_listed() {
+    let s = Scratch::new("listing");
+    s.readings(CALM);
+    let start = |label, flags: &[&str], point| {
+        s.start(label, flags, WAIT, &[("ROBOSLED_TESTHOOK_PAUSE", point)])
+    };
+    let (in_section, before) = ("tick.before-listing", "tick.before-shared");
+    let point = |r: &Run, end: &str| {
+        let pid = r.child.borrow().id();
+        let name = if r.err.ends_with("A") {
+            in_section
+        } else {
+            before
+        };
+        s.0.join(format!("hooks/{pid}.{name}.{end}"))
+    };
+    let held = |r: &Run| !point(r, "go").exists() && point(r, "reached").exists();
+    let go = |r: &Run| std::fs::write(point(r, "go"), "").unwrap();
+    let a = start("A", &["--restart=no"], in_section);
+    until("A's hold, the oldest", || s.hold_of("A").is_some());
+    let b = start("B", &["--restart=yes", "--no-wait"], before);
+    until("both live in a sample", || {
+        if held(&a) {
+            go(&a);
+        }
+        s.store().read_watch().live.len() == 2
+    });
+    until("A held in the section and B before it", || {
+        held(&a) && held(&b)
+    });
+    let at = s.store().now_ns();
+    go(&b);
+    until("B's sample after A's entry", || {
+        s.hold_of("B").is_some_and(|(_, h)| h.sampled_ns > at)
+    });
+    s.readings(FLOOR);
+    go(&a);
+    let mut stop = Vec::new();
+    until("a round", || {
+        let d = s.store().read_watch().detector;
+        stop = d.stop;
+        d.last_round_ns.is_some()
+    });
+    assert_eq!(stop, [s.hold_of("B").unwrap().0.format().unwrap()]);
+    std::fs::write(&a.release, "").unwrap();
+    until("both ends", || {
+        [&a, &b].into_iter().filter(|r| held(r)).for_each(go);
+        a.exited(Duration::ZERO).is_some() && b.exited(Duration::ZERO).is_some()
+    });
+    assert_eq!(a.exited(Duration::ZERO), Some(0), "{}", a.stderr());
+    assert_eq!(b.exited(Duration::ZERO), Some(75), "{}", b.stderr());
 }
 
 /// The rows that stop nothing: `--restart=no` and a do-not-stop mark, which the round does not
