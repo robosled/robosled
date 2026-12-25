@@ -209,9 +209,9 @@ impl Home {
     }
 
     /// The record `what` (`env`, `argv`, `pid`, `req`, `said` or `stdin`) of `host`'s session `n`,
-    /// counted from 0; empty while there is none.
+    /// counted from 0; empty while there is none. Bytes that are not UTF-8 hide nothing beside them.
     pub fn record(&self, host: &str, n: usize, what: &str) -> String {
-        std::fs::read_to_string(self.shim.join(format!("{host}.{n}.{what}"))).unwrap_or_default()
+        lossy(&self.shim.join(format!("{host}.{n}.{what}")))
     }
 
     /// How many of `host`'s sessions were stages: their request says `"stage":true`, in this
@@ -239,7 +239,7 @@ impl Home {
     pub fn gos(&self) -> usize {
         let records = std::fs::read_dir(&self.shim).unwrap().flatten();
         let stdin = records.filter(|e| e.file_name().to_string_lossy().ends_with(".stdin"));
-        let text = stdin.map(|e| std::fs::read_to_string(e.path()).unwrap_or_default());
+        let text = stdin.map(|e| lossy(&e.path()));
         text.map(|t| {
             t.lines()
                 .filter(|l| l.split(' ').nth(1) == Some("go"))
@@ -264,6 +264,11 @@ impl Home {
         let modified = ticket.unwrap().metadata().unwrap().modified().unwrap();
         modified.elapsed().unwrap_or_default()
     }
+}
+
+/// The text of `path`, with a mark for each byte that is not UTF-8; empty while there is none.
+fn lossy(path: &Path) -> String {
+    String::from_utf8_lossy(&std::fs::read(path).unwrap_or_default()).into_owned()
 }
 
 /// What `run` has printed on its stdout.

@@ -114,8 +114,11 @@ func TestStopKillsNewestKeepsOldest(t *testing.T) {
 	for _, name := range []string{"A", "B", "C"} {
 		e.ReleaseChild(name)
 	}
-	runs[0].ExitCode(0)
-	runs[1].ExitCode(0)
+	// C's too: stopped, it starts again, and its command would write its mark while the test's
+	// directory is removed.
+	for _, run := range runs {
+		run.ExitCode(0)
+	}
 }
 
 // neverVictim starts A, then B with flags, puts the machine at the floor and checks that the stop

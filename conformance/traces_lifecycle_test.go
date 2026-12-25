@@ -5,7 +5,6 @@ package conformance
 import (
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -13,8 +12,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"golang.org/x/sys/unix"
 
 	"github.com/robosled/robosled/internal/wire"
 )
@@ -51,40 +48,22 @@ func writeFormat(e Env, n string) {
 	}
 }
 
-// memReserved is the need_mib of the live holds, in MiB, each hold probed and read here directly
-// rather than through readState, so that a defect in the clients' counting cannot hide from it.
-// It counts need_mib alone, without the asked_mib rule readState applies (PROTOCOL.md section
-// 12.1).
+// memReserved is the raw need_mib of the live holds, in MiB, as the suite's reader finds them. It
+// leaves out the asked_mib rule that readState applies (PROTOCOL.md section 12.1).
 func memReserved(e Env) int64 {
 	e.t.Helper()
-	dir := filepath.Join(e.Dir, HoldsDir)
-	entries, err := os.ReadDir(dir)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	names, err := listEntries(e.Dir, HoldsDir, wire.ParseName, &Report{Ignored: map[string]int{}})
+	if err != nil {
 		e.t.Fatal(err)
 	}
 	var mib int64
-	for _, en := range entries {
-		if strings.HasPrefix(en.Name(), ".") {
-			continue // a temporary file
-		}
-		f, err := os.Open(filepath.Join(dir, en.Name()))
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if err != nil {
+	for _, name := range names {
+		h, dead, err := readHold(filepath.Join(e.Dir, HoldsDir, name))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			e.t.Fatal(err)
 		}
-		data, rerr := io.ReadAll(f)
-		err = unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB)
-		f.Close()
-		if errors.Is(err, unix.EWOULDBLOCK) {
-			h, derr := wire.DecodeHold(data)
-			if rerr != nil || derr != nil {
-				e.t.Fatalf("live hold %s: %v, %v", en.Name(), rerr, derr)
-			}
+		if err == nil && !dead {
 			mib += h.NeedMiB
-		} else if err != nil {
-			e.t.Fatal(err)
 		}
 	}
 	return mib
