@@ -1,6 +1,6 @@
 //! The machine's readings and clocks on macOS: Mach host statistics, sysctl and clock_gettime.
 
-use std::ffi::{CStr, c_void};
+use std::ffi::{CStr, c_char, c_void};
 use std::io;
 use std::ptr;
 use std::sync::OnceLock;
@@ -367,6 +367,50 @@ pub fn mono_ns() -> u64 {
 /// The host clock, which counts the time the machine slept.
 pub fn host_clock_ns() -> u64 {
     clock_u64(libc::CLOCK_MONOTONIC_RAW)
+}
+
+/// The LocalHostName of System Settings, `scutil --get LocalHostName`; `None` when it is not set or
+/// cannot be read. The framework is loaded here and not linked, which would slow every start of the
+/// program down.
+pub(crate) fn local_host_name() -> Option<String> {
+    type CopyName = unsafe extern "C" fn(*const c_void) -> *const c_void;
+    type GetCString = unsafe extern "C" fn(*const c_void, *mut c_char, isize, u32) -> u8;
+    type Release = unsafe extern "C" fn(*const c_void);
+    const UTF8: u32 = 0x0800_0100;
+    let path = c"/System/Library/Frameworks/SystemConfiguration.framework/SystemConfiguration";
+    // SAFETY: the path is a C string; the handle is never closed, so its symbols stay valid.
+    let lib = unsafe { libc::dlopen(path.as_ptr(), libc::RTLD_LAZY | libc::RTLD_LOCAL) };
+    if lib.is_null() {
+        return None;
+    }
+    let symbol = |name: &CStr| {
+        // SAFETY: `lib` is an open handle and `name` a C string.
+        let at = unsafe { libc::dlsym(lib, name.as_ptr()) };
+        (!at.is_null()).then_some(at)
+    };
+    let copy = symbol(c"SCDynamicStoreCopyLocalHostName")?;
+    let get = symbol(c"CFStringGetCString")?;
+    let release = symbol(c"CFRelease")?;
+    // SAFETY: the types are those of SCDynamicStoreCopySpecific.h, CFString.h and CFBase.h.
+    let (copy, get, release) = unsafe {
+        (
+            std::mem::transmute::<*mut c_void, CopyName>(copy),
+            std::mem::transmute::<*mut c_void, GetCString>(get),
+            std::mem::transmute::<*mut c_void, Release>(release),
+        )
+    };
+    // SAFETY: a null store asks for a temporary one.
+    let name = unsafe { copy(ptr::null()) };
+    if name.is_null() {
+        return None;
+    }
+    let mut buf = [0u8; 256];
+    // SAFETY: `name` is a CFString this function owns, and `buf` is valid for the length passed.
+    let got = unsafe { get(name, buf.as_mut_ptr().cast(), 256, UTF8) };
+    // SAFETY: the copy above is released once and not used again.
+    unsafe { release(name) };
+    let text = CStr::from_bytes_until_nul(&buf).ok()?;
+    (got != 0).then(|| text.to_str().ok().map(str::to_owned))?
 }
 
 #[cfg(test)]

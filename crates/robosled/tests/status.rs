@@ -65,7 +65,7 @@ degraded.reason string  degraded.first_ns int  degraded.count int  degraded.malf
 section object  section.holder object|null  section.holder.pid int
 section.holder.held_for_s number  mem object|null  mem.reserved_mib int  mem.free_mib int
 mem.machine_mib int  mem.reserve_mib int  mem.reserve_pct int  mem.headroom_mib int
-mem.room_mib int  mem.admits_mib int  mem.outside_mib int  mem.outside_pct int  cpus int  watch object
+mem.room_mib int  mem.admits_mib int  mem.outside_mib int  mem.outside_pct int  cpus int  machine string  watch object
 watch.level string  watch.protecting bool  watch.reason string  watch.next_victim string
 watch.learning int  watch.mode string  watch.mode_source string  watch.mode_until_ns int
 holds array  holds[] object  holds[].name string  holds[].id string  holds[].label string
@@ -187,6 +187,20 @@ fn cancel(at: i64) -> Vec<u8> {
     c.encode().unwrap()
 }
 
+/// This machine's short name, from the system's own reading of its name. Mutation: on a Mac whose
+/// `hostname` is not its LocalHostName, taking `hostname`.
+fn machine_name() -> String {
+    #[cfg(target_os = "macos")]
+    let (program, arg) = ("scutil", ["--get", "LocalHostName"].as_slice());
+    #[cfg(target_os = "linux")]
+    let (program, arg) = ("cat", ["/proc/sys/kernel/hostname"].as_slice());
+    let out = Command::new(program).args(arg).output().unwrap();
+    let host = String::from_utf8(out.stdout).unwrap().to_ascii_uppercase();
+    let first = host.split('.').next().unwrap();
+    let kept = first.chars().filter(char::is_ascii_alphanumeric);
+    kept.take(12).collect()
+}
+
 /// On a busy machine with degraded mode recorded `status --json` exits 3 with the whole document:
 /// every documented key this client keeps, with its type, and no other, the top level in table
 /// order; labels exactly as stored and no raw control on the line. Mutations: leave `target_mib`
@@ -234,9 +248,10 @@ fn the_document_has_every_kept_key_and_no_other() {
         &doc["start_requests"][0]["unanswered"],
         &doc["degraded"]["count"],
         &doc["cpus"],
+        &doc["machine"],
     ];
     let cpus = std::thread::available_parallelism().unwrap().get();
-    let want: [Value; 7] = [
+    let want: [Value; 8] = [
         1800.into(),
         true.into(),
         1000.into(),
@@ -244,6 +259,7 @@ fn the_document_has_every_kept_key_and_no_other() {
         true.into(),
         1.into(),
         cpus.into(),
+        machine_name().into(),
     ];
     assert_eq!(got, want.each_ref());
     assert_eq!(doc["head"], tickets[0]["id"]);

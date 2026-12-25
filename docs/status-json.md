@@ -26,6 +26,7 @@ escape one before printing it to a terminal.
 | `section` | object | the admission section |
 | `mem` | object or null | the memory budget; null when the configuration or the machine's free memory cannot be read |
 | `cpus` | int | the logical CPUs available to this `robosled status`: on Linux those of its CPU affinity mask, or fewer under a cgroup's CPU quota; absent when they cannot be read. Information only: admission counts memory, not CPUs |
+| `machine` | string | this machine's short name: the letters and digits (ASCII) of its host name up to the first dot, the first 12, in upper case. On a Mac the host name is its LocalHostName, not `hostname`. Absent when it cannot be read or nothing is left. Information only |
 | `watch` | object | the watchdog |
 | `holds` | array | the live holds, in name order |
 | `tickets` | array | the queue, in queue order |
