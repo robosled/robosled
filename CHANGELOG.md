@@ -39,6 +39,9 @@ release could change anything, and this file says what it changed.
 
 ### Changed
 
+- A machine of the pool that shuntman says is not available, asleep or with its pool off, is not asked and gets no
+  run ([`PROTOCOL.md` section 25.5](PROTOCOL.md#255-the-grant)). `ssh` used to wake it for a while. Needs a shuntman whose
+  `status --json` has `machines`; otherwise nothing changes.
 - A tree with a `.env*` file that is not committed as it is here keeps its runs here, and the run says which, unless it is
   untracked and the label has `env_files`.
 - A run goes to a machine of another operating system only when its label says `system = "any"`.

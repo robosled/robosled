@@ -2478,8 +2478,14 @@ Peers whose `ready` passes are equally good. The first of them in the **machine 
 first by name among those the order does not list; while one that comes earlier has said nothing yet but
 its `offer`, or not that, and was asked less than 3 s ago, the home waits for it. The order is the array
 `order.machines` of what `shuntman status --json` prints on the home, whose names are those of `machine`,
-less the home's own; the home runs it once, before its first offer to more than one peer: the `shuntman` on its `PATH`,
+less the home's own; the home runs it before an offer when its last answer is 30 s old: the `shuntman` on its `PATH`,
 else, when there is none, the one where its installer puts it. No answer within 1 s is no order.
+
+A peer **sleeps** when that document's `machines` has its `machine` with `available` false, and the home's own with
+`available` true: a look that is old or failed shows both as false, and says nothing. A peer that sleeps, or
+whose shuntman is off, is not asked, since `ssh` would wake it for a while; a run sent away counts it among those that
+decline (section 25.1). The home keeps the `machine` that each host's address last answered with in `pool/machines`. One it
+does not know yet is asked, and its session closed when its answer names a machine that sleeps.
 Taken, the run's ticket is withdrawn (section 13.2) and every other session closed.
 
 While a thread beats, the home makes a **snapshot** of the working tree: a copy of its index in
@@ -2603,6 +2609,7 @@ pool/ws/<repo>/<class>-<n>.lock, .tmp/, .stamp
 pool/run/<id>/                a session's: .lock, held while it lives; pgid, verdict, prepare,
                               key, stamp, prepare-failed; files/, tree, ws-1 (25.9)
 pool/out/                     the home's index copies and unlinked packs
+pool/machines                 the home's: each host's address and the machine that answered there
 pool/away/<id>[.cancel]       the home's runs sent and not back or asking, each locked while it lives
 ```
 

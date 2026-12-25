@@ -488,6 +488,8 @@ workspace unused for 7 days and a repository unused for 30.
 
 **Which machine.** Of several that would take the run, the first in the order set with `shuntman order` for
 [shuntman](https://github.com/shuntman/shuntman)'s CI jobs gets it; without shuntman or an order, the first by name.
+One that shuntman says is not available, asleep or with its pool off, is not asked, since `ssh` would wake it for a
+while. The first time, before it has said its name, it is asked, and gets no run.
 
 **By hand.** A label not opted in can run on another host over `ssh`, with `robosled run` in front
 of it there. A non-interactive `ssh` shell has only the system directories on its `PATH`, so add

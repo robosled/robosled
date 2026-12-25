@@ -109,8 +109,7 @@ impl Pool<'_> {
                 true => self.offer(now, false).into_iter(),
                 false => Vec::new().into_iter(),
             };
-            let unstarted =
-                unstarted.map(|n| (n, now, false, Turn::Slow("ssh did not start here".into())));
+            let unstarted = unstarted.map(|(n, turn)| (n, now, false, turn));
             let ended = self.turns(now).into_iter();
             let ended = ended.map(|(n, s, turn)| (n, s.opened, s.answered, turn));
             for (name, opened, answered, turn) in ended.chain(unstarted) {
@@ -121,6 +120,7 @@ impl Pool<'_> {
                 let (why, first) = match turn {
                     Turn::Slow(why) => (why, Some(opened)),
                     Turn::Declined(why) => (why, None),
+                    Turn::Asleep => ("asleep or its pool is off, says shuntman".into(), None),
                     _ if answered => ("lost while the run waited there".into(), Some(now)),
                     _ => (
                         "asleep, unreachable or without Robosled".into(),

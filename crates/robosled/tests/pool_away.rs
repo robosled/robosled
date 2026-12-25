@@ -15,6 +15,8 @@ use home::{ALPHA, ANYWHERE, BOUND, Home, OFFER, POOL, READY, Run, SETTLE, kill, 
 const LACKS: &str =
     "robosled: cannot run here: test -d /no-such-dir failed, no-such-program not found";
 const QUEUED: &str = r#"{"ev":"queued","exp_s":5,"arrival":1}"#;
+/// A run that has waited 120 s: a `ready` passes the confirm test.
+const OLD: [&str; 2] = ["--age", "120000"];
 
 /// A home whose label `t` has `needs`, this machine idle; its command makes the file `ran`.
 fn home(name: &str, pool: &str, needs: &str) -> (Home, String) {
@@ -369,6 +371,56 @@ fn env_files_that_nobody_may_get_refuse() {
         refused(&h, &[], &h.marker("ran").0, why);
         assert_eq!(h.sessions(Some("alpha")), 0);
     }
+}
+
+/// A machine that shuntman says takes no jobs is not asked, once it has said its name, and never gets
+/// a run, whether this machine can take the run or not; with nobody else the run is refused, that
+/// machine named as asleep. An old look, which has this machine as away too, says nothing. Mutations:
+/// ask it all the same; send to it when it answers for the first time; believe an old look.
+#[test]
+fn a_sleeping_machine_gets_nothing() {
+    let here = robosled_sys::host::machine_name().unwrap();
+    let says = |h: &Home, awake: &[&str]| {
+        let machine = |m: &str| serde_json::json!({"machine": m, "available": awake.contains(&m)});
+        let machines = [&*here, "ALPHA", "BETA"].map(machine);
+        let doc = serde_json::json!({ "machines": machines });
+        h.script("shuntman", &format!("#!/bin/sh\necho '{doc}'\n"));
+        for host in ["alpha", "beta"] {
+            let name = format!(r#","machine":"{}"}}"#, host.to_uppercase());
+            let offer = OFFER.replace('}', &name);
+            h.set(host, "answer", &format!("{offer}\n{READY}"));
+        }
+    };
+    let asked = |h: &Home| ["alpha", "beta"].map(|n| h.sessions(Some(n)));
+
+    let (h, ran) = failing("away-asleep", POOL);
+    says(&h, &[&here]);
+    let asleep = "asleep or its pool is off, says shuntman";
+    let why = format!("alpha: {asleep}; beta: {asleep}");
+    // Their names are not known before they answer; after that nobody wakes them.
+    for _ in 0..2 {
+        refused(&h, &[], &ran, &why);
+        assert_eq!((asked(&h), h.gos()), ([1, 1], 0));
+    }
+    for (awake, sessions) in [(&[&*here, "BETA"][..], [1, 2]), (&[], [2, 3])] {
+        says(&h, awake);
+        let run = h.wait("t", &["--", "touch", &ran]);
+        assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
+        assert_eq!(asked(&h), sessions, "{}", run.stderr());
+    }
+
+    // The same for a run that waits here.
+    let mut waits = Home::new("away-asleep-waits", POOL, ANYWHERE, true);
+    says(&waits, &[&here]);
+    let run = waits.wait("t", &OLD);
+    until("both answers", || {
+        ["alpha", "beta"].iter().all(|n| waits.ended(n, 0))
+    });
+    std::thread::sleep(SETTLE);
+    assert_eq!(waits.gos(), 0, "{}", run.stderr());
+    drop(waits.hold.take());
+    assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
+    assert!(!run.stderr().contains("sent to"), "{}", run.stderr());
 }
 
 /// A run that asks the other machines is cancelled by the id `status` shows: it ends as a waiting

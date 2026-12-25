@@ -18,9 +18,17 @@ const INSTALLED: &str = ".local/share/shuntman/bin/shuntman";
 /// It answers in milliseconds, and the run's wait stands still meanwhile.
 const DEADLINE: Duration = Duration::from_secs(1);
 
-/// The names of the other machines in their order, from shuntman on this machine: the one on the
-/// `PATH`, else the installed one. Empty when it says none.
-pub fn ask(env: &[(OsString, OsString)]) -> Vec<String> {
+/// What shuntman says of the other machines, by their short names.
+#[derive(Default)]
+pub struct Said {
+    /// In their order; empty when it says none.
+    pub order: Vec<String>,
+    /// Those that take no jobs: asleep, off, or their pool is.
+    pub away: Vec<String>,
+}
+
+/// Asks shuntman on this machine: the one on the `PATH`, else the installed one.
+pub fn ask(env: &[(OsString, OsString)]) -> Said {
     let args = ["status".into(), "--json".into()];
     let run = |program: &OsStr| {
         let (input, output) = (Input::Null, Output::Captured);
@@ -33,10 +41,22 @@ pub fn ask(env: &[(OsString, OsString)]) -> Vec<String> {
     let doc: Value = said.map_or(Value::Null, |c| {
         serde_json::from_slice(&c.stdout).unwrap_or_default()
     });
-    let machines = doc["order"]["machines"].as_array();
-    let names = machines.into_iter().flatten().filter_map(Value::as_str);
+    let list = |v: &Value| v.as_array().cloned().unwrap_or_default();
+    let names = list(&doc["order"]["machines"]);
+    let names = names.iter().filter_map(Value::as_str);
     // This machine is not one to wait for.
     let here = machine_name();
     let others = names.filter(|&n| Some(n) != here.as_deref());
-    others.map(String::from).collect()
+    let order = others.map(String::from).collect();
+    let takes = |available| {
+        let machines = list(&doc["machines"]).into_iter();
+        let machines = machines.filter(move |m| m["available"] == available);
+        machines.filter_map(|m| Some(m["machine"].as_str()?.to_owned()))
+    };
+    // A look that is old, or failed, shows every machine as away, this one too: then it says nothing.
+    let away = match takes(true).any(|n| Some(n) == here) {
+        true => takes(false).collect(),
+        false => Vec::new(),
+    };
+    Said { order, away }
 }

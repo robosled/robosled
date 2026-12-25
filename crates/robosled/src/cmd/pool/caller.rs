@@ -53,6 +53,8 @@ const NO_ROOM: &str = "no room within the --timeout";
 const IN_CONFIG: &str = "robosled: [pool] in config.toml";
 /// What a `prepare` that has never run on the peer is taken to last there.
 const PREPARE_UNKNOWN: Duration = Duration::from_secs(120);
+/// How old what shuntman said may be when a peer is offered a run.
+const ORDER_AGE: Duration = Duration::from_secs(30);
 /// How long a peer that comes first in the machine order has to answer, `ConnectTimeout`, before
 /// a later one that would take the run gets it.
 const FIRST_ANSWER: Duration = Duration::from_secs(3);
@@ -238,6 +240,8 @@ enum Turn {
     Slow(String),
     /// The peer will not take this run, for the reason given.
     Declined(String),
+    /// shuntman says that it takes no jobs: back off, however it answered.
+    Asleep,
 }
 
 impl Session {
@@ -385,8 +389,11 @@ pub struct Pool<'a> {
     corner: PathBuf,
     /// Each host whose `ready` came too early, and when the run is offered to it again.
     again: BTreeMap<String, Instant>,
-    /// The machine order, asked for at the first offer when there is a choice of hosts.
-    order: Option<Vec<String>>,
+    /// What shuntman said, and when.
+    order: Option<(Instant, order::Said)>,
+    /// The short name each host's address last answered with, kept in `pool/machines`: a machine that
+    /// sleeps must not be woken to ask for it.
+    names: BTreeMap<String, String>,
     /// The label's.
     env_files: Option<Vec<String>>,
 }
@@ -505,6 +512,9 @@ impl<'a> Pool<'a> {
             bound,
             corner: paths.state_dir.join("pool"),
             order: None,
+            names: (std::fs::read(paths.state_dir.join("pool/machines")).ok())
+                .and_then(|names| serde_json::from_slice(&names).ok())
+                .unwrap_or_default(),
             env_files,
         })
     }
@@ -551,19 +561,23 @@ impl<'a> Pool<'a> {
 
     /// Opens a session to each host without one that has not declined and is not backed off;
     /// with `again`, only to a host whose early `ready` the confirm test would now pass. Returns those
-    /// whose ssh did not start, backed off from.
-    fn offer(&mut self, now: Instant, again: bool) -> Vec<String> {
+    /// whose ssh did not start, backed off from, and those that sleep.
+    fn offer(&mut self, now: Instant, again: bool) -> Vec<(String, Turn)> {
         if !self.goes(again) {
             return Vec::new();
         }
         let mut unstarted = Vec::new();
-        self.ask_order();
+        self.ask_order(now);
         for (name, host) in self.hosts.clone() {
             let name = name.as_str().to_owned();
             let backed_off = self.kept.backoff.get(&name).is_some_and(|b| now < b.0);
             let declined = self.kept.declined.contains_key(&name);
             let due = self.again.get(&name).is_some_and(|&at| now >= at);
             if self.sessions.contains_key(&name) || declined || backed_off || (again && !due) {
+                continue;
+            }
+            if self.sleeps(host.as_str()) {
+                unstarted.push((name, Turn::Asleep));
                 continue;
             }
             self.again.remove(&name);
@@ -574,7 +588,7 @@ impl<'a> Pool<'a> {
                 }
                 Err(_) => {
                     self.kept.back_off(&name, now);
-                    unstarted.push(name);
+                    unstarted.push((name, Turn::Slow("ssh did not start here".into())));
                 }
             }
         }
@@ -642,15 +656,31 @@ impl<'a> Pool<'a> {
         }
     }
 
-    /// Each session's turn: those that failed or were declined are taken out and returned.
+    /// Each session's turn: those that failed, were declined or fell asleep are taken out and returned.
     fn turns(&mut self, now: Instant) -> Vec<(String, Session, Turn)> {
         let mut done = Vec::new();
+        let known = self.names.clone();
         for (name, s) in &mut self.sessions {
             match s.turn(now) {
                 Turn::Open if s.answered => _ = self.kept.backoff.remove(name),
                 Turn::Open => {}
                 turn => done.push((name.clone(), turn)),
             }
+        }
+        for (name, host) in &self.hosts {
+            let s = self.sessions.get(name.as_str());
+            if let Some(machine) = s.and_then(|s| s.machine.clone()) {
+                self.names.insert(host.as_str().to_owned(), machine);
+                if self.sleeps(host.as_str()) {
+                    done.push((name.as_str().to_owned(), Turn::Asleep));
+                }
+            }
+        }
+        if self.names != known {
+            // Cut short, or lost to another run's, it is learned again.
+            let _ = std::fs::create_dir_all(&self.corner);
+            let names = serde_json::to_vec(&self.names).unwrap_or_default();
+            let _ = std::fs::write(self.corner.join("machines"), names);
         }
         let done = done.into_iter();
         done.filter_map(|(name, turn)| self.sessions.remove(&name).map(|s| (name, s, turn)))
@@ -695,16 +725,24 @@ impl<'a> Pool<'a> {
         Some(host)
     }
 
-    /// Asks for the machine order, once, when there is a choice of hosts.
-    fn ask_order(&mut self) {
-        if self.order.is_none() && self.hosts.len() > 1 {
-            self.order = Some(order::ask(&self.env));
+    /// Asks shuntman for the machine order and who sleeps, at most every `ORDER_AGE`.
+    fn ask_order(&mut self, now: Instant) {
+        let old = |(at, _): &(Instant, _)| now.duration_since(*at) >= ORDER_AGE;
+        if self.order.as_ref().is_none_or(old) {
+            self.order = Some((now, order::ask(&self.env)));
         }
+    }
+
+    /// Whether shuntman says that the machine behind the address `host` takes no jobs; not when it
+    /// does not name it, or the machine has never said its name.
+    fn sleeps(&self, host: &str) -> bool {
+        let said = self.order.as_ref().zip(self.names.get(host));
+        said.is_some_and(|((_, said), name)| said.away.contains(name))
     }
 
     /// The place of `s` in the machine order; one not listed, or not known yet, comes last.
     fn place(&self, s: &Session) -> usize {
-        let order = self.order.as_deref().unwrap_or_default();
+        let order = self.order.as_ref().map_or(&[][..], |(_, said)| &said.order);
         let at = order.iter().position(|m| Some(m) == s.machine.as_ref());
         at.unwrap_or(order.len())
     }
