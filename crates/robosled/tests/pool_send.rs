@@ -36,7 +36,7 @@ trap '' PIPE
 exec 3<&0
 tee -a "$r.stdin" <&3 2>/dev/null |
   ROBOSLED_STATE_DIR='@PEER@/state' ROBOSLED_TESTHOOK_DIR='@PEER@/hooks' SHELL=/bin/sh \
-  ROBOSLED_TESTHOOK_HEADROOM_MIB=4096 perl -e 'setpgrp; open my $f, ">", shift; print $f "$$\n";
+  ROBOSLED_TESTHOOK_HEADROOM_MIB=4096 UNSET=there perl -e 'setpgrp; open my $f, ">", shift; print $f "$$\n";
   close $f; exec @ARGV' "$r.serve" '@BIN@' pool-serve &
 exec 0<&- 3<&- >/dev/null 2>&1
 wait
@@ -59,13 +59,18 @@ fn sent(name: &str, needs: &str, peer_needs: &str) -> (Home, Scratch) {
 
 /// A `git` first on `PATH` that runs `then` before each `pack-objects` it passes on.
 fn slow_git(h: &Home, then: &str) {
+    slow(h, "pack-objects", then);
+}
+
+/// A `git` first on `PATH` that runs `then` before each `what` it passes on.
+fn slow(h: &Home, what: &str, then: &str) {
     let mut real = std::process::Command::new("/bin/sh");
     let real = real.args(["-c", "command -v git"]).output().unwrap();
     let real = String::from_utf8(real.stdout).unwrap();
     let at = |name: &str| h.s.0.join(name).to_str().unwrap().to_owned();
     let then = then.replace("AT", &at(""));
     let git = format!(
-        "#!/bin/sh\ncase \" $* \" in *\" pack-objects \"*) {then};; esac\nexec '{}' \"$@\"\n",
+        "#!/bin/sh\ncase \" $* \" in *\" {what} \"*) {then};; esac\nexec '{}' \"$@\"\n",
         real.trim()
     );
     h.script("git", &git);
@@ -95,27 +100,35 @@ fn ticket(peer: &Scratch, label: &str) -> Option<String> {
 
 /// A run whose command is `script`, `$0` the file `arg` of the test's directory.
 fn shell(h: &Home, script: &str, arg: &str) -> home::Run {
+    shell_as(h, "--restart=yes", script, arg)
+}
+
+/// [`shell`] with `--restart` as `restart` says.
+fn shell_as(h: &Home, restart: &str, script: &str, arg: &str) -> home::Run {
     let arg = h.marker(arg).0;
-    h.wait(
-        "t",
-        &[&OLD[..], &["--", "/bin/sh", "-c", script, &arg]].concat(),
-    )
+    let command = [restart, "--", "/bin/sh", "-c", script, &arg];
+    h.wait("t", &[&OLD[..], &command].concat())
+}
+
+/// The last line on stderr of a run that `alpha`, this machine, ran and returned from.
+fn report(run: &home::Run) -> String {
+    let err = run.stderr();
+    let last = err.lines().last().unwrap_or_default();
+    let head = format!("robosled: ran on alpha ({})", std::env::consts::OS);
+    last.strip_prefix(&head).expect(&err).to_owned()
 }
 
 /// The command's own statuses, 75, 69 and 255 included, are the run's here, and the secret-looking
-/// names left here are said, an ignored one not. Mutations: requeue on 75, and that run waits
-/// again; list without `icase`, and `.ENV.d/` is not said; list without `--directory`, and its two
-/// files are.
+/// names left here are said last, an ignored one not. Mutations: requeue on 75, and that run waits
+/// again; list without `icase`, and `B.PEM` is not said.
 #[test]
 fn exit_passes_exactly() {
     let (h, _peer) = sent("send-exits", ANYWHERE, "");
-    std::fs::create_dir(h.repo().join(".ENV.d")).unwrap();
     for (name, body) in [
-        (".gitignore", ".env.ignored\n"),
-        (".env.ignored", ""),
-        (".env", ""),
-        (".ENV.d/a", ""),
-        (".ENV.d/b.pem", ""),
+        (".gitignore", "ignored.key\n"),
+        ("ignored.key", ""),
+        (".npmrc", ""),
+        ("B.PEM", ""),
     ] {
         std::fs::write(h.repo().join(name), body).unwrap();
     }
@@ -123,15 +136,107 @@ fn exit_passes_exactly() {
         let run = shell(&h, &format!("exit {n}"), "x");
         assert_eq!(run.exited(BOUND), Some(n), "{}", run.stderr());
         assert!(run.stderr().contains("robosled: sent to alpha (waited 2m"));
-        assert!(
-            run.stderr()
-                .contains("robosled: left on this machine: .env, .ENV.d/\n")
-        );
+        assert_eq!(report(&run), "; stayed here: .npmrc, B.PEM");
     }
     assert_eq!(gos(&h), 5);
 }
 
-/// Output without a final newline, and a mark of another nonce, come back byte for byte.
+/// Files in the repository, made with their directories.
+fn write(h: &Home, files: &[(&str, &str)]) {
+    for (name, body) in files {
+        let path = h.repo().join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, body).unwrap();
+    }
+}
+
+/// `git` commands in the repository.
+fn git(h: &Home, commands: &str) {
+    let g = "git() { command git -c user.name=t -c user.email=t@example.com \
+             -c commit.gpgsign=false \"$@\"; }; set -e; ";
+    let mut sh = std::process::Command::new("/bin/sh");
+    sh.args(["-c", &format!("{g}{commands}")]);
+    assert!(sh.current_dir(h.repo()).status().unwrap().success());
+}
+
+/// A tree whose `.env*` files are not all there as they are here keeps the run here and says
+/// which: ignored, untracked, edited or staged alone. One in a
+/// directory ignored as a whole, or committed as it is, does not. Mutations: look at untracked
+/// files alone; look into `node_modules`.
+#[test]
+fn an_env_file_keeps_the_run_here() {
+    let (mut h, _peer) = sent("send-env-file", ANYWHERE, "");
+    write(
+        &h,
+        &[
+            (".gitignore", ".env.local\nnode_modules/\n"),
+            ("node_modules/p/.env", ""),
+            (".env.example", "old"),
+        ],
+    );
+    git(&h, "git add . && git commit -qm x");
+    let run = h.wait("t", &OLD);
+    assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
+    assert_eq!(report(&run), "");
+    let before = h.sessions(None);
+    let new = [
+        "api/.ENV.d/a",
+        "web/.env.local",
+        ".env.example",
+        ".env.staged",
+    ];
+    write(&h, &new.map(|name| (name, "new")));
+    git(&h, "git add .env.staged");
+    let run = h.wait("t", &OLD);
+    let line = "robosled: this run stays here: with files that do not travel: .env.example, \
+                .env.staged, api/.ENV.d, web/.env.local\n";
+    until("the reason", || run.stderr().contains(line));
+    std::thread::sleep(SETTLE);
+    assert_eq!(h.sessions(None), before);
+    h.hold = None;
+    assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
+}
+
+/// What runs there in its committed version, or not at all, is named: an edited key, a deleted
+/// `.npmrc`, a repository inside the tree. Mutation: name
+/// untracked files alone.
+#[test]
+fn what_differs_there_is_named() {
+    let (h, _peer) = sent("send-differs", ANYWHERE, "");
+    write(
+        &h,
+        &[("app.key", "old"), (".npmrc", "old"), ("same.key", "old")],
+    );
+    git(
+        &h,
+        "git add . && git commit -qm x && \
+         rm .npmrc && git init -q sub && cd sub && git commit -q --allow-empty -m y",
+    );
+    write(&h, &[("app.key", "new")]);
+    let run = shell(&h, "cat app.key .npmrc", "x");
+    assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
+    assert_eq!(stdout(&run), "oldold");
+    assert_eq!(report(&run), "; stayed here: .npmrc, app.key, sub/");
+}
+
+/// The look at the tree is no part of a start here, and holds up neither `--timeout` nor a signal.
+/// Mutation: look before the wait.
+#[test]
+fn a_slow_look_holds_nothing_up() {
+    let (mut h, _peer) = sent("send-slow-look", ANYWHERE, "");
+    slow(&h, "status", "touch 'ATlooked'; sleep 20");
+    let bound = Duration::from_secs(8);
+    let run = h.wait("t", &[&OLD[..], &["--timeout", "2s"]].concat());
+    assert_eq!(run.exited(bound), Some(75), "{}", run.stderr());
+    std::fs::remove_file(h.s.0.join("looked")).unwrap();
+    h.hold = None;
+    let run = h.wait("t", &["--mem", "100M"]);
+    assert_eq!(run.exited(bound), Some(0), "{}", run.stderr());
+    assert!(!h.s.0.join("looked").exists());
+}
+
+/// Output without a final newline, and a mark of another nonce, come back byte for byte; the report
+/// starts a line of its own even where both streams go to one pipe.
 #[test]
 fn bytes_pass_exactly() {
     let (h, _peer) = sent("send-bytes", ANYWHERE, "");
@@ -142,7 +247,130 @@ fn bytes_pass_exactly() {
     let forged = "\n\x1erobosled-pool ffffffffffffffffffffffffffffffff exit=0\n";
     assert_eq!(stdout(&run), format!("a\n\nb{forged}z"));
     let err = run.stderr();
-    assert!(err.ends_with(&format!(" here)\nc{forged}")), "{err:?}");
+    let ours = err.split_once(" here)\n").unwrap().1;
+    assert!(
+        ours.starts_with(&format!("c{forged}\nrobosled: ran on ")),
+        "{err:?}"
+    );
+}
+
+/// What the command changed there is named here, on a line of its own after its output: a file
+/// edited, committed there or not, removed, and a new one, but no ignored one; past 20 names, how
+/// many more. Mutations: compare with the workspace's `HEAD`, and the committed edit is missing;
+/// say nothing, and the run looks whole.
+#[test]
+fn changes_there_are_named() {
+    let (h, _peer) = sent("send-changes", ANYWHERE, "");
+    for (name, body) in [
+        (".gitignore", "built\n"),
+        ("a", "1"),
+        ("b", "1"),
+        ("c", "1"),
+    ] {
+        std::fs::write(h.repo().join(name), body).unwrap();
+    }
+    let git = "git -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false";
+    let edits = format!("echo 2 > a; {git} commit -qam x; echo 2 > b; rm c; touch built new");
+    let run = shell(&h, &format!("{edits}; printf end >&2"), "x");
+    assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
+    assert_eq!(
+        report(&run),
+        "; changed there, not brought back: a, b, c, new"
+    );
+    assert!(run.stderr().contains("\nend\nrobosled: ran on "));
+    let run = shell(&h, "for i in $(seq 10 32); do touch n$i; done", "x");
+    assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
+    let said = report(&run);
+    assert!(said.ends_with(", n28, n29 and 3 more"), "{said}");
+}
+
+/// The variables its label names go with the run, one not set here unset there, and are named; a
+/// variable it does not name stays, and no value is said or kept on either machine. Mutations:
+/// send only what is set here, and the peer's own value is read; print the request.
+#[test]
+fn named_variables_travel() {
+    let needs = format!("{ANYWHERE}env = [\"NAMED\", \"UNSET\"]\n");
+    let (mut h, _peer) = sent("send-env", &needs, "");
+    h.env.extend([("NAMED", "s3cret v"), ("OTHER", "x")]);
+    let run = shell(&h, "echo \"$NAMED,${UNSET-none},${OTHER-none}\"", "x");
+    assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
+    assert_eq!(stdout(&run), "s3cret v,none,none\n");
+    assert!(
+        run.stderr().contains(" here; with NAMED, UNSET)"),
+        "{}",
+        run.stderr()
+    );
+    let mut grep = std::process::Command::new("grep");
+    grep.args(["-rl", "s3cret", "state", "peer/state"]);
+    let found = grep.current_dir(&h.s.0).output().unwrap();
+    assert_eq!((found.status.code(), found.stdout), (Some(1), vec![]));
+}
+
+/// A run that needs a variable its label does not send is never offered, and says why; one it
+/// sends is no hindrance. Mutation: ignore `--needs-env`.
+#[test]
+fn a_needed_variable_that_cannot_travel_keeps_the_run_here() {
+    let needs = format!("{ANYWHERE}env = [\"NAMED\"]\n");
+    let (mut h, _peer) = sent("send-needs-env", &needs, "");
+    let run = h.wait("t", &[&OLD[..], &["--needs-env", "NAMED,OTHER"]].concat());
+    let line = "robosled: this run stays here: OTHER does not travel (env in needs.toml)\n";
+    until("the reason", || run.stderr().contains(line));
+    std::thread::sleep(SETTLE);
+    assert_eq!(h.sessions(None), 0);
+    h.hold = None;
+    assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
+    let run = h.wait("t", &[&OLD[..], &["--needs-env", "NAMED"]].concat());
+    assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
+}
+
+/// A label goes only to a machine of this one's system, unless it says `system = "any"`.
+/// Mutation: send null always.
+#[test]
+fn the_system_is_asked_for_unless_any() {
+    let any = format!("{ANYWHERE}system = \"any\"\n");
+    let own = format!("\"system\":\"{}\"", std::env::consts::OS);
+    for (needs, want) in [(ANYWHERE, own.as_str()), (&any, "\"system\":null")] {
+        let (h, _peer) = sent("send-system", needs, "");
+        assert_eq!(h.wait("t", &OLD).exited(BOUND), Some(0));
+        assert!(read(&h, 0).contains(want), "{}", read(&h, 0));
+    }
+}
+
+/// `alpha` lost mid-run: a run that may be stopped and run again is back in the queue here, says
+/// so, is not offered to `alpha` again and runs here once there is room; the time it was away is
+/// none of its `--timeout`. It is back at once when `alpha` said that its copy has ended, else only
+/// when `alpha` must have ended it. Mutations: 69 for it too; back off from `alpha` only; back at
+/// once always; the `--timeout` goes on meanwhile.
+#[test]
+fn a_repeatable_run_lost_there_runs_here() {
+    for said in [true, false] {
+        let (mut h, peer) = sent("send-lost-again", ANYWHERE, "");
+        let again = h.marker("again").0;
+        let script = "echo started; [ -e \"$0\" ] || sleep 2";
+        let flags = ["--timeout", "8s", "--", "/bin/sh", "-c", script, &again];
+        let run = h.wait("t", &[&OLD[..], &flags].concat());
+        until("started", || stdout(&run).starts_with("started"));
+        std::fs::write(&again, "").unwrap();
+        h.s.readings("BackoffS 1\nLineS 1\n");
+        let back = || run.stderr().contains("; back in the queue here\n");
+        if said {
+            let proxy = peer.hold_of("t").unwrap().1.pid.get().to_string();
+            assert!(kill("-KILL", &proxy));
+        } else {
+            assert!(kill("-KILL", &h.record("alpha", 0, "serve")));
+            until("the wait", || {
+                run.stderr().contains("; waiting 40 s for its copy there")
+            });
+            std::thread::sleep(4 * SETTLE);
+            assert!(!back(), "{}", run.stderr());
+            h.s.hook("realtime-offset", "41s");
+        }
+        until("the queue here", back);
+        std::thread::sleep(2 * SETTLE);
+        h.hold = None;
+        assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
+        assert_eq!((stdout(&run).as_str(), gos(&h)), ("started\nstarted\n", 1));
+    }
 }
 
 /// A command that leaves `sleep 60` holding the session's stderr: the run ends within 2 s of
@@ -160,11 +388,12 @@ fn lingering_descendant() {
     assert_eq!(code, Some(0), "{}", run.stderr());
 }
 
-/// `pool-serve` killed while the command runs: 69 and its line once the session ends, and the
+/// `pool-serve` killed while the command of a `no_restart` label runs, whatever `--restart` says:
+/// 69 and its line once the session ends, and the
 /// command never runs here. Mutation: requeue a session that ended without its marks.
 #[test]
 fn lost_after_pack_is_69() {
-    let (h, _peer) = sent("send-lost", ANYWHERE, "");
+    let (h, _peer) = sent("send-lost", &format!("{ANYWHERE}no_restart = true\n"), "");
     let run = shell(&h, "echo started; sleep 2", "x");
     until("started", || stdout(&run).starts_with("started"));
     assert!(kill("-KILL", &h.record("alpha", 0, "serve")));
@@ -177,7 +406,7 @@ fn lost_after_pack_is_69() {
 #[test]
 fn worker_death_is_69() {
     let (h, peer) = sent("send-worker", ANYWHERE, "");
-    let run = shell(&h, "echo started; sleep 60", "x");
+    let run = shell_as(&h, "--restart=no", "echo started; sleep 60", "x");
     until("started", || stdout(&run).starts_with("started"));
     let proxy = peer.hold_of("t").unwrap().1.pid.get().to_string();
     assert!(kill("-KILL", &proxy));
@@ -218,7 +447,7 @@ fn sigint_ends_remote_group() {
 #[test]
 fn caller_stopped_loses_run() {
     let (h, peer) = sent("send-stopped", ANYWHERE, "");
-    let run = shell(&h, "echo started; sleep 60", "x");
+    let run = shell_as(&h, "--restart=no", "echo started; sleep 60", "x");
     until("started", || stdout(&run).starts_with("started"));
     let pid = run.child.borrow().id().to_string();
     assert!(kill("-STOP", &pid));
@@ -331,20 +560,22 @@ fn pack_failure_stops_the_beat() {
 /// A stage whose `prepare` ran to its stamp there while the proxy waited, then `go`: `prepare` ran
 /// once, in the stage, and the command once. Its `prepare` is longer than a pipe holds, fits
 /// beside the peer's hold where the run does not, is enqueued there after a pack of 2 s, and
-/// prints on stdout and stderr before its mark, as `npm ci` does.
+/// prints on stdout and stderr before its mark, as `npm ci` does; it reads a
+/// variable that travels.
 /// Mutations: write the stage's line into its pipe before the stage runs, and it is cut:
 /// `prepare` runs at `go` instead; enqueue the stage's `prepare` at the run's age, behind its
 /// proxy, and it does not start while the hold lives; give it a stdout or stderr it cannot write,
 /// and it fails at its first line.
 #[test]
 fn staged_run_skips_prepare_end_to_end() {
-    let (h, peer) = sent("send-staged", "", "[needs.\"t:prepare\"]\nmem = \"100M\"\n");
+    let (mut h, peer) = sent("send-staged", "", "[needs.\"t:prepare\"]\nmem = \"100M\"\n");
     let needs = format!(
-        "[needs.\"t\"]\nwhere = \"anywhere\"\nprepare = \"echo out && echo err >&2 && echo >> '{}' # {}\"\n\
+        "[needs.\"t\"]\nwhere = \"anywhere\"\nenv = [\"NAMED\"]\nprepare = \"test $NAMED = v && echo out && echo err >&2 && echo >> '{}' # {}\"\n\
          prepare_key = [\"k.lock\"]\n",
         h.marker("prepared").0,
         "x".repeat(100 << 10)
     );
+    h.env.push(("NAMED", "v"));
     std::fs::write(h.s.state().join("needs.toml"), needs).unwrap();
     std::fs::write(h.repo().join("k.lock"), "1").unwrap();
     slow_git(&h, "sleep 2");
@@ -477,46 +708,41 @@ fn with_env_files(name: &str) -> (Home, Scratch) {
         ("web/a", ""),
         (".env.test", SECRET),
         ("web/.env", SECRET),
+        ("web/.env.other", ""),
     ] {
         std::fs::write(h.repo().join(file), body).unwrap();
     }
     (h, peer)
 }
 
-/// The files under `dir`, but for locks and stamps, and those of them that hold the secret.
-fn files(dir: &std::path::Path) -> (Vec<String>, Vec<String>) {
-    let (mut all, mut secret) = (Vec::new(), Vec::new());
-    let mut dirs = vec![dir.to_owned()];
-    while let Some(dir) = dirs.pop() {
-        for path in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-            let path = path.path();
-            let name = path.display().to_string();
-            if path.is_dir() {
-                dirs.push(path);
-                continue;
-            }
-            let bytes = std::fs::read(&path).unwrap_or_default();
-            if bytes.windows(SECRET.len()).any(|w| w == SECRET.as_bytes()) {
-                secret.push(name.clone());
-            }
-            if !name.ends_with(".lock") && !name.ends_with(".stamp") {
-                all.push(name);
-            }
-        }
-    }
-    (all, secret)
+/// A run that is not repeated when its machine is lost, whose command is `script`.
+fn once(h: &Home, script: &str) -> home::Run {
+    let args = ["--restart=no", "--", "/bin/sh", "-c", script];
+    h.wait("t", &[&OLD[..], &args].concat())
+}
+
+/// What `/bin/sh -c SCRIPT` prints.
+fn sh(script: &str) -> String {
+    let out = std::process::Command::new("/bin/sh")
+        .args(["-c", script])
+        .output();
+    String::from_utf8(out.unwrap().stdout).unwrap()
+}
+
+/// The files under the peer's `pool/` that hold the secret.
+fn secrets(peer: &Scratch) -> String {
+    sh(&format!("grep -rl {SECRET} '{}'", peer.state().display()))
 }
 
 /// Fails when the secret is in a file of either state directory or in what `run` said, or when the
 /// peer still has a file of a workspace or of a run.
 fn leaves_nothing(h: &Home, peer: &Scratch, run: &home::Run) {
-    let none = Vec::<String>::new();
-    for state in [h.s.state(), peer.state()] {
-        assert_eq!(files(&state).1, none, "{}", run.stderr());
-    }
-    for dir in ["pool/ws", "pool/run"] {
-        assert_eq!(files(&peer.state().join(dir)).0, none);
-    }
+    let (here, there) = (h.s.state(), peer.state());
+    let pool = there.join("pool");
+    let left = "-type f ! -name '*.lock' ! -name '*.stamp'";
+    let left = sh(&format!("cd '{}' && find ws run {left}", pool.display()));
+    let here = sh(&format!("grep -rl {SECRET} '{}'", here.display()));
+    assert_eq!((&*secrets(peer), &*here, &*left), ("", "", ""));
     assert!(![run.stderr(), stdout(run)].concat().contains(SECRET));
 }
 
@@ -524,10 +750,11 @@ fn leaves_nothing(h: &Home, peer: &Scratch, run: &home::Run) {
 /// the run, the values are gone there after it, what a build made of them included, and they are in
 /// no output, offer, record or argument. A file that is not here is not made up. Mutations: put the
 /// files in the tree before `prepare`; make them with the usual mode; delete the files alone, and the
-/// build's copy stays; leave the workspace when the run is lost.
+/// build's copy stays; leave the workspace when the run is lost; name the files as changed there;
+/// after a crash, delete them only when the workspace is taken again.
 #[test]
 fn env_files_reach_the_command_and_go() {
-    let (h, peer) = with_env_files("send-env");
+    let (h, peer) = with_env_files("send-env-files");
     let script = "ls -l .env.test web/.env | cut -c1-10 > \"$0\"; cat .env.test web/.env >> \"$0\"
         ls .env.none; mkdir out; cp .env.test out/built
         echo; ps -axo args | grep -cFf .env.test; exit 3";
@@ -536,13 +763,15 @@ fn env_files_reach_the_command_and_go() {
     let got = std::fs::read_to_string(h.marker("got").0).unwrap();
     assert_eq!(got, format!("-rw-------\n-rw-------\n{SECRET}{SECRET}"));
     assert!(stdout(&run).ends_with("\n0\n"), "{}", stdout(&run));
+    let line = "went there for the run: .env.test, web/.env; stayed here: web/.env.other\n";
+    assert!(run.stderr().ends_with(line), "{}", run.stderr());
     let session = read(&h, 0);
     assert!(!session.split("\ngo ").next().unwrap().contains(SECRET));
     leaves_nothing(&h, &peer, &run);
 
     let held = "echo started; mkdir out; cp .env.test out/built; sleep 60";
     for (sig, code) in [("-INT", 130), ("-KILL", 69)] {
-        let run = shell(&h, held, "x");
+        let run = once(&h, held);
         until("started", || stdout(&run).starts_with("started"));
         let pid = match sig {
             "-INT" => run.child.borrow().id(),
@@ -551,28 +780,23 @@ fn env_files_reach_the_command_and_go() {
         assert!(kill(sig, &pid.to_string()));
         assert_eq!(run.exited(BOUND), Some(code), "{}", run.stderr());
         // After the signal here the peer ends the group in 5 s, with nobody to tell.
-        let over = || files(&peer.state().join("pool/run")).0.is_empty();
+        let over = || secrets(&peer).is_empty();
         within(Duration::from_secs(9), "the session's end there", over);
         leaves_nothing(&h, &peer, &run);
     }
-}
 
-/// `pool-serve` killed mid-run, as by a crash of its machine, leaves the files there; the next session,
-/// for a label without any, deletes them before its command starts. Mutation: delete them only when
-/// the workspace is taken again.
-#[test]
-fn next_session_deletes_env_files_after_a_crash() {
-    let (h, peer) = with_env_files("send-env-crash");
-    let run = shell(&h, "echo started; sleep 3", "x");
+    // As a crash of that machine: the files stay until its next session, for a label without any.
+    let run = once(&h, "echo started; sleep 3");
     until("started", || stdout(&run).starts_with("started"));
-    assert!(kill("-KILL", &h.record("alpha", 0, "serve")));
+    assert!(kill("-KILL", &h.record("alpha", 3, "serve")));
     assert_eq!(run.exited(BOUND), Some(69), "{}", run.stderr());
-    let left = || files(&peer.state().join("pool")).1.len();
-    assert!(left() > 0);
+    assert_ne!(secrets(&peer), "");
     let needs = ANYWHERE.to_owned() + "env_files = []\n";
     std::fs::write(h.s.state().join("needs.toml"), needs).unwrap();
     let next = shell(&h, "echo started; sleep 2", "x");
     until("the next command", || stdout(&next).starts_with("started"));
-    assert_eq!(left(), 0);
+    assert_eq!(secrets(&peer), "");
     assert_eq!(next.exited(BOUND), Some(0), "{}", next.stderr());
+    let line = "stayed here: .env.test, web/.env.other, web/.env\n";
+    assert!(next.stderr().ends_with(line), "{}", next.stderr());
 }

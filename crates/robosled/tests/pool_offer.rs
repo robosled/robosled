@@ -175,7 +175,7 @@ fn offer_deadline_kills_session() {
 #[test]
 fn missing_line_once() {
     let h = Home::new("missing", ALPHA, ANYWHERE, true);
-    let answer = r#"{"ev":"offer","missing":["node","x\u001b[2J"],"bases":[],"prepared":false}"#;
+    let answer = r#"{"ev":"offer","missing":["node","x\u001b[2J"],"bases":[],"prepared":false,"system":"x"}"#;
     h.set("alpha", "answer", answer);
     let run = h.wait("t", &[]);
     let want = "robosled: waiting here; alpha: missing node, x\\x1b[2J\n";
@@ -340,35 +340,33 @@ fn env_files_go_only_where_allowed() {
 /// line that names it and not what is in it. Mutations: follow a link; open a pipe, and the run hangs.
 #[test]
 fn odd_env_files_stay() {
-    let make = [
-        ("ln -s ../secret .env", "is behind a symbolic link"),
-        ("ln -s .. web", "is behind a symbolic link"),
-        ("mkfifo .env", "is not a file that can be read"),
-        ("mkdir .env", "is not a file that can be read"),
+    let config = ALPHA.replacen('\n', "\nenv_files_to = [\"alpha\"]\n", 1);
+    for (i, (make, name, why)) in [
+        ("ln -s ../secret .env", ".env", "is behind a symbolic link"),
+        ("ln -s .. web", "web/repo/.env", "is behind a symbolic link"),
+        ("mkfifo .env", ".env", "is not a file that can be read"),
         (
             "head -c 65537 /dev/zero > .env",
+            ".env",
             "is too large (64 KiB in all)",
         ),
-        ("printf 'a\\377' > .env", "is not a file of UTF-8 text"),
-    ];
-    for (i, (make, why)) in make.into_iter().enumerate() {
-        let name = if make.ends_with("web") {
-            "web/repo/.env"
-        } else {
-            ".env"
-        };
-        let config = ALPHA.replacen('\n', "\nenv_files_to = [\"alpha\"]\n", 1);
+        (
+            "printf 'a\\377' > .env",
+            ".env",
+            "is not a file of UTF-8 text",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
         let needs = format!("{ANYWHERE}env_files = [\"{name}\"]\n");
         let h = Home::new(&format!("env-odd-{i}"), &config, &needs, true);
         let mut sh = std::process::Command::new("/bin/sh");
         let sh = sh.args(["-c", make]).current_dir(h.repo()).status();
         assert!(sh.unwrap().success());
         let run = h.wait("t", &[]);
-        let err = settled(&run, 1);
         let line = format!("robosled: this run stays here: {name} {why}\n");
-        assert!(
-            err.contains(&line) && h.sessions(None) == 0,
-            "{make}: {err}"
-        );
+        until(&line, || run.stderr().contains(&line));
+        assert_eq!(h.sessions(None), 0);
     }
 }

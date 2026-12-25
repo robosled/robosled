@@ -42,6 +42,11 @@ boundary and does not enforce anything.
   filesystems are not host-local, and a second user's processes are not part of the budget.
   robosled refuses a state directory on a network, FUSE or VM-shared filesystem (NFS, SMB, AFP,
   WebDAV, macFUSE, 9p, vboxsf, Ceph, AFS). Multi-user hosts are not supported.
+- **A pool sends `.env` files only where its owner allows.** A label's `env_files` names exact files, and `[pool]
+  env_files_to` the machines that may get them; both are in the configuration directory, which a cloned repository cannot
+  write. They travel over `ssh` outside git, are readable there by the user `ssh` logs in as, and so by anything that runs as that
+  user, and are deleted with the run's workspace when it ends, or after a crash at the next session there. Deleting does not
+  erase the disk, and what the command itself prints or writes elsewhere is its own.
 - **A pool runs what its owner's machines send.** With `[pool]` naming other machines, a run whose
   label's `where` or `--where auto` lets it go is sent over `ssh`, as the user `ssh` logs in as
   there, and `robosled pool-serve` there runs what the session asks: the command, and the label's
@@ -52,8 +57,11 @@ boundary and does not enforce anything.
   files and untracked secret-looking files (`.env*`, `.npmrc`, `.netrc`, `*.pem`, `*.key`, `id_*`,
   `*.p12`, in any letter case) behind and names the latter; it carries everything else, and a secret
   once committed travels with the history. What is untracked in an `.env*` directory stays too, but a
-  directory of another such name, `id_map/` or `certs.pem/`, travels like any other. Nothing of the
-  environment travels: `ssh` gets `HOME`, `USER`, `PATH` and `SSH_AUTH_SOCK` alone, with agent and
+  directory of another such name, `id_map/` or `certs.pem/`, travels like any other. Of the
+  environment only the variables that the label's `env` in `needs.toml` names travel, on the session's
+  stdin and into the command's environment there, never into an argument list; Robosled
+  prints their names alone. On this machine they pass through a file without a name in the state directory
+  while a workspace is prepared ahead, and a hash of them is in the key that the peer keeps with a workspace. `ssh` gets `HOME`, `USER`, `PATH` and `SSH_AUTH_SOCK` alone, with agent and
   port forwarding off, and the command runs in the peer's login environment. Opting in is a default, not a control: it lives in the configuration
   directory, which a cloned repository cannot write, and an agent with a shell can run `ssh` itself.
 

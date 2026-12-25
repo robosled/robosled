@@ -12,9 +12,11 @@ use robosled_sys::fs::try_lock_exclusive;
 use robosled_sys::spawn::{Input, Output};
 
 use super::send::unlinked;
-use super::wire::{nonce, valid_id};
+use super::wire::{Changed, nonce, valid_id};
 use crate::support;
 
+/// The most changed files a run names.
+pub const NAMED: usize = 20;
 const DAY: u64 = 86_400;
 /// Unused this long, a workspace is removed; a repository, with its workspaces, after `REPO_AGE`.
 const WORKSPACE_AGE: Duration = Duration::from_secs(7 * DAY);
@@ -379,6 +381,25 @@ impl Workspace {
     pub fn mark<'a>(&self, names: impl Iterator<Item = &'a String>) -> io::Result<()> {
         let names: String = names.map(|n| format!("{n}\0")).collect();
         fs::write(self.tree.with_extension("env"), names)
+    }
+
+    /// What changed in the tree since `commit` was checked out, ignored files and given ones aside; `None` when
+    /// git cannot say.
+    pub fn changed(&self, commit: &str) -> Option<Changed> {
+        let at = ("-C", self.tree.as_path());
+        // What the command committed there is lost to the home as well.
+        git(at, &["reset", "-q", "--soft", commit]).ok()?;
+        let status = ["status", "--porcelain", "-z", "--no-renames", "-unormal"];
+        let out = String::from_utf8_lossy(&git(at, &status).ok()?).into_owned();
+        let given = fs::read_to_string(self.tree.with_extension("env")).unwrap_or_default();
+        let names: Vec<_> = (out.split_terminator('\0'))
+            .filter_map(|e| e.get(3..))
+            .filter(|name| !given.split('\0').any(|g| g == *name))
+            .collect();
+        Some(Changed {
+            total: names.len(),
+            names: names.into_iter().take(NAMED).map(String::from).collect(),
+        })
     }
 
     /// The key the `prepare` stamp starts with, when it is one.

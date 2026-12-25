@@ -197,7 +197,7 @@ fn where_(value: &toml::Value) -> Option<Where> {
 
 /// Whether `path` names one `.env` or `.env.*` file under the repository's top: it is the permission
 /// for a secret to travel, so no pattern, folder or other name fits.
-pub fn env_file(path: &str) -> bool {
+fn env_file(path: &str) -> bool {
     let plain = |c: char| !c.is_control() && !"*?[]{}\\:".contains(c);
     let name = path.rsplit('/').next().unwrap_or_default();
     path.chars().all(plain)
@@ -210,7 +210,7 @@ pub fn env_file(path: &str) -> bool {
 
 /// Whether a shell could set a variable of this name, and it may travel: not one that decides there
 /// which programs are found, how they load, or what Robosled itself does.
-fn variable(name: &str) -> bool {
+pub fn variable(name: &str) -> bool {
     let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
     let there = ["PATH", "HOME"].contains(&name)
         || ["ROBOSLED_", "LD_", "DYLD_"]
@@ -441,31 +441,9 @@ env_files = []
             ..Entry::default()
         };
         assert_eq!(got, [a, b, Entry::default(), d]);
-        for path in [
-            "",
-            ".",
-            "/",
-            "*",
-            ".env*",
-            ".env.?",
-            ".env.[a]",
-            "**/.env",
-            ":/.env",
-            ".env/",
-            ".envs/x",
-            ".envrc",
-            ".env.",
-            "/.env",
-            "../.env",
-            "a/../.env",
-            "./.env",
-            "a//.env",
-            "id_rsa",
-            "a/x.pem",
-            "a\\.env",
-            ".env\n",
-            ".env/id_rsa",
-        ] {
+        let refused = "|.|/|*|.env*|.env.?|.env.[a]|**/.env|:/.env|.env/|.envs/x|.envrc|.env.|/.env|\
+                       ../.env|a/../.env|./.env|a//.env|id_rsa|a/x.pem|a\\.env|.env\n|.env/id_rsa";
+        for path in refused.split('|') {
             assert!(!env_file(path), "{path:?}");
         }
         for key in [

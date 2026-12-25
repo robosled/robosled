@@ -58,6 +58,7 @@ pub fn queued(
     let (mut reasons, mut floor, mut least) = (Vec::new(), false, Mib(0));
     let cmd = command_text(&opts.argv);
     let mut kept = Kept::default();
+    let repeatable = opts.restart == Some(true) && !asked.no_restart;
     // Whether the run printed a waiting line, after which it ends with its summary.
     let mut said = false;
     loop {
@@ -96,7 +97,8 @@ pub fn queued(
                 compared(&host, &ask).with("forced", ask.forced),
             );
             let corner = engine.paths().state_dir.join("pool");
-            match send::go(*taken, &req.label, &corner, &mut launch.events, io) {
+            let run = (&req.label, repeatable);
+            match send::go(*taken, run, &corner, &mut launch.events, io) {
                 Sent::Exit(status) => {
                     let took = at.elapsed().as_secs_f64();
                     let end = match status {
@@ -109,7 +111,19 @@ pub fn queued(
                     rec.emit(Event::Returned, &f);
                     return status;
                 }
-                Sent::Requeue => {
+                Sent::Lost(why) => {
+                    let _ = io.err(&format!("robosled: {why}; back in the queue here"));
+                    let away = at.elapsed();
+                    let f = Fields::default().with("host", &host);
+                    let f = f.with("took_s", away.as_secs_f64()).with("end", "lost");
+                    rec.emit(Event::Returned, &f);
+                    // The time it was away is no time it waited.
+                    kept.lost(&host, away);
+                    end = end.map(|end| after(end, away));
+                    req.arrival = Some(first);
+                }
+                Sent::Requeue(why) => {
+                    let _ = io.err(&format!("robosled: {why}; back in the queue here"));
                     kept.unstage(&host);
                     kept.back_off(&host, Instant::now());
                     req.arrival = Some(first);

@@ -1,6 +1,6 @@
 //! The granted run sent: its snapshot and pack, then the command's output and verdict.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
 use std::io::{self, BufRead, PipeWriter, Read, Seek, Write};
@@ -8,7 +8,6 @@ use std::os::fd::AsFd;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Mutex, PoisonError};
 use std::thread::Thread;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -20,8 +19,10 @@ use robosled_sys::spawn::{Exit, Input, Output, capture, set_nonblocking};
 use serde::Deserialize;
 
 use super::caller::{BEAT_EVERY, Session, drain, ssh_command};
+use super::corner::NAMED;
+use super::serve::{GRACE, SILENCE};
 use super::wire::{
-    ENV_FILES_MAX, LINE_MAX, OfferRequest, StreamFilter, Verdict, go_line, nonce, valid_id,
+    Changed, ENV_FILES_MAX, LINE_MAX, OfferRequest, StreamFilter, Verdict, go_line, nonce, valid_id,
 };
 use crate::cmd::run::label::repo_name;
 use crate::cmd::run::signals;
@@ -39,10 +40,14 @@ const BUILD_DEADLINE: Duration = Duration::from_secs(600);
 const SECRETS: [&str; 7] = [
     ".env*", ".npmrc", ".netrc", "*.pem", "*.key", "id_*", "*.p12",
 ];
+/// From the loss of a session, when `pool-serve` has ended its command there: the lease and the
+/// grace after it, and 5 s more for its steps. Only a machine that slept meanwhile may go on for
+/// some seconds after it wakes.
+const COPY_ENDS: Duration = Duration::from_secs(SILENCE.as_secs() + GRACE.as_secs() + 5);
+/// Why a run whose snapshot failed stays here.
+pub const UNMADE: &str = "its snapshot could not be made";
 /// A file in `out/` unchanged this long is a killed run's.
 const STALE: Duration = Duration::from_secs(3600);
-/// The files this run last named as left here: a snapshot leaving others names them again.
-static LEFT_SAID: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// A pack over this many bytes is named in the `sent to` line, since untracked files travel unless
 /// ignored: this repository packs to about 8 MB, with its build directory unignored to 124 MB.
 const BIG_PACK: u64 = 50_000_000;
@@ -61,6 +66,8 @@ const IDENTITY: [(&str, &str); 6] = [
 pub struct Snapshot {
     pub commit: String,
     pub left_out: Vec<String>,
+    /// The text of the label's `.env` files, by path from the top: in no commit.
+    pub env_files: BTreeMap<String, String>,
 }
 
 /// Why a run cannot go to another machine, which it says once before it stays here.
@@ -113,19 +120,79 @@ pub fn repo_id(dir: &Path) -> Result<(String, String), NotSendable> {
     Ok((id, prefix.to_owned()))
 }
 
-/// The text of each of `names`, `.env` files by path from the top of the work tree `dir` is in; one
-/// that is not there is left out, as the command misses it here too. An error names the file and
-/// never what is in it.
-pub fn read_env_files(dir: &Path, names: &[String]) -> Result<BTreeMap<String, String>, String> {
-    let mut files = BTreeMap::new();
-    if names.is_empty() {
-        return Ok(files);
+/// The working tree of the repository `dir` is in, as a commit on `HEAD`, and what differs from it
+/// here; or why it may not go, an `.env*` file it would not carry among the reasons, unless the
+/// label says with `env_files` which it needs. The user's index is copied, never written.
+pub fn snapshot(
+    dir: &Path,
+    corner: &Path,
+    env_files: Option<&[String]>,
+) -> Result<Snapshot, String> {
+    repo_id(dir).map_err(|e| e.0.to_owned())?;
+    let end = Instant::now() + BUILD_DEADLINE;
+    let found = ["rev-parse", "--git-path", "index", "--show-cdup"];
+    let found = git(dir, &found, &[], end).ok_or(UNMADE)?;
+    let (real, up) = found.split_once('\n').ok_or(UNMADE)?;
+    let out = out_dir(corner).map_err(|_| UNMADE)?;
+    let index = out.join(format!("{}.index", std::process::id()));
+    let (real, top) = (dir.join(real), dir.join(up.trim_end()));
+    // The copy keeps the index's mtime, which git's check for entries written in the same second
+    // as their file compares against: a newer copy would ship a staged blob for a later edit.
+    let copied = fs::metadata(&real)
+        .and_then(|m| m.modified())
+        .and_then(|mtime| {
+            fs::copy(&real, &index)?;
+            fs::File::options()
+                .write(true)
+                .open(&index)?
+                .set_modified(mtime)
+        });
+    if let Err(e) = copied {
+        // Without an index yet, `add` starts from none.
+        (e.kind() == io::ErrorKind::NotFound)
+            .then_some(())
+            .ok_or(UNMADE)?;
     }
-    let end = Instant::now() + GIT_DEADLINE;
-    let top = git(dir, &["rev-parse", "--show-toplevel"], &[], end);
-    let top = top.ok_or("its repository's top could not be read")?;
-    let top = Path::new(top.trim_end_matches('\n'));
-    let mut room = ENV_FILES_MAX;
+    let env = [("GIT_INDEX_FILE", index.as_os_str())];
+    let built = (|| {
+        let (mut left_out, ignored) = stays(&top, &env, BUILD_DEADLINE, env_files)?;
+        // The rest by name again, for a file made since; a tracked name as it is spelt, since a
+        // wider pattern would keep the edit of a tracked `ID_Table.java` here.
+        let tracked = SECRETS.map(|name| format!(":(top,exclude,glob)**/{name}\0"));
+        let mut paths = format!(":/\0{}", tracked.concat()).into_bytes();
+        for path in &left_out {
+            paths.extend([b":(top,exclude,literal)", &**path, b"\0"].concat());
+        }
+        let add = ["add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"];
+        let io = (Input::Bytes(&paths), Output::Captured);
+        let left = end.saturating_duration_since(Instant::now());
+        git_in(&top, &add, &env, io, left).map_err(|_| UNMADE)?;
+        let tree = git(dir, &["write-tree"], &env, end).ok_or(UNMADE)?;
+        // Not excluded above: `add` passes an ignored file by, and fails on its name.
+        left_out.extend(ignored);
+        Ok::<_, String>((left_out, tree))
+    })();
+    let _ = fs::remove_file(&index);
+    let (left_out, tree) = built?;
+    let identity = IDENTITY.map(|(name, value)| (name, OsStr::new(value)));
+    let args = format!(
+        "commit-tree --no-gpg-sign {} -p HEAD -m robosled",
+        tree.trim_end()
+    );
+    let args: Vec<_> = args.split(' ').collect();
+    let commit = git(dir, &args, &identity, end).ok_or(UNMADE)?;
+    let shown = |path: &Vec<u8>| String::from_utf8_lossy(path).into_owned();
+    Ok(Snapshot {
+        commit: commit.trim_end().to_owned(),
+        left_out: left_out.iter().map(shown).collect(),
+        env_files: read_env_files(&top, env_files.unwrap_or_default())?,
+    })
+}
+
+/// The text of each of `names`, `.env` files by path from `top`; one that is not there is left out, as
+/// the command misses it here too. An error names the file and never what is in it.
+fn read_env_files(top: &Path, names: &[String]) -> Result<BTreeMap<String, String>, String> {
+    let (mut files, mut room) = (BTreeMap::new(), ENV_FILES_MAX);
     for name in names {
         // No part of the path may be a link: it could lead out of the repository. A pipe, as some
         // password managers make, would hold the run up.
@@ -152,73 +219,68 @@ pub fn read_env_files(dir: &Path, names: &[String]) -> Result<BTreeMap<String, S
     Ok(files)
 }
 
-/// The working tree at `dir` as a commit on `HEAD`, built through a copy of the index in
-/// `corner/out/`, removed after; ignored files and the secret-looking names stay here. The user's
-/// index, stash and `HEAD` are untouched. Not sendable as [`repo_id`] says, or when git fails.
-pub fn snapshot(dir: &Path, corner: &Path) -> Result<Snapshot, NotSendable> {
-    repo_id(dir)?;
-    let failed = NotSendable("its snapshot could not be made");
-    let end = Instant::now() + BUILD_DEADLINE;
-    let real = git(dir, &["rev-parse", "--git-path", "index"], &[], end).ok_or(failed)?;
-    let out = out_dir(corner).map_err(|_| failed)?;
-    let index = out.join(format!("{}.index", std::process::id()));
-    let real = dir.join(real.trim_end());
-    // The copy keeps the index's mtime, which git's check for entries written in the same second
-    // as their file compares against: a newer copy would ship a staged blob for a later edit.
-    let copied = fs::metadata(&real)
-        .and_then(|m| m.modified())
-        .and_then(|mtime| {
-            fs::copy(&real, &index)?;
-            fs::File::options()
-                .write(true)
-                .open(&index)?
-                .set_modified(mtime)
-        });
-    if let Err(e) = copied {
-        // Without an index yet, `add` starts from none.
-        (e.kind() == io::ErrorKind::NotFound)
-            .then_some(())
-            .ok_or(failed)?;
-    }
-    let env = [("GIT_INDEX_FILE", index.as_os_str())];
-    // Secret-name filter: warns, never refuses; adversary, an honest unignored secret file;
-    // anchor, this temporary index; a committed secret passes it.
-    let others = |paths: &[&str]| {
-        let list = "ls-files -z --others --exclude-standard --full-name --no-empty-directory";
-        let list: Vec<_> = list.split(' ').collect();
-        git(dir, &[&list, paths].concat(), &env, end)
-    };
-    let built = (|| {
-        let names = SECRETS.map(|name| format!(":(top,glob,icase)**/{name}"));
-        let not_within = ["--", ":(top,exclude,glob,icase)**/.env*/**"];
-        let mut left_out = others(&[&not_within[..], &names.each_ref().map(|n| &**n)].concat())?;
-        // A directory with nothing tracked once, not its files: `.env/` may be a virtualenv.
-        left_out += &others(&["--directory", "--", ":(top,glob,icase)**/.env*/**"])?;
-        // Tracked names as they are spelt, untracked ones as listed, on stdin: a wider pattern would
-        // keep the edit of a tracked `ID_Table.java` here, and it would run stale there.
-        let tracked = SECRETS.map(|name| format!(":(top,exclude,glob)**/{name}\0"));
-        let untracked = left_out.split_terminator('\0');
-        let untracked = untracked.map(|path| format!(":(top,exclude,literal){path}\0"));
-        let paths = format!(":/\0{}{}", tracked.concat(), untracked.collect::<String>());
-        let add = ["add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"];
-        let io = (Input::Bytes(paths.as_bytes()), Output::Captured);
-        let left = end.saturating_duration_since(Instant::now());
-        git_in(dir, &add, &env, io, left).ok()?;
-        Some((left_out, git(dir, &["write-tree"], &env, end)?))
-    })();
-    let _ = fs::remove_file(&index);
-    let (left_out, tree) = built.ok_or(failed)?;
-    let identity = IDENTITY.map(|(name, value)| (name, OsStr::new(value)));
-    let args = format!(
-        "commit-tree --no-gpg-sign {} -p HEAD -m robosled",
-        tree.trim_end()
-    );
+type Paths = Vec<Vec<u8>>;
+
+/// What a snapshot of the work tree at `top` would not carry as it is here, by path from the top, from
+/// one `git status` against the index `env` names: secret-looking names untracked, edited or deleted,
+/// and repositories inside the tree. An `.env*` file or directory, ignored or staged alone too, is
+/// the error instead, unless the label `says` which it needs: another one stays then, the ignored
+/// ones apart. Adversary: an honest secret that would travel, or run there in an older
+/// version unsaid; anchor: that index. A committed secret passes it, and a directory ignored as a
+/// whole is not looked into.
+fn stays(
+    top: &Path,
+    env: &[(&str, &OsStr)],
+    left: Duration,
+    says: Option<&[String]>,
+) -> Result<(Paths, Paths), String> {
+    let args = "status --porcelain -z --no-renames --untracked-files=all --ignored=matching";
     let args: Vec<_> = args.split(' ').collect();
-    let commit = git(dir, &args, &identity, end).ok_or(failed)?;
-    Ok(Snapshot {
-        commit: commit.trim_end().to_owned(),
-        left_out: left_out.split_terminator('\0').map(String::from).collect(),
-    })
+    let listed = git_in(top, &args, env, (Input::Null, Output::Captured), left);
+    let listed = listed.map_err(|_| UNMADE)?;
+    let (mut env_files, mut left_out, mut ignored) = (BTreeSet::new(), Vec::new(), Vec::new());
+    for entry in listed.split(|&b| b == 0) {
+        let (Some(&[_, here]), Some(path)) = (entry.first_chunk::<2>(), entry.get(3..)) else {
+            continue;
+        };
+        let names: Vec<_> = path.split(|&b| b == b'/').collect();
+        let env = |name: &&[u8]| secret(".env*", &name.to_ascii_lowercase());
+        if let Some(upto) = names.iter().position(env).and_then(|at| names.get(..=at)) {
+            match says {
+                None => {
+                    _ = env_files.insert(String::from_utf8_lossy(&upto.join(&b'/')).into_owned())
+                }
+                Some(needed) if needed.iter().any(|n| n.as_bytes() == path) => {}
+                Some(_) if here == b'!' => ignored.push(path.to_vec()),
+                Some(_) => left_out.push(path.to_vec()),
+            }
+            continue;
+        }
+        let name = names.last().copied().unwrap_or_default();
+        let any = |name: &[u8]| SECRETS.iter().any(|pattern| secret(pattern, name));
+        let stays = match here {
+            b'!' | b' ' => false,
+            // Untracked: in any case. A path that ends in `/` is a repository of its own.
+            b'?' => name.is_empty() || any(&name.to_ascii_lowercase()),
+            _ => any(name),
+        };
+        if stays {
+            left_out.push(path.to_vec());
+        }
+    }
+    if env_files.is_empty() {
+        return Ok((left_out, ignored));
+    }
+    let files = named(env_files.len(), &Vec::from_iter(env_files));
+    Err(format!("with files that do not travel: {files}"))
+}
+
+/// Whether `name` is one of `pattern`, of `SECRETS`.
+fn secret(pattern: &str, name: &[u8]) -> bool {
+    match pattern.split_once('*') {
+        Some((head, tail)) => name.starts_with(head.as_bytes()) && name.ends_with(tail.as_bytes()),
+        None => name == pattern.as_bytes(),
+    }
 }
 
 /// A thin pack of `commit` without what the `bases` this repository has hold, in an unlinked
@@ -249,7 +311,11 @@ pub fn pack(dir: &Path, corner: &Path, commit: &str, bases: &[String]) -> io::Re
 /// The `prepare` key of the label of `class` in the work tree at `dir`: the `git hash-object` id
 /// of the class and the blob ids `git hash-object` gives `files`, paths from the top, as the
 /// working tree has them.
-pub fn prepare_key(dir: &Path, class: &str, files: &[String]) -> io::Result<String> {
+pub fn prepare_key(
+    dir: &Path,
+    class: &str,
+    (files, env): (&[String], &BTreeMap<String, Option<String>>),
+) -> io::Result<String> {
     let end = Instant::now() + GIT_DEADLINE;
     let failed = || io::Error::other("git hash-object failed");
     let up = git(dir, &["rev-parse", "--show-cdup"], &[], end).ok_or_else(failed)?;
@@ -258,7 +324,8 @@ pub fn prepare_key(dir: &Path, class: &str, files: &[String]) -> io::Result<Stri
         &files.iter().map(String::as_str).collect::<Vec<_>>(),
     ];
     let ids = git(&dir.join(up.trim_end()), &args.concat(), &[], end).ok_or_else(failed)?;
-    let text = format!("{class}\n{ids}");
+    let vars: String = env.iter().map(|(n, v)| format!("{n}={v:?}\n")).collect();
+    let text = format!("{class}\n{ids}{vars}");
     let io = (Input::Bytes(text.as_bytes()), Output::Captured);
     let key = git_in(dir, &["hash-object", "--stdin"], &[], io, GIT_DEADLINE)?;
     Ok(String::from_utf8_lossy(&key).trim_end().to_owned())
@@ -270,6 +337,7 @@ struct Stage {
     host: String,
     request: OfferRequest,
     bases: Vec<String>,
+    env_files: Option<Vec<String>>,
 }
 
 /// `robosled pool-stage` (hidden): reads one line `{host, request, bases}`, takes a snapshot of
@@ -293,11 +361,12 @@ fn stage(io: &mut Io) -> Option<Exit> {
         host,
         mut request,
         bases,
+        env_files,
     } = serde_json::from_slice(&line).ok()?;
     let host = PoolName::new(&host)?;
     let corner = config::paths().ok()?.state_dir.join("pool");
     let dir = std::env::current_dir().ok()?;
-    let snap = snapshot(&dir, &corner).ok()?;
+    let snap = snapshot(&dir, &corner, env_files.as_deref()).ok()?;
     let shipped = (|| {
         let (mut pack, n) = pack(&dir, &corner, &snap.commit, &bases)?;
         (request.nonce, request.stage) = (nonce(), true);
@@ -330,20 +399,31 @@ fn stage(io: &mut Io) -> Option<Exit> {
 /// How a run sent to a peer ended there.
 pub enum Sent {
     Exit(ExitStatus),
-    /// Lost before its command started there, refused, or its snapshot or pack failed here: back
-    /// in the queue at its first arrival, the host backed off.
-    Requeue,
+    /// Lost before its command started there, refused, or its snapshot or pack failed here, as the
+    /// text says: it waits again, at its first arrival.
+    Requeue(String),
+    /// A run that may be repeated, lost with its machine, as the text says: it waits again too, but
+    /// not there, where its command may still be running.
+    Lost(String),
 }
 
 /// Sends the run `t` took. Its snapshot and the thin pack against the peer's bases and the
 /// staged commit are built while a thread beats the lease, stopped and joined before `go` is
 /// written. Then `go` and the pack, and the command's output and verdict, relayed until both
 /// marks are in. A failure before the pack's last byte, or `refused`, puts the run back in the
-/// queue; after it a loss is 69, said in a line; a signal that ends a wait closes the session.
-/// From the pack's last byte until it returns, an away file shows the run sent, of `label`.
-pub fn go(mut t: Taken, label: &Label, corner: &Path, events: &mut EventLoop, io: &mut Io) -> Sent {
+/// queue; after it a loss of the machine does so with `restart` and is 69 without, said in a line;
+/// a signal that ends a wait closes the session. A command that ended there is reported last:
+/// where it ran, what stayed here, what it changed there. From the pack's last byte until it
+/// returns, an away file shows the run sent, of `label`.
+pub fn go(
+    mut t: Taken,
+    (label, restart): (&Label, bool),
+    corner: &Path,
+    events: &mut EventLoop,
+    io: &mut Io,
+) -> Sent {
     let Some(stdin) = t.session.stdin.take() else {
-        return requeue(io, &t.host, false);
+        return requeue(&t.host, false);
     };
     let mut bases = std::mem::take(&mut t.session.bases);
     bases.extend(t.staged.take());
@@ -354,34 +434,25 @@ pub fn go(mut t: Taken, label: &Label, corner: &Path, events: &mut EventLoop, io
         let beat = scope.spawn(|| beats(&stdin, &stop));
         let _stop = StopBeat(&stop, beat.thread());
         let dir = std::env::current_dir().ok()?;
-        let snap = snapshot(&dir, corner).ok()?;
+        let snap = snapshot(&dir, corner, t.env_files.as_deref()).ok()?;
         let (pack, n) = pack(&dir, corner, &snap.commit, &bases).ok()?;
-        let files = read_env_files(&dir, &t.env_files).ok()?;
-        Some((snap, pack, n, files))
+        Some((snap, pack, n))
     });
-    let Some((snap, mut pack, n, files)) = built else {
-        return requeue(io, &t.host, true);
+    let Some((snap, mut pack, n)) = built else {
+        return requeue(&t.host, true);
     };
-    let mut said = LEFT_SAID.lock().unwrap_or_else(PoisonError::into_inner);
-    if *said != snap.left_out && !snap.left_out.is_empty() {
-        said.clone_from(&snap.left_out);
-        let line = format!(
-            "robosled: left on this machine: {}",
-            snap.left_out.join(", ")
-        );
-        let _ = io.err(&escaped(line));
-    }
-    let json = match files.is_empty() {
+    let sent: Vec<String> = snap.env_files.keys().cloned().collect();
+    let files = match sent.is_empty() {
         true => Vec::new(),
-        false => serde_json::to_vec(&files).unwrap_or_default(),
+        false => serde_json::to_vec(&snap.env_files).unwrap_or_default(),
     };
     let mut to = &stdin;
     let written = set_nonblocking(stdin.as_fd(), false)
-        .and_then(|()| to.write_all(&go_line(&snap.commit, n, json.len())))
+        .and_then(|()| to.write_all(&go_line(&snap.commit, n, files.len())))
         .and_then(|()| io::copy(&mut pack, &mut to))
-        .and_then(|_| to.write_all(&json));
+        .and_then(|_| to.write_all(&files));
     if written.is_err() {
-        return requeue(io, &t.host, false);
+        return requeue(&t.host, false);
     }
     let now = RealClock.now().wall.0;
     let waited = now.saturating_sub(t.first_arrival.0);
@@ -395,15 +466,32 @@ pub fn go(mut t: Taken, label: &Label, corner: &Path, events: &mut EventLoop, io
             since_ns: now,
         },
     );
-    let _ = io.err(&sent_line(host, &waited, n));
-    let lost = |io: &mut Io, why: String| {
-        let _ = io.err(&format!("robosled: {why}"));
+    let _ = io.err(&sent_line(host, (&waited, &t.session.env), n));
+    let failed = |io: &mut Io, why: String| {
+        let left = match snap.left_out.len() {
+            0 => String::new(),
+            n => format!("; stayed here: {}", named(n, &snap.left_out)),
+        };
+        let _ = io.err(&escaped(format!("robosled: {why}{left}")));
         Sent::Exit(ExitStatus::Unavailable)
+    };
+    let lost = |io: &mut Io, why: String| match restart {
+        true => Sent::Lost(why),
+        false => failed(io, why),
     };
     match relay(&mut t.session, &stdin, events, io) {
         Err(sig) => Sent::Exit(ExitStatus::ChildSignal(sig)),
-        Ok(Some(Verdict::Exit(n))) => Sent::Exit(ExitStatus::Child(n)),
-        Ok(Some(Verdict::Refused)) => requeue(io, host, false),
+        Ok(Some(Verdict::Exit(n, changed))) => {
+            let ran = (host, t.session.system.as_str());
+            let _ = io.err(&escaped(report(
+                ran,
+                &sent,
+                &snap.left_out,
+                changed.as_ref(),
+            )));
+            Sent::Exit(ExitStatus::Child(n))
+        }
+        Ok(Some(Verdict::Refused)) => requeue(host, false),
         Ok(Some(Verdict::LostLease)) => lost(
             io,
             format!("{host} ended the run: no word from this machine for 30 s"),
@@ -413,7 +501,7 @@ pub fn go(mut t: Taken, label: &Label, corner: &Path, events: &mut EventLoop, io
             format!("robosled on {host} died mid-run; the command's group was ended there"),
         ),
         Ok(Some(Verdict::LostPrepare(n))) => {
-            lost(io, format!("prepare failed on {host} (exit {n})"))
+            failed(io, format!("prepare failed on {host} (exit {n})"))
         }
         Ok(None) => {
             let why = match t.session.child.try_reap() {
@@ -421,13 +509,25 @@ pub fn go(mut t: Taken, label: &Label, corner: &Path, events: &mut EventLoop, io
                 Ok(Some((Exit::Signal(n), _))) => format!("ssh ended by signal {n}"),
                 _ => "its streams ended".into(),
             };
-            lost(
-                io,
-                format!(
-                    "{host} lost mid-run ({why}); it may still be running there: up to 35 s \
-                     while that machine is awake, longer if it sleeps"
-                ),
-            )
+            let line = format!("{host} lost mid-run ({why})");
+            if !restart {
+                return failed(
+                    io,
+                    format!(
+                        "{line}; it may still be running there: up to 35 s while that machine is \
+                     awake, longer if it sleeps"
+                    ),
+                );
+            }
+            // A copy there must not meet the next one: `pool-serve` ends it by itself.
+            let secs = COPY_ENDS.as_secs();
+            let _ = io.err(&format!(
+                "robosled: {line}; waiting {secs} s for its copy there to end"
+            ));
+            match pause(events, COPY_ENDS) {
+                Err(sig) => Sent::Exit(ExitStatus::ChildSignal(sig)),
+                Ok(()) => lost(io, line),
+            }
         }
     }
 }
@@ -469,15 +569,26 @@ impl Drop for Away {
     }
 }
 
-/// The line of a run back in the queue: its snapshot or pack failed `here`, or `host` did not
-/// take it.
-fn requeue(io: &mut Io, host: &str, here: bool) -> Sent {
-    let why = match here {
+/// Waits `time` of wall clock, which goes on while this machine sleeps; the signal that ends it.
+fn pause(events: &mut EventLoop, time: Duration) -> Result<(), i32> {
+    let nanos = i64::try_from(time.as_nanos()).unwrap_or(i64::MAX);
+    let until = RealClock.now().wall.0.saturating_add(nanos);
+    while RealClock.now().wall.0 < until {
+        match events.wait(Some(Duration::from_millis(250))) {
+            Ok(Some(Event::Signal(sig))) if signals::between_steps(sig) => return Err(sig),
+            Ok(_) => {}
+            Err(_) => std::thread::sleep(Duration::from_millis(100)),
+        }
+    }
+    Ok(())
+}
+
+/// A run not sent after all: its snapshot or pack failed `here`, or `host` did not take it.
+fn requeue(host: &str, here: bool) -> Sent {
+    Sent::Requeue(match here {
         true => format!("the run's snapshot or pack for {host} failed here"),
         false => format!("{host} did not take the run"),
-    };
-    let _ = io.err(&format!("robosled: {why}; back in the queue here"));
-    Sent::Requeue
+    })
 }
 
 /// Writes an empty line on `to` at once and then every 5 s until `stop`; a failed write ends it.
@@ -519,12 +630,16 @@ fn relay(
     }
     let _ = events.arm_timer(Duration::from_secs(1));
     let mut next_beat = Instant::now() + BEAT_EVERY;
+    let mut last = [b'\n'; 2];
     let ended = loop {
         let mut over = true;
         for (i, (stream, filter, mark)) in streams.iter_mut().enumerate() {
             let gone = drain(stream, |bytes| {
                 let (out, got) = filter.feed(bytes);
                 let _ = io.raw(i == 1, &out);
+                if let (Some(last), Some(&byte)) = (last.get_mut(i), out.last()) {
+                    *last = byte;
+                }
                 *mark = mark.take().or(got);
             });
             over &= gone || mark.is_some();
@@ -550,6 +665,11 @@ fn relay(
             // A stream that ended without its mark: what was held back for one.
             let _ = io.raw(i, &filter.finish());
         }
+    }
+    if last != [b'\n'; 2] {
+        // The line that follows is this process's, not the end of the command's last one, on
+        // whichever stream: both may go to one pipe.
+        let _ = io.raw(true, b"\n");
     }
     let verdict = trailer.and_then(|t| Verdict::parse_trailer(&t, &s.nonce));
     Ok(verdict.filter(|_| end.is_some()))
@@ -604,8 +724,48 @@ fn git(dir: &Path, args: &[&str], env: &[(&str, &OsStr)], end: Instant) -> Optio
     String::from_utf8(git_in(dir, args, env, io, left).ok()?).ok()
 }
 
-/// The line that says the run left, with its pack's size when that is over `BIG_PACK`.
-fn sent_line(host: &str, waited: &str, n: u64) -> String {
+/// The first `NAMED` of `names`, and how many more there are of the `total`.
+fn named(total: usize, names: &[String]) -> String {
+    let shown = names.get(..NAMED).unwrap_or(names);
+    match total.saturating_sub(shown.len()) {
+        0 => shown.join(", "),
+        more => format!("{} and {more} more", shown.join(", ")),
+    }
+}
+
+/// The line after a command that ended on another machine: what a caller may have relied on and
+/// did not get.
+fn report(
+    (host, system): (&str, &str),
+    sent: &[String],
+    left: &[String],
+    changed: Option<&Changed>,
+) -> String {
+    let mut line = format!("robosled: ran on {host} ({system})");
+    if !sent.is_empty() {
+        line += &format!("; went there for the run: {}", sent.join(", "));
+    }
+    if !left.is_empty() {
+        line += &format!("; stayed here: {}", named(left.len(), left));
+    }
+    match changed {
+        None => line += "; what it changed there is not known",
+        Some(c) if c.total > 0 => {
+            let names = named(c.total, &c.names);
+            line += &format!("; changed there, not brought back: {names}");
+        }
+        Some(_) => {}
+    }
+    line
+}
+
+/// The line that says the run left, with the names of the variables that went with it, and its
+/// pack's size when that is over `BIG_PACK`.
+fn sent_line(host: &str, (waited, env): (&str, &[String]), n: u64) -> String {
+    let with = match env {
+        [] => String::new(),
+        names => format!("; with {}", names.join(", ")),
+    };
     let big = if n > BIG_PACK {
         format!(
             "; {} MB sent: untracked files travel unless ignored",
@@ -614,7 +774,7 @@ fn sent_line(host: &str, waited: &str, n: u64) -> String {
     } else {
         String::new()
     };
-    format!("robosled: sent to {host} (waited {waited} here{big})")
+    format!("robosled: sent to {host} (waited {waited} here{with}{big})")
 }
 
 #[cfg(test)]
@@ -625,7 +785,7 @@ mod tests {
     /// A pack over 50 MB is named, one at 50 MB is not. Mutation: never name it.
     #[test]
     fn a_big_pack_is_named() {
-        let line = |n| sent_line("alpha", "2m00s", n);
+        let line = |n| sent_line("alpha", ("2m00s", &[]), n);
         assert_eq!(
             line(50_000_000),
             "robosled: sent to alpha (waited 2m00s here)"
@@ -635,6 +795,14 @@ mod tests {
             "robosled: sent to alpha (waited 2m00s here; 124 MB sent: untracked files travel \
              unless ignored)"
         );
+    }
+
+    /// A line names 20 files and counts the rest. Mutation: name them all.
+    #[test]
+    fn a_long_list_is_cut() {
+        let names: Vec<_> = (0..25).map(|n| format!("f{n}")).collect();
+        assert!(named(25, &names).ends_with(", f18, f19 and 5 more"));
+        assert_eq!(named(2, &names[..2]), "f0, f1");
     }
 
     /// A file written now in `out/` stays even when its mtime is older than a killed run's, as a

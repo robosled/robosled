@@ -50,7 +50,7 @@ pub struct Taken {
     /// The commit a stage shipped to `host`, once its child ended with 0.
     pub staged: Option<String>,
     /// The label's `.env` files, which the host may get.
-    pub env_files: Vec<String>,
+    pub env_files: Option<Vec<String>>,
     /// What the comparison that sent it weighed.
     pub ask: Ask,
 }

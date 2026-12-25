@@ -51,7 +51,7 @@ fn early_ready_offered_again_when_due() {
     h.set("alpha", "verdict", "lost=lease");
     let offer = OFFER.replace('}', r#","prepare_s":60}"#);
     h.set("alpha", "answer", &format!("{offer}\n{READY}"));
-    let run = h.wait("t", &["--age", "57000"]);
+    let run = h.wait("t", &["--age", "57000", "--restart=no"]);
     assert_eq!(
         run.exited(Duration::from_secs(40)),
         Some(69),
@@ -225,6 +225,49 @@ fn forced_ready_skips_test() {
     assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
 }
 
+/// `alpha` takes the run and loses it after 11 s; `beta`, whose `prepare` takes 8 s, gets it once it
+/// has waited those 8 s here, the 11 s not among them. Mutation: count them, and `beta` passes the
+/// comparison at once.
+#[test]
+fn time_with_a_lost_peer_is_not_waited() {
+    let needs = format!("{ANYWHERE}prepare = \"true\"\n");
+    let h = Home::new(
+        "lost-time",
+        &format!("{POOL}[telemetry]\nenabled = true\n"),
+        &needs,
+        true,
+    );
+    let there = READY.replace("\"prepared\":false", "\"prepared\":true");
+    h.set("alpha", "answer", &format!("{OFFER}\n{there}"));
+    h.set("alpha", "hold", "11");
+    h.set("alpha", "verdict", "lost=worker");
+    let offer = OFFER.replace('}', r#","prepare_s":8}"#);
+    h.set("beta", "answer", &format!("{offer}\n{READY}"));
+    let run = h.wait("t", &[]);
+    assert_eq!(
+        run.exited(Duration::from_secs(60)),
+        Some(0),
+        "{}",
+        run.stderr()
+    );
+    let events = std::fs::read_to_string(h.s.state().join("telemetry/events.jsonl")).unwrap();
+    let (_, after) = events.split_once(r#""end":"lost""#).expect(&events);
+    let kept = after
+        .lines()
+        .find(|l| l.contains(r#""e":"declined""#))
+        .expect(&events);
+    let kept: serde_json::Value = serde_json::from_str(kept).unwrap();
+    assert!(
+        kept["host"] == "beta" && kept["waited_s"].as_f64() < Some(8.0),
+        "{events}"
+    );
+    let last = after.lines().rfind(|l| l.contains(r#""e":"sent""#));
+    assert!(
+        last.is_some_and(|l| l.contains(r#""host":"beta""#)),
+        "{events}"
+    );
+}
+
 /// Twenty logged runs of `t` here, 200 s each: its typical run time is known.
 fn history(h: &Home) {
     let log = h.s.state().join("log");
@@ -250,7 +293,7 @@ fn short_known_wait_stages_nothing() {
     settled(&head, 1);
     let run = h.wait("t", &["--mem", "1M"]);
     settled(&run, 1);
-    assert!(h.ended("alpha", 0), "{}", run.stderr());
+    until("the session's end", || h.ended("alpha", 0));
     assert_eq!((h.stages("alpha"), h.sessions(None)), (0, 1));
     h.hold = None;
     assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());

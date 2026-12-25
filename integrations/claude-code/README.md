@@ -41,6 +41,13 @@ like any command you type: the hook only refuses, it never approves anything.
    Claude Code 2.1.69 or newer. Add the marketplace as shown, without a tag: the entry in a tagged
    copy still names the release before it.
 
+A run whose label may go to another machine of a [pool](../../README.md#run-on-your-other-machines-a-peer-pool-over-ssh)
+goes only when the hook has understood the line up to it. The offer names the variables the line sets,
+`PATH` aside: `A=1 go test ./...` is offered as `A=1 robosled run --restart=yes --needs-env A -- go test ./...`,
+which stays on this machine unless the label's `env` in `needs.toml` names `A`. Only assignments, `export` and
+`cd` are understood: after any other command (`npm ci && ...`, `source x; ...`), in a loop, or on a line with
+`$(...)`, braces or a comment, the offer says `--where local`. A `robosled run` that says neither is refused once.
+
 There is nothing to configure: robosled learns how much memory each command needs from its past
 runs.
 
