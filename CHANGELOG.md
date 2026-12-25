@@ -28,6 +28,9 @@ release could change anything, and this file says what it changed.
 - The variables that a label's `env` in `needs.toml` names travel with its runs. `run --needs-env A,B`
   keeps a run here unless its label's `env` names them all, and the agent hook offers it
   for the variables a command line sets, or `--where local` when it cannot tell, for labels that may go.
+- The `.env` files that a label's `env_files` in `needs.toml` names travel with its runs, to the machines that
+  `env_files_to` of `[pool]` names and no other, and are deleted there with the run's workspace
+  ([`PROTOCOL.md` section 25.9](PROTOCOL.md#259-env-files)).
 - `robosled cancel` ends a run that was sent to another machine, there and here, and one that still asks the
   other machines. `robosled status` gives such runs an id, in the document as `sent[].id`. When the other
   machine does not confirm within 10 s, the run says that it may still be running there.
@@ -36,7 +39,8 @@ release could change anything, and this file says what it changed.
 
 ### Changed
 
-- A tree with a `.env*` file that is not committed as it is here keeps its runs here, and the run says which.
+- A tree with a `.env*` file that is not committed as it is here keeps its runs here, and the run says which, unless it is
+  untracked and the label has `env_files`.
 - A run goes to a machine of another operating system only when its label says `system = "any"`.
 - A `--restart=yes` run whose machine is lost goes back into the queue here, where it ended with 69, once
   its command there has ended.

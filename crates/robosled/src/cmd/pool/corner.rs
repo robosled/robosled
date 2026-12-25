@@ -5,6 +5,7 @@ use std::fs::{self, File};
 use std::io::{self, Read, Seek};
 use std::os::fd::AsFd;
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -18,6 +19,8 @@ use crate::support;
 /// The most changed files a run names.
 pub const NAMED: usize = 20;
 const DAY: u64 = 86_400;
+/// A run directory without a lock is left alone this long: its session may be making it.
+const REMADE: Duration = Duration::from_secs(60);
 /// Unused this long, a workspace is removed; a repository, with its workspaces, after `REPO_AGE`.
 const WORKSPACE_AGE: Duration = Duration::from_secs(7 * DAY);
 const REPO_AGE: Duration = Duration::from_secs(30 * DAY);
@@ -219,7 +222,9 @@ impl Corner {
         }
         for run in ids.iter().map(|id| runs.join(id)) {
             each(&run, || match try_lock(&run.join(".lock"))? {
-                Some(_lock) => fs::remove_dir_all(&run),
+                Some(_lock) => clear(&run),
+                // A command that outlived its session made its folder again.
+                None if !run.join(".lock").exists() && older(&run, now, REMADE) => clear(&run),
                 None => Ok(()),
             });
         }
@@ -245,9 +250,41 @@ impl Corner {
     }
 }
 
+/// Deletes the run directory `run` with all that is in it, a folder that its command closed too. No
+/// link in it is followed, and the lock goes last: the next session finds what is left, and tries again.
+pub fn clear(run: &Path) -> io::Result<()> {
+    let mut left = Ok(());
+    for entry in fs::read_dir(run).into_iter().flatten().flatten() {
+        let (part, dir) = (entry.path(), entry.file_type()?.is_dir());
+        if entry.file_name() == ".lock" {
+            continue;
+        }
+        let gone = match dir {
+            true => gone(fs::remove_dir_all(&part)).or_else(|_| {
+                open_up(&part);
+                gone(fs::remove_dir_all(&part))
+            }),
+            false => gone(fs::remove_file(&part)),
+        };
+        left = left.and(gone);
+    }
+    left?;
+    gone(fs::remove_dir_all(run))
+}
+
+/// Lets the owner into `dir` and each folder under it.
+fn open_up(dir: &Path) {
+    let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
+    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+        if entry.file_type().is_ok_and(|t| t.is_dir()) {
+            open_up(&entry.path());
+        }
+    }
+}
+
 impl Drop for RunDir {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.path);
+        let _ = clear(&self.path);
     }
 }
 
@@ -327,6 +364,14 @@ impl Workspace {
         let tree = git(("-C", &self.tree), &head);
         let tree = tree.is_ok_and(|t| Some(t.trim_ascii()) == want.tree.map(str::as_bytes));
         if tree { 0 } else { 1 }
+    }
+
+    /// The workspace of a run that is given `.env` files, in its session's directory `run`: no other run
+    /// ever gets it, and it goes with that directory.
+    pub fn own(run: &Path) -> io::Result<Workspace> {
+        let ws = Workspace::lock(run, "ws", 1)?.ok_or(io::ErrorKind::WouldBlock)?;
+        fs::create_dir(&ws.tmp)?;
+        Ok(ws)
     }
 
     /// Checks the tree out at `commit`. It is made on first use with the store's objects as its

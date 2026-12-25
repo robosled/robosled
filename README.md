@@ -402,6 +402,7 @@ keeps one here.
 # config.toml
 [pool]
 name = "examplemac"            # this machine; default its short host name
+env_files_to = ["alpha"]       # the machines that may get such files; default none
 [pool.hosts]
 alpha = "alpha"                # a name, and what ssh is given: a lower-case host or Host alias
 beta = "beta.local"
@@ -413,10 +414,17 @@ needs = ["node", "docker info"]  # programs, and commands that must succeed, on 
 prepare = "npm ci"             # run there first when prepare_key's files change
 prepare_key = ["package-lock.json"]
 env = ["E2E_DEVICE"]           # variables that go with it
+env_files = [".env.test"]      # .env files that go with it; [] says that it needs none
 system = "any"                 # a machine of another system may take it; "same" is the default
 ```
 
-A tree with a `.env*` file that is not committed as it is here, whether ignored, new or edited, keeps its
+**`.env` files.** With `env_files` the run goes only to the machines of `env_files_to`. The files are
+read here when it leaves, sent over the same `ssh` and never in a commit, and put beside the code there
+after `prepare`, readable by you alone. Such a run gets a workspace of its own, deleted when it ends, so
+it prepares and builds from nothing each time. After a crash there, that happens at the next session with
+that machine; until then the files lie on its disk. A `.env*` file that is staged, or that differs from
+its commit, keeps the run here. Without the key,
+a tree with a `.env*` file that is not committed as it is here, whether ignored, new or edited, keeps its
 runs here, and the run says which. A directory that git ignores as a whole, a `node_modules`, is not searched
 for them, and a file hidden with `git update-index --skip-worktree` goes as committed, unsaid. `system = "any"` accepts that tests which exist only on this system are skipped there.
 
