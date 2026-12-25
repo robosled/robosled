@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How do I stop cargo build from running out of memory with several agents?</title>
+  <meta name="description" content="Each cargo starts one compiler per CPU and does not see the others. Settings that lower the RAM of a Rust build, and how to queue builds of several agents.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#F3F6F9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0E1A2B" media="(prefers-color-scheme: dark)">
+  <link rel="canonical" href="https://robosled.dev/cargo-build-out-of-memory-several-agents/">
+  <link rel="icon" href="/favicon.ico" sizes="32x32">
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+  <link rel="stylesheet" href="/style.css">
+
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Robosled">
+  <meta property="og:url" content="https://robosled.dev/cargo-build-out-of-memory-several-agents/">
+  <meta property="og:title" content="How do I stop cargo build from running out of memory with several agents?">
+  <meta property="og:description" content="Each cargo starts one compiler per CPU and does not see the others. Settings that lower the RAM of a Rust build, and how to queue builds of several agents.">
+  <meta property="og:image" content="https://robosled.dev/assets/social.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="Robosled: run every agent at once. It learns what each build needs, so none of them freezes your machine.">
+  <meta name="twitter:card" content="summary_large_image">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "TechArticle",
+        "@id": "https://robosled.dev/cargo-build-out-of-memory-several-agents/#article",
+        "headline": "How do I stop cargo build from running out of memory with several agents?",
+        "description": "Each cargo starts one compiler per CPU and does not see the others. Settings that lower the RAM of a Rust build, and how to queue builds of several agents.",
+        "url": "https://robosled.dev/cargo-build-out-of-memory-several-agents/",
+        "mainEntityOfPage": "https://robosled.dev/cargo-build-out-of-memory-several-agents/",
+        "inLanguage": "en",
+        "datePublished": "2026-12-25",
+        "dateModified": "2026-12-25",
+        "image": "https://robosled.dev/assets/social.png",
+        "author": {
+          "@type": "Person",
+          "name": "Mikhail Nezhinsky",
+          "url": "https://github.com/Nezhinskiy"
+        },
+        "isPartOf": {
+          "@type": "WebSite",
+          "name": "Robosled",
+          "url": "https://robosled.dev/"
+        }
+      },
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          {
+            "@type": "ListItem",
+            "position": 1,
+            "name": "Robosled",
+            "item": "https://robosled.dev/"
+          },
+          {
+            "@type": "ListItem",
+            "position": 2,
+            "name": "cargo builds with several agents",
+            "item": "https://robosled.dev/cargo-build-out-of-memory-several-agents/"
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<nav class="top" aria-label="Site">
+  <a class="brand" href="/"><img src="/assets/icon.svg" width="28" height="28" alt="">Robosled</a>
+  <a href="/#guides">Guides</a>
+  <a href="/#install">Install</a>
+  <a href="https://github.com/robosled/robosled">GitHub</a>
+</nav>
+
+<main id="main" class="guide">
+
+  <header class="guide-head">
+    <h1>How do I stop cargo build from running out of memory with several agents?</h1>
+    <p class="lede">Every <code>cargo</code> starts up to one compiler process per CPU, and knows nothing of the others. Lower <code>CARGO_BUILD_JOBS</code> and the debug info first. Then make the builds take turns.</p>
+    <p class="meta"><time datetime="2026-12-25">2026-12-25</time> · from the author of <a href="/">Robosled</a>, a free queue that holds the heavy commands of Claude Code and Codex sessions until there is enough free RAM</p>
+  </header>
+
+  <section aria-labelledby="free">
+    <h2 id="free">What helps, with no new tool</h2>
+    <h3>Fewer compilers for each agent</h3>
+    <div class="code">
+      <pre><code>export CARGO_BUILD_JOBS=3
+cargo test -- --test-threads=3</code></pre>
+      <button class="copy" type="button" hidden>Copy</button>
+    </div>
+    <p>The first number is for the compilers, the second for the tests. Divide the CPUs by the number of agents that build at the same time. The variable also reaches the builds that a script starts.</p>
+    <h3>Less debug info</h3>
+    <p>In <code>Cargo.toml</code>:</p>
+    <div class="code">
+      <pre><code>[profile.dev]
+debug = "line-tables-only"</code></pre>
+      <button class="copy" type="button" hidden>Copy</button>
+    </div>
+    <p>Backtraces keep their file and line. The default for development builds is <a href="https://doc.rust-lang.org/cargo/reference/profiles.html#debug">full debug info</a>. With less of it the linker has less to hold, and <code>target/</code> gets smaller.</p>
+    <h3>One heavy build at a time</h3>
+    <p>On macOS:</p>
+    <div class="code">
+      <pre><code>lockf -k /tmp/build.lock cargo test</code></pre>
+      <button class="copy" type="button" hidden>Copy</button>
+    </div>
+    <p>On Linux:</p>
+    <div class="code">
+      <pre><code>flock /tmp/build.lock cargo test</code></pre>
+      <button class="copy" type="button" hidden>Copy</button>
+    </div>
+    <p>The second command waits until the first has ended, tests included, in whatever directory it runs.</p>
+    <h3>Not: one target directory for all worktrees</h3>
+    <p>A shared <code>CARGO_TARGET_DIR</code> is often advised, because cargo locks it and builds then take turns. <strong>With several worktrees of one repository it can give you wrong test results, without a word.</strong> The same crate gets the same files there, and cargo judges by the time of the last change whether they are fresh. We tried it with cargo 1.100.1: one worktree had broken code, the other had just run its tests, and <code>cargo test</code> in the broken one compiled nothing and reported the other's success. Leave each worktree its own <code>target/</code>.</p>
+    <h3>Only what is needed</h3>
+    <p><code>cargo check</code> does not link your program. <code>cargo test -p my-crate</code> links the test programs of one crate and not of the whole workspace.</p>
+    <p>If Rust is all that your agents build, a shared build cache is worth a look before any queue: work that is not repeated needs no memory.</p>
+  </section>
+
+  <section aria-labelledby="why">
+    <h2 id="why">Where the memory goes</h2>
+    <ul class="plain">
+      <li><strong>Compilers.</strong> <a href="https://doc.rust-lang.org/cargo/reference/config.html#buildjobs"><code>build.jobs</code></a> is the number of logical CPUs by default. Four agents on a machine with 12 allow 48 <code>rustc</code> processes.</li>
+      <li><strong>Linking.</strong> Near the end the linker holds a whole program with its debug info. <code>cargo test</code> links one program for each test target, and several can link at the same time.</li>
+      <li><strong>The tests themselves.</strong> A test program runs <a href="https://doc.rust-lang.org/rustc/tests/index.html">as many tests at once as the hardware allows</a>, whatever <code>-j</code> says.</li>
+    </ul>
+    <p>cargo does not limit itself by memory today. <a href="https://github.com/rust-lang/cargo/issues/12912">The request for it</a> is open.</p>
+  </section>
+
+  <section aria-labelledby="killed">
+    <h2 id="killed">How to recognise it</h2>
+    <p><code>signal: 9, SIGKILL: kill</code> in cargo's error, for <code>rustc</code> or the linker, means that the process was ended from outside. On Linux the kernel's log says whether memory was the reason: <a href="/exit-code-137-on-a-laptop/">how to look it up</a>. On a Mac the build mostly gets very slow, with the rest of the machine.</p>
+  </section>
+
+  <section aria-labelledby="robosled">
+    <h2 id="robosled">What Robosled adds</h2>
+    <p>The settings above are fixed numbers for cargo alone. <a href="/">Robosled</a> is a free, open-source queue for all heavy commands of a machine, cargo among them. It learns what each one needed and starts it when that much memory is free.</p>
+    <div class="code">
+      <pre><code>robosled run --restart=yes -- cargo test</code></pre>
+      <button class="copy" type="button" hidden>Copy</button>
+    </div>
+    <ul class="plain">
+      <li>It pays off when your agents mix languages, or when a build shares the machine with a test suite or a type check.</li>
+      <li>A build that Robosled stops because memory ran short starts again by itself. cargo keeps the crates that were finished.</li>
+      <li>It does not make one build smaller. A single link step that does not fit still does not fit.</li>
+    </ul>
+    <p><strong>What we have measured for Rust is little:</strong> ripgrep's <code>cargo test --release -j 4</code>, 551 MiB when alone, was one of eight kinds of checks in <a href="https://github.com/robosled/robosled/blob/main/docs/measured.md#nineteen-agents-in-wsl2-on-a-windows-pc">our run with 19 agents</a>. Of all 190 checks in that run, 55 failed without Robosled and 2 with it. We have no numbers for a large Rust workspace.</p>
+    <p><a class="button primary" href="/#install">Install Robosled</a></p>
+  </section>
+
+  <section aria-labelledby="related">
+    <h2 id="related">Related</h2>
+    <ul class="plain">
+      <li><a href="/ram-for-parallel-coding-agents/">How much RAM do parallel coding agents need, and why does the Mac freeze?</a></li>
+      <li><a href="/exit-code-137-on-a-laptop/">Exit code 137 on your laptop: what killed the process?</a></li>
+      <li><a href="/vitest-jest-several-worktrees/">How do I stop Vitest or Jest from running out of memory in several worktrees?</a></li>
+    </ul>
+  </section>
+
+</main>
+
+<footer class="footer">
+  <nav aria-label="Project links">
+    <ul>
+      <li><a href="/#guides">Guides</a></li>
+      <li><a href="https://github.com/robosled/robosled">GitHub</a></li>
+      <li><a href="https://github.com/robosled/robosled#readme">README</a></li>
+      <li><a href="https://github.com/robosled/robosled/blob/main/CHANGELOG.md">Changelog</a></li>
+      <li><a href="https://github.com/robosled/robosled/blob/main/docs/measured.md">Measured</a></li>
+      <li><a href="https://github.com/robosled/robosled#how-robosled-compares">How it compares</a></li>
+      <li><a href="https://github.com/robosled/robosled-menubar">Menu bar app</a></li>
+      <li><a href="/robosled-and-shuntman/">With shuntman, for GitHub Actions</a></li>
+      <li><a href="https://github.com/robosled/robosled/blob/main/SECURITY.md">Security</a></li>
+      <li><a href="https://github.com/robosled/robosled/blob/main/LICENSE">MIT license</a></li>
+    </ul>
+  </nav>
+  <p>Made by <a href="https://github.com/Nezhinskiy">Mikhail Nezhinsky</a>. Write to <a href="mailto:hello@robosled.dev">hello@robosled.dev</a>, or open an issue on GitHub.</p>
+</footer>
+
+<script src="/script.js"></script>
+</body>
+</html>

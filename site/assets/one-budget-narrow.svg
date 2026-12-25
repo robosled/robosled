@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 560" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif" font-size="16">
+  <title>Agents' commands and CI jobs in one queue</title>
+  <style>
+    .agent { fill: #22385A; } .ci { fill: #C8401D; } .on { fill: #FFFFFF; font-size: 15px; }
+    .t { fill: #13233A; } .m { fill: #3D516C; font-size: 14px; } .box { fill: none; stroke: #9FB5CB; stroke-width: 2; }
+    .line { stroke: #3D516C; stroke-width: 2.5; fill: none; } .head { fill: #3D516C; }
+    @media (prefers-color-scheme: dark) {
+      .agent { fill: #3A5A8C; } .t { fill: #F3F6F9; } .m { fill: #C9D4E0; }
+      .line { stroke: #C9D4E0; } .head { fill: #C9D4E0; }
+    }
+  </style>
+
+  <text class="t" x="4" y="20" font-weight="700">Coding agents</text>
+  <rect class="agent" x="4" y="32" width="158" height="38" rx="9"/><text class="on" x="83.0" y="56" text-anchor="middle">test suite</text>
+  <rect class="agent" x="4" y="78" width="158" height="38" rx="9"/><text class="on" x="83.0" y="102" text-anchor="middle">type check</text>
+  <text class="t" x="178" y="20" font-weight="700">GitHub Actions</text>
+  <rect class="ci" x="178" y="32" width="158" height="38" rx="9"/><text class="on" x="257.0" y="56" text-anchor="middle">CI job</text>
+  <path class="line" d="M83 124 C83 146 160 140 168 158"/><path class="line" d="M257 78 C257 146 180 140 172 158"/>
+  <path class="head" d="M170 170 l-7 -14 h14 z"/>
+  <text class="t" x="4" y="194" font-weight="700">One queue (Robosled)</text>
+  <rect class="box" x="4" y="206" width="332" height="66" rx="14"/>
+  <rect class="agent" x="14" y="220" width="98" height="38" rx="9"/><text class="on" x="63.0" y="244" text-anchor="middle">build</text>
+  <rect class="ci" x="121" y="220" width="98" height="38" rx="9"/><text class="on" x="170.0" y="244" text-anchor="middle">CI job</text>
+  <rect class="agent" x="228" y="220" width="98" height="38" rx="9"/><text class="on" x="277.0" y="244" text-anchor="middle">test suite</text>
+  <path class="line" d="M170 280 V310"/><path class="head" d="M170 324 l-7 -14 h14 z"/>
+  <text class="m" x="184" y="306">when it fits</text>
+  <text class="t" x="4" y="352" font-weight="700">Memory of the machine</text>
+  <rect class="box" x="4" y="364" width="332" height="186" rx="14"/>
+  <rect class="agent" x="16" y="376" width="308" height="62" rx="9"/><text class="on" x="170" y="412" text-anchor="middle">type check</text>
+  <rect class="ci" x="16" y="446" width="308" height="40" rx="9"/><text class="on" x="170" y="471" text-anchor="middle">CI job</text>
+  <text class="m" x="170" y="524" text-anchor="middle">still free</text>
+</svg>

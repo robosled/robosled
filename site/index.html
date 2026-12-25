@@ -85,6 +85,13 @@
 <body>
 <a class="skip" href="#main">Skip to content</a>
 
+<nav class="top" aria-label="Site">
+  <a class="brand" href="/"><img src="assets/icon.svg" width="28" height="28" alt="">Robosled</a>
+  <a href="#guides">Guides</a>
+  <a href="#install">Install</a>
+  <a href="https://github.com/robosled/robosled">GitHub</a>
+</nav>
+
 <header class="hero">
   <img class="hero-art" src="assets/header.svg" width="1200" height="500" alt="Robosled: a hooded robot with a stopwatch drives a sled loaded with build jobs, pulled by a server, a laptop and a tiny machine.">
   <div class="hero-text">
@@ -136,17 +143,31 @@
       <pre><code>curl -fsSL https://raw.githubusercontent.com/robosled/robosled/v1.1.0/install.sh | sh</code></pre>
       <button class="copy" type="button" hidden>Copy</button>
     </div>
-    <p>Other ways to install it:</p>
+    <p>Or with Homebrew, pipx, uv or cargo:</p>
     <div class="code">
-      <pre><code>brew install robosled/tap/robosled
-pipx install robosled      # or: uv tool install robosled
-cargo install --locked robosled</code></pre>
+      <pre><code>brew install robosled/tap/robosled</code></pre>
       <button class="copy" type="button" hidden>Copy</button>
     </div>
-    <p>Then put it in front of a heavy command:</p>
     <div class="code">
-      <pre><code>robosled run --restart=yes -- go test ./...   # starts when the memory is there
-robosled status                                # what runs, what waits, and why</code></pre>
+      <pre><code>pipx install robosled</code></pre>
+      <button class="copy" type="button" hidden>Copy</button>
+    </div>
+    <div class="code">
+      <pre><code>uv tool install robosled</code></pre>
+      <button class="copy" type="button" hidden>Copy</button>
+    </div>
+    <div class="code">
+      <pre><code>cargo install --locked robosled</code></pre>
+      <button class="copy" type="button" hidden>Copy</button>
+    </div>
+    <p>Then put it in front of a heavy command, which starts when the memory is there:</p>
+    <div class="code">
+      <pre><code>robosled run --restart=yes -- go test ./...</code></pre>
+      <button class="copy" type="button" hidden>Copy</button>
+    </div>
+    <p>This shows what runs, what waits, and why:</p>
+    <div class="code">
+      <pre><code>robosled status</code></pre>
       <button class="copy" type="button" hidden>Copy</button>
     </div>
     <p class="aside"><code>--restart=yes</code> is for a command that is safe to kill and run again, such as a test suite or a build. Use <code>--restart=no</code> for anything that changes the world outside its own output, like a migration or a deploy. Robosled never stops those. The <a href="https://github.com/robosled/robosled#install">README</a> has the manual install with checksums and attestations, and how to uninstall.</p>
@@ -154,9 +175,14 @@ robosled status                                # what runs, what waits, and why<
 
   <section id="agents" aria-labelledby="agents-title">
     <h2 id="agents-title">Setup for Claude Code and Codex, or any coding agent</h2>
+    <p>This prints the commands for the agents it finds:</p>
     <div class="code">
-      <pre><code>robosled setup            # prints the commands for the agents it finds
-robosled setup --apply    # runs them, then robosled doctor</code></pre>
+      <pre><code>robosled setup</code></pre>
+      <button class="copy" type="button" hidden>Copy</button>
+    </div>
+    <p>This runs them, then <code>robosled doctor</code>:</p>
+    <div class="code">
+      <pre><code>robosled setup --apply</code></pre>
       <button class="copy" type="button" hidden>Copy</button>
     </div>
     <p>For Claude Code and Codex, <code>setup</code> installs one plugin. Its hook refuses a bare <code>cargo test</code> or <code>pytest -n 8</code> once and offers it back with <code>robosled run</code> in front. Codex runs a plugin's hook only after you trust it in <code>/hooks</code>, and again after each update.</p>
@@ -169,7 +195,7 @@ robosled setup --apply    # runs them, then robosled doctor</code></pre>
     <dl class="facts">
       <div>
         <dt>16 agents on a 16 GiB MacBook Air</dt>
-        <dd>Each agent ran one real check of a public project, such as a VS Code type check or Vue's test suite. Ten sets ran with Robosled and ten without. Without it, 30 of 160 checks failed and swap grew 2.1 to 4.5 GiB a set. With it, none failed and swap never grew. Six of Vue's tests check wall-clock times, so they fail under CPU load either way and are counted apart. Sets also finished more than twice as fast at the median. They were faster in 10 of 10 pairs.</dd>
+        <dd>Each agent ran one real check of a public project, such as a VS Code type check or Vue's test suite. Ten sets ran with Robosled and ten without. Without it, 30 of 160 checks failed and swap grew 2.2 to 4.6 GiB a set. With it, none failed and swap never grew. Six of Vue's tests check wall-clock times, so they fail under CPU load either way and are counted separately. Sets also finished more than twice as fast at the median. They were faster in 10 of 10 pairs.</dd>
       </div>
       <div>
         <dt>19 agents in WSL2 on a Windows PC</dt>
@@ -214,6 +240,17 @@ robosled setup --apply    # runs them, then robosled doctor</code></pre>
     <p>You may not need it with one agent on a machine with plenty of memory, or when your agents run in CI or a cloud sandbox.</p>
   </section>
 
+  <section id="guides" aria-labelledby="guides-title">
+    <h2 id="guides-title">Guides</h2>
+    <p>Each one starts with what helps without any new tool.</p>
+    <ul class="plain">
+      <li><a href="/ram-for-parallel-coding-agents/">How much RAM do parallel coding agents need, and why does the Mac freeze?</a></li>
+      <li><a href="/vitest-jest-several-worktrees/">How do I stop Vitest or Jest from running out of memory in several worktrees?</a></li>
+      <li><a href="/exit-code-137-on-a-laptop/">Exit code 137 on your laptop: what killed the process?</a></li>
+      <li><a href="/cargo-build-out-of-memory-several-agents/">How do I stop cargo build from running out of memory with several agents?</a></li>
+    </ul>
+  </section>
+
   <section id="faq" aria-labelledby="faq-title">
     <h2 id="faq-title">Questions</h2>
 
@@ -239,17 +276,31 @@ robosled setup --apply    # runs them, then robosled doctor</code></pre>
     <p>Yes. coreslot was renamed Robosled at 1.0. <a href="https://github.com/robosled/robosled/blob/main/CHANGELOG.md">The changelog</a> lists every renamed command and path, and every variable.</p>
   </section>
 
+  <section id="author" aria-labelledby="author-title">
+    <h2 id="author-title">Also by the author</h2>
+    <ul class="plain">
+      <li><a href="https://shuntman.github.io/">shuntman</a>: Self-hosted GitHub Actions runners for your private repositories, on the Mac, Linux or Windows machine you already own. When it is off, GitHub-hosted runners take the jobs. <a href="/robosled-and-shuntman/">With Robosled on the same machine</a>, the two share its memory.</li>
+      <li><a href="https://github.com/robosled/robosled-menubar">Robosled menu bar app</a>: Shows in the macOS menu bar what Robosled runs and queues, and where the Mac's memory goes.</li>
+      <li><a href="https://getlivebridge.com">LiveBridge</a>: A free macOS menu bar app for talking to Claude Code by voice. Unofficial.</li>
+      <li><a href="https://github.com/Nezhinskiy/reask">reask</a>: When your coding agent asks a question you cannot answer, reask makes it explain and ask again.</li>
+      <li><a href="https://github.com/dry-bag/drybag">drybag</a>: Your private rules, skills and notes for coding agents, in a git repository of your own.</li>
+      <li><a href="https://github.com/SnagBook/snagbook">SnagBook</a>: Bugs and tech debt as Markdown files in your repository, filed by your coding agent.</li>
+    </ul>
+  </section>
+
 </main>
 
 <footer class="footer">
   <nav aria-label="Project links">
     <ul>
+      <li><a href="/#guides">Guides</a></li>
       <li><a href="https://github.com/robosled/robosled">GitHub</a></li>
       <li><a href="https://github.com/robosled/robosled#readme">README</a></li>
       <li><a href="https://github.com/robosled/robosled/blob/main/CHANGELOG.md">Changelog</a></li>
       <li><a href="https://github.com/robosled/robosled/blob/main/docs/measured.md">Measured</a></li>
       <li><a href="https://github.com/robosled/robosled#how-robosled-compares">How it compares</a></li>
       <li><a href="https://github.com/robosled/robosled-menubar">Menu bar app</a></li>
+      <li><a href="/robosled-and-shuntman/">With shuntman, for GitHub Actions</a></li>
       <li><a href="https://github.com/robosled/robosled/blob/main/SECURITY.md">Security</a></li>
       <li><a href="https://github.com/robosled/robosled/blob/main/LICENSE">MIT license</a></li>
     </ul>

@@ -15,7 +15,16 @@ It runs on macOS (Apple silicon), on Linux (x86_64 and arm64) and in WSL2. It is
 - [Changelog](https://raw.githubusercontent.com/robosled/robosled/main/CHANGELOG.md): every release, and every rename from coreslot
 - [Security policy](https://raw.githubusercontent.com/robosled/robosled/main/SECURITY.md)
 
+## Guides
+
+- [How much RAM do parallel coding agents need, and why does the Mac freeze?](https://robosled.dev/ram-for-parallel-coding-agents/): Plan RAM for the heavy commands that Claude Code and Codex sessions run, not for the sessions. Measured test suites and type checks, and how to stop the freezes.
+- [How do I stop Vitest or Jest from running out of memory in several worktrees?](https://robosled.dev/vitest-jest-several-worktrees/): Each run starts one worker per CPU core, less one, and does not see your other worktrees. How to cap workers and queue whole runs until there is enough RAM.
+- [Exit code 137 on your laptop: what killed the process?](https://robosled.dev/exit-code-137-on-a-laptop/): 137 is 128 + 9: the process got SIGKILL, on a laptop often because RAM ran out. How to find out who sent it on Linux, macOS, WSL2 and in Docker, and what to do.
+- [How do I stop cargo build from running out of memory with several agents?](https://robosled.dev/cargo-build-out-of-memory-several-agents/): Each cargo starts one compiler per CPU and does not see the others. Settings that lower the RAM of a Rust build, and how to queue builds of several agents.
+- [Coding agents and CI jobs on one machine: Robosled and shuntman together](https://robosled.dev/robosled-and-shuntman/): Robosled queues heavy commands of coding agents until there is enough free RAM. shuntman runs GitHub Actions jobs on your machines. Together they share one budget.
+
 ## Related
 
 - [Menu bar app](https://raw.githubusercontent.com/robosled/robosled-menubar/main/README.md): robosled-menubar is a macOS menu bar app. It shows what Robosled runs and what waits, on this Mac and on other machines over ssh
+- [shuntman](https://raw.githubusercontent.com/shuntman/shuntman/main/README.md): self-hosted GitHub Actions runners for private repositories on machines you own, with GitHub-hosted runners when none is awake. With Robosled installed, its jobs wait for memory in the same queue
 - [Explainer video on YouTube](https://www.youtube.com/watch?v=mtUuQ9Q42r4): 68 seconds. It shows the menu bar app and how waiting runs can go to your other machines over ssh

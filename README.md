@@ -43,19 +43,21 @@ It manages the commands your agents run, not the agents: it does not shrink Clau
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/robosled/robosled/v1.1.0/install.sh | sh
-# or: brew install robosled/tap/robosled
-# or: pipx install robosled, or uv tool install robosled (uvx robosled runs it without installing)
-# or: cargo install --locked robosled
 ```
+
+Or `brew install robosled/tap/robosled`, `pipx install robosled`, `uv tool install robosled` (`uvx robosled`
+runs it without installing) or `cargo install --locked robosled`.
 
 `install.sh` puts `robosled` in `~/.local/bin` (`--to DIR` for another) and checks the archive
 against the release's checksums and, with a logged-in `gh` 2.102 or newer, its build provenance
-([Install](#install) has the manual steps). Then:
+([Install](#install) has the manual steps). Then
+put it in front of a heavy command, which starts when the memory is there:
 
 ```sh
-robosled run --restart=yes -- go test ./...   # starts when the memory is there
-robosled status                                # what runs, what waits, and why
+robosled run --restart=yes -- go test ./...
 ```
+
+`robosled status` shows what runs, what waits, and why.
 
 ![Four agents each start a command that asks for 60 % of the machine's memory: Robosled admits the first, queues the other three in arrival order, admits each in turn as the one before finishes, and robosled status shows what runs and what waits at each step.](docs/demo/demo.gif)
 
@@ -88,9 +90,11 @@ robosled: agent2:test peaked at 2 MiB; its need is fixed at 28.8 GiB
 ## For coding agents: Claude Code, Codex and others
 
 ```sh
-robosled setup            # prints the commands for the agents it finds, and the rule for the others
-robosled setup --apply    # runs them, then robosled doctor
+robosled setup
 ```
+
+It prints the commands for the agents it finds, and the rule for the others. `robosled setup --apply`
+runs them, then `robosled doctor`.
 
 For Claude Code and Codex, `setup` installs one plugin whose hook refuses a bare `go test ./...`,
 `cargo test` or `pytest -n 8` once and offers it back as `robosled run --restart=yes -- <the same
@@ -137,7 +141,7 @@ watchdog demo also kept the local telemetry record.) The story behind these runs
 
 - **16 agents on a 16 GiB MacBook Air:** 30 of 160 checks failed in ten sets without Robosled and none
   with it, six Vue tests that assert wall-clock times counted apart (14 against 37 counting them); fewer
-  failures in 10 of 10 pairs (p = 0.001). Without it swap grew 2.1 to 4.5 GiB a set and macOS's memory
+  failures in 10 of 10 pairs (p = 0.001). Without it swap grew 2.2 to 4.6 GiB a set and macOS's memory
   pressure sat at warn or above for 256 to 525 s; with it swap never grew and pressure never reached
   warn. It was faster too: in this run agents got their verdict, at the median, more than three times as
   fast (0.33 of the time) and sets finished, at the median, more than twice as fast (0.46 of the time,
@@ -312,25 +316,24 @@ directory.
 
 ## Usage
 
-```sh
-robosled run --restart=yes -- pytest -n 8                 # label "pytest@proj", need learned from earlier runs
-robosled run --restart=yes --mem 3G -- make test          # say what it needs when it has no history
-robosled run --restart=yes --label gate:unit -- npm test  # a label of your own
-robosled run --restart=no -- ./migrate.sh                 # never killed and run twice
-robosled status            # the watchdog's level, running commands, the queue; --json for scripts
-robosled status --docker   # also Docker Desktop's VM and each running container
-robosled stats             # per label, what its need is learned from
-robosled report            # the last 7 days: runs, waits, memory stops, heaviest labels
-robosled doctor            # state directory, filesystem, permissions, format, readings
-robosled cancel <ticket-id>   # withdraw a waiting request, or end a sent one; --label L: a waiting one
-robosled start <ticket-id>    # start a waiting job now, out of turn
-robosled move <ticket-id> --first   # or --last, --before <id>, --after <id>
-robosled quiet <id>           # while this job runs, no other job starts; --off removes the mark
-robosled no-stop <id>         # the watchdog never stops this job; --off removes the mark
-robosled trim <hold-id>       # a running job reserves what it uses; --to SIZE: at least SIZE, and
-                              # a later --to can raise it again, up to the need it asked for
-robosled stop <hold-id>       # SIGTERM to a running job's run; it is not restarted
-```
+| Command | What it does |
+|---|---|
+| `robosled run --restart=yes -- pytest -n 8` | label `pytest@proj`, need learned from earlier runs |
+| `robosled run --restart=yes --mem 3G -- make test` | say what it needs when it has no history |
+| `robosled run --restart=yes --label gate:unit -- npm test` | a label of your own |
+| `robosled run --restart=no -- ./migrate.sh` | never killed and run twice |
+| `robosled status` | the watchdog's level, running commands, the queue; `--json` for scripts |
+| `robosled status --docker` | also Docker Desktop's VM and each running container |
+| `robosled stats` | per label, what its need is learned from |
+| `robosled report` | the last 7 days: runs, waits, memory stops, heaviest labels |
+| `robosled doctor` | state directory, filesystem, permissions, format, readings |
+| `robosled cancel <ticket-id>` | withdraw a waiting request, or end a sent one; `--label L`: a waiting one |
+| `robosled start <ticket-id>` | start a waiting job now, out of turn |
+| `robosled move <ticket-id> --first` | let it go first; also `--last`, `--before <id>`, `--after <id>` |
+| `robosled quiet <id>` | while this job runs, no other job starts; `--off` removes the mark |
+| `robosled no-stop <id>` | the watchdog never stops this job; `--off` removes the mark |
+| `robosled trim <hold-id>` | a running job reserves what it uses; `--to SIZE`: at least SIZE, and a later `--to` can raise it again, up to the need it asked for |
+| `robosled stop <hold-id>` | SIGTERM to a running job's run; it is not restarted |
 
 `robosled <command> --help` prints each command's usage, and [`PROTOCOL.md`](PROTOCOL.md) sections 13
 and 12.5 define `cancel`, `move`, `start` and `trim` exactly.
@@ -581,8 +584,10 @@ need, and once the memory is in use, lower the reservation to what the service m
 
 ```sh
 robosled run --restart=no --mem 16G -- systemd-run --user --wait --pipe --same-dir ./job.sh
-robosled trim <hold-id> --to 2G    # the id is in robosled status
+robosled trim <hold-id> --to 2G
 ```
+
+The id is in `robosled status`.
 
 Without `--same-dir` the job runs in your home directory, and without `--pipe` its output goes to the
 journal. Pin the need: a learned one would be the waiting `systemd-run`'s own. Before a phase that needs
@@ -664,7 +669,13 @@ Security problems go through [SECURITY.md](SECURITY.md).
 If Robosled kept your laptop out of swap, a star helps others find it.
 
 Related: [shuntman](https://github.com/shuntman/shuntman) runs self-hosted GitHub Actions runners on
-your own machines; `robosled status --docker` shows which pool each container belongs to.
+your own machines; `robosled status --docker` shows which pool each container belongs to. On one machine
+the two share its memory: [how they work together](https://robosled.dev/robosled-and-shuntman/).
+
+Guides: [RAM for parallel coding agents](https://robosled.dev/ram-for-parallel-coding-agents/) ·
+[Vitest and Jest in several worktrees](https://robosled.dev/vitest-jest-several-worktrees/) ·
+[exit code 137 on a laptop](https://robosled.dev/exit-code-137-on-a-laptop/) ·
+[cargo builds with several agents](https://robosled.dev/cargo-build-out-of-memory-several-agents/)
 
 MIT licensed ([LICENSE](LICENSE)). [Changelog](CHANGELOG.md) · [measured](docs/measured.md) ·
 [calibration](calibration/README.md) · [code of conduct](CODE_OF_CONDUCT.md) ·
