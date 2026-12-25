@@ -216,6 +216,36 @@ fn watch_sets_and_removes_the_override() {
     }
 }
 
+/// A value of a known setting that this version cannot read stays in the file until its own
+/// command sets or clears it, and the other command changes only its own. Mutations: drop such a
+/// value on a rewrite; remove the file while it holds one.
+#[test]
+fn a_setting_that_cannot_be_read_stays_until_it_is_set() {
+    let s = Scratch::new("unread");
+    drop(s.store());
+    let settings = s.state().join("settings");
+    let bad_pct = r#"{"reserve_pct":"abc"}"#;
+    let bad_mode = r#"{"watch_mode":"later"}"#;
+    for (was, args, want) in [
+        (bad_pct, ["watch", "observe"], r#""abc" "observe""#),
+        (bad_pct, ["watch", "config"], r#""abc" null"#),
+        (bad_pct, ["memory", "20%"], "20 null"),
+        (bad_pct, ["memory", "0%"], "no file"),
+        (bad_mode, ["memory", "20%"], r#"20 "later""#),
+        (bad_mode, ["memory", "0%"], r#"null "later""#),
+        (bad_mode, ["watch", "config"], "no file"),
+    ] {
+        std::fs::write(&settings, was).unwrap();
+        let got = robosled(&s.state(), &args);
+        assert!(got.starts_with("0 | "), "{got}");
+        let left = std::fs::read(&settings).map_or("no file".into(), |b| {
+            let v: serde_json::Value = serde_json::from_slice(&b).unwrap();
+            format!("{} {}", v["reserve_pct"], v["watch_mode"])
+        });
+        assert_eq!(left, want, "{was} {args:?}");
+    }
+}
+
 /// Under an override, `status` names the configuration's own mode, read from the file and not
 /// from the override, and `status --json` says the mode comes from the override. Mutation: fill
 /// `configured` with the override's value, and the line says observe.

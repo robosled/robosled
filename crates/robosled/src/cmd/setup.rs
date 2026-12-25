@@ -75,6 +75,8 @@ pub const AGENTS: [Agent; 2] = [
 /// Whether the plugin is installed and enabled, as the agent's own `plugin list --json` says.
 pub enum PluginState {
     Enabled,
+    /// Enabled for the current project alone, so not in the user's other projects.
+    ProjectOnly,
     Absent,
     CouldNotTell(String),
 }
@@ -141,7 +143,8 @@ pub(crate) fn last_line(bytes: &[u8]) -> String {
 }
 
 /// The plugin's state in `agent`, from its `plugin list --json` run with `env`. Claude Code lists
-/// an array of `{id, enabled}`; Codex an object whose `installed` array holds `{pluginId, enabled}`.
+/// an array of `{id, scope, enabled}`, an entry per scope, a project's enabled only inside it; Codex
+/// an object whose `installed` array holds `{pluginId, enabled}`.
 pub fn plugin_state(agent: Agent, env: &[Env]) -> PluginState {
     let out = match answer(agent.0.as_ref(), &["plugin", "list", "--json"], env) {
         Ok(c) => c.stdout,
@@ -156,9 +159,14 @@ pub fn plugin_state(agent: Agent, env: &[Env]) -> PluginState {
         return PluginState::CouldNotTell("its list is not in the shape known".into());
     };
     let ours = |e: &Value| e[key] == PLUGIN && e["enabled"] == true;
-    match list.iter().any(ours) {
-        true => PluginState::Enabled,
-        false => PluginState::Absent,
+    let project = |e: &Value| e["scope"] == "project" || e["scope"] == "local";
+    let found: Vec<&Value> = list.iter().filter(|e| ours(e)).collect();
+    if found.is_empty() {
+        PluginState::Absent
+    } else if found.iter().all(|e| project(e)) {
+        PluginState::ProjectOnly
+    } else {
+        PluginState::Enabled
     }
 }
 
@@ -183,8 +191,9 @@ pub fn python_line(path: &OsStr) -> String {
 }
 
 /// Prints the commands for the agents found and the snippet for the others; with `apply`, runs the
-/// commands in order for each agent whose plugin is not enabled, each with stdin `/dev/null`, stops
-/// at the first that fails (1), and after them all runs `doctor`, whose status it exits with.
+/// commands in order for each agent whose plugin is not enabled for the user, each with stdin
+/// `/dev/null`, stops at the first that fails (1), and after them all runs `doctor`, whose status it
+/// exits with.
 pub fn run(apply: bool, io: &mut Io) -> ExitStatus {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let agents = detect_agents(&path);
@@ -199,7 +208,7 @@ pub fn run(apply: bool, io: &mut Io) -> ExitStatus {
         }
     }
     if !agents.is_empty() {
-        text += "robosled setup --apply runs these commands.\n";
+        text += "robosled setup --apply runs the commands of each agent without the plugin.\n";
     }
     text += &format!(
         "\nFor any other agent, add this to the instructions file it reads:\n\n{AGENTS_SNIPPET}\n\n\
@@ -214,13 +223,24 @@ pub fn run(apply: bool, io: &mut Io) -> ExitStatus {
     let env: Vec<Env> = std::env::vars_os().collect();
     for agent in agents {
         let (name, commands, _) = agent;
-        if matches!(plugin_state(agent, &env), PluginState::Enabled) {
-            match io.out(&format!(
+        if let Err(s) = io.out(&format!("{name}: looking for the plugin (up to 10s)")) {
+            return s;
+        }
+        let state = plugin_state(agent, &env);
+        let said = match &state {
+            PluginState::Enabled => io.out(&format!(
                 "{name}: skipped, it has the plugin {PLUGIN} already"
-            )) {
-                Ok(()) => continue,
-                Err(s) => return s,
-            }
+            )),
+            PluginState::CouldNotTell(why) => io.out(&format!(
+                "{name}: could not tell ({why}); running its commands"
+            )),
+            PluginState::ProjectOnly | PluginState::Absent => Ok(()),
+        };
+        if let Err(s) = said {
+            return s;
+        }
+        if matches!(state, PluginState::Enabled) {
+            continue;
         }
         let program = find(name, &path).unwrap_or_default();
         for c in commands {
