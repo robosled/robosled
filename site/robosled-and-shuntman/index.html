@@ -119,7 +119,7 @@
       <li>With several machines, one that has no memory for another job takes none while another machine has room.</li>
     </ol>
     <p>Robosled never stops a CI job to make room. It may stop and repeat an agent's command that was started with <code>--restart=yes</code>.</p>
-    <p class="aside">A Robosled from <code>cargo install</code> is in <code>~/.cargo/bin</code>, where shuntman does not look. Put a link to it into <code>~/.local/bin</code>. If you install Robosled after shuntman, restart shuntman once, when no job is running. <a href="https://github.com/shuntman/shuntman/blob/main/docs/runbook.md#robosled">The runbook has the command and every detail</a>.</p>
+    <p class="aside">A Robosled from <code>cargo install</code> is in <code>~/.cargo/bin</code>. shuntman finds it there only if that folder is on the <code>PATH</code> of its service, which is seldom so. Put a link to it into <code>~/.local/bin</code>. If you install Robosled after shuntman, restart shuntman once, when no job is running. <a href="https://github.com/shuntman/shuntman/blob/main/docs/runbook.md#robosled">The runbook has the command and every detail</a>.</p>
   </section>
 
   <section aria-labelledby="order">

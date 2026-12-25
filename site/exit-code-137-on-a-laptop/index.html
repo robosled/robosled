@@ -104,6 +104,7 @@
       <pre><code>journalctl -k -b -1 | grep -i 'killed process'</code></pre>
       <button class="copy" type="button" hidden>Copy</button>
     </div>
+    <p>If that finds nothing, the journal may not be kept across restarts on your system. Then the messages from before are gone.</p>
     <p>Where there is no journal, <code>dmesg</code> has the messages since the last start:</p>
     <div class="code">
       <pre><code>sudo dmesg | grep -i 'killed process'</code></pre>

@@ -133,7 +133,7 @@
     <h2 id="why">Why one run is fine and four are not</h2>
     <p>In a single run, both <a href="https://vitest.dev/config/maxworkers">Vitest</a> and <a href="https://jestjs.io/docs/configuration#maxworkers-number--string">Jest</a> start up to as many workers as the machine has cores, less one. In watch mode they take half of the cores. On a Mac with 10 cores that is up to 9 workers for one run.</p>
     <p>A run knows nothing of the others. When four agents test in four worktrees, up to 36 workers start, each with its own copy of the test environment and of your modules. The cores are shared, so everything gets slower. The memory is added up, so at some point it is gone.</p>
-    <p>For scale: most of Vue's own unit tests under Vitest peaked at 1.9 GiB in <a href="https://github.com/robosled/evidence/tree/main/1.0/wsl-19/record/setup/calibration.md">our records</a>, on 12 CPUs. A project with a simulated browser or large fixtures may need much more. <a href="/ram-for-parallel-coding-agents/#measure">How to measure yours</a>.</p>
+    <p>For scale: Vue's own unit tests under Vitest peaked at 1.9 GiB in <a href="https://github.com/robosled/evidence/tree/main/1.0/wsl-19/record/setup/calibration.md">our records</a>, on 12 CPUs. A project with a simulated browser or large fixtures may need much more. <a href="/ram-for-parallel-coding-agents/#measure">How to measure yours</a>.</p>
   </section>
 
   <section aria-labelledby="which">
