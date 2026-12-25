@@ -78,7 +78,10 @@ jobs:
                   conformance=true ;;
               esac
             done <<<"$files"
-            printf 'changed:\n%s\n' "$files"
+            # The names are the pull request's own text: between these two lines, whose token it
+            # cannot know, the runner takes none of them for a workflow command.
+            token="$(openssl rand -hex 16)"
+            printf 'changed:\n::stop-commands::%s\n%s\n::%s::\n' "$token" "$files" "$token"
           fi
           echo "rust=$rust conformance=$conformance"
           echo "rust=$rust" >>"$GITHUB_OUTPUT"
@@ -186,8 +189,8 @@ jobs:
           diff -u THIRD_PARTY_LICENSES.md "$RUNNER_TEMP/third-party-licenses"
 
   # The Rust workspace: formatting, lints, tests with and without the test hooks (PROTOCOL.md's
-  # contract inventory against the store's layout among them), the release build (on Linux also
-  # the static musl build), no hook in a release, a run of the binary a release ships, and the
+  # contract inventory against the store's layout among them; on Linux also as the static musl build
+  # a release ships), the release build (on Linux also that one), no hook in a release, a run of the binary a release ships, and the
   # sources and licenses of the dependencies.
   # One job per runner, for the reason the conformance jobs give.
   rust-macos:
@@ -235,6 +238,10 @@ jobs:
           cargo test --workspace --locked
           cargo test --workspace --locked --features testhooks
 
+      - name: cargo test, as the static musl build a release ships
+        if: env.MUSL != ''
+        run: cargo test --workspace --locked --features testhooks --target "$MUSL"
+
       - name: cargo build --release
         run: |
           cargo build --release --locked
@@ -261,6 +268,14 @@ jobs:
             fi
             echo "$bin: no test hooks"
           done
+          # The same search finds them in a release build that has them, or it shows nothing.
+          cargo build --release --locked -p robosled --features testhooks \
+            --target-dir target/hooks ${MUSL:+--target "$MUSL"}
+          text="$(strings -a "target/hooks/$MUSL/release/robosled")"
+          if ! grep -q ROBOSLED_TESTHOOK <<<"$text"; then
+            echo "::error::the search for ROBOSLED_TESTHOOK misses it in a build with the hooks"
+            exit 1
+          fi
           # Nor can a build from crates.io have one: the packaged crate refuses the feature.
           out="$(cargo package --locked -p robosled-sys --features testhooks 2>&1)" || true
           if ! grep '^error: .*tests/spawn.rs' <<<"$out"; then
