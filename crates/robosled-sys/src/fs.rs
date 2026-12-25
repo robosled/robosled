@@ -151,6 +151,56 @@ impl Dir {
         Ok(rfs::unlinkat(&self.0, name, AtFlags::REMOVEDIR)?)
     }
 
+    /// Removes the entry `name` and all that is in it, a folder closed to its owner too; one that is not
+    /// there is no error. A link goes itself, never what it leads to. No check holds that against a
+    /// swap, the descriptors do: a folder is opened from the one above it, a link in its place refused,
+    /// and what is removed is named from that descriptor, whatever its path means by then.
+    pub fn remove(&self, name: &OsStr) -> io::Result<()> {
+        let gone = |done: io::Result<()>| match done {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+            done => done,
+        };
+        let st = match self.stat_at(name) {
+            Err(e) => return gone(Err(e)),
+            Ok(st) => st,
+        };
+        if !matches!(st.kind, Kind::Dir) {
+            return gone(self.unlink(name));
+        }
+        if st.mode & 0o700 != 0o700 {
+            let _ = self.let_in(name);
+        }
+        self.subdir(name)?.empty(None)?;
+        gone(self.rmdir(name))
+    }
+
+    /// [`Dir::remove`]s every entry but `keep`; one that stays does not keep the others, and the first
+    /// error is returned.
+    pub fn empty(&self, keep: Option<&OsStr>) -> io::Result<()> {
+        let mut done = Ok(());
+        for name in self.names(usize::MAX)? {
+            if Some(&*name) != keep {
+                done = done.and(self.remove(&name));
+            }
+        }
+        done
+    }
+
+    /// Lets the owner into the folder `name`; a link in its place is not followed.
+    fn let_in(&self, name: &OsStr) -> io::Result<()> {
+        #[cfg(target_os = "macos")]
+        rfs::chmodat(&self.0, name, Mode::RWXU, AtFlags::SYMLINK_NOFOLLOW)?;
+        // `fchmodat` takes no such flag there, and a closed folder opens as a path alone.
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::fd::AsRawFd;
+            let flags = OFlags::PATH | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+            let folder = rfs::openat(&self.0, name, flags, Mode::empty())?;
+            rfs::chmod(format!("/proc/self/fd/{}", folder.as_raw_fd()), Mode::RWXU)?;
+        }
+        Ok(())
+    }
+
     /// The directory's names without `.` and `..`, reading at most `max + 1` of them, so that a
     /// caller sees a directory over its limit without reading all of it.
     ///
@@ -380,6 +430,56 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    /// Closed folders go with what is in them; a link goes alone, and a folder that is swapped with a
+    /// link all the while never leads the removal out. Mutations: do not let the owner in; open a
+    /// folder through a link; remove by path.
+    #[test]
+    fn remove_stays_inside() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        use std::sync::atomic::AtomicBool;
+        let s = Scratch::new();
+        let (tree, out, link) = (s.0.join("tree"), s.0.join("out"), s.0.join("link"));
+        std::fs::create_dir_all(out.join("sub")).unwrap();
+        let kept = [out.join("kept"), out.join("sub/kept")];
+        kept.iter().for_each(|f| std::fs::write(f, "").unwrap());
+        let mode = std::fs::metadata(&out).unwrap().permissions().mode();
+        for closed in [0o000, 0o555] {
+            std::fs::create_dir_all(tree.join("a/b/c")).unwrap();
+            std::fs::write(tree.join("a/b/f"), "").unwrap();
+            symlink(&out, tree.join("a/b/l")).unwrap();
+            let shut = std::fs::Permissions::from_mode(closed);
+            std::fs::set_permissions(tree.join("a/b"), shut).unwrap();
+            s.dir().remove(OsStr::new("tree")).unwrap();
+            assert!(!tree.exists(), "{closed:o}");
+        }
+
+        symlink(&out, &link).unwrap();
+        let over = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let (at, swap) = (rfs::CWD, RenameFlags::EXCHANGE);
+                while !over.load(Ordering::Relaxed) {
+                    let _ = rfs::renameat_with(at, &link, at, tree.join("x"), swap);
+                }
+            });
+            for _ in 0..3000 {
+                // Whichever of the two is at which name, one folder is there again, and one link.
+                let _ = std::fs::create_dir_all(&tree);
+                let _ = std::fs::create_dir(tree.join("x"));
+                if std::fs::symlink_metadata(&link).is_err() {
+                    let _ = symlink(&out, &link);
+                }
+                let _ = s.dir().remove(OsStr::new("tree"));
+                if !link.is_symlink() {
+                    let _ = std::fs::remove_dir(&link);
+                }
+            }
+            over.store(true, Ordering::Relaxed);
+        });
+        assert!(kept.iter().all(|f| f.exists()));
+        assert_eq!(std::fs::metadata(&out).unwrap().permissions().mode(), mode);
     }
 
     const READ: u8 = 0;

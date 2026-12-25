@@ -1011,3 +1011,54 @@ fn a_half_awake_mac_takes_nothing() {
         assert!(!run.stderr().contains("waiting here;"), "{}", run.stderr());
     }
 }
+
+/// A command that puts a link in the place of its session's directory: what the link leads to keeps
+/// its files, at the run's end and, when `pool-serve` is killed there, at the next session's
+/// cleaning; the link goes, and the files that were sent with it. Mutations: list or empty the
+/// directory by its path.
+#[test]
+fn cleaning_follows_no_link() {
+    let out = std::env::temp_dir().join(format!("robosled-clean-out-{}", std::process::id()));
+    std::fs::create_dir_all(out.join("sub")).unwrap();
+    let files = ["kept", "sub/kept", ".lock2"].map(|f| out.join(f));
+    let all_there = || files.iter().all(|f| f.exists());
+    files
+        .iter()
+        .for_each(|f| std::fs::write(f, "kept").unwrap());
+    let (h, peer) = with_env_files("send-clean-link", "true");
+    let runs = peer.state().join("pool/run");
+    let ids = || std::fs::read_dir(&runs).map_or(0, Iterator::count);
+    let swap = format!(
+        "d=$(cd .. && pwd); mv $d $d.aside; ln -s '{}' $d",
+        out.display()
+    );
+
+    let run = once(&h, &swap);
+    assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
+    assert!(all_there());
+    assert!(
+        !runs
+            .read_dir()
+            .unwrap()
+            .flatten()
+            .any(|e| e.path().is_symlink())
+    );
+
+    let run = once(&h, &format!("{swap}; echo started; sleep 3"));
+    until("started", || stdout(&run).starts_with("started"));
+    let n = h.sessions(Some("alpha")) - 1;
+    assert!(kill("-KILL", &h.record("alpha", n, "serve")));
+    assert_eq!(run.exited(BOUND), Some(69), "{}", run.stderr());
+    // As old as a directory without a lock must be to go.
+    let old = format!(
+        "touch -t 202001010000 '{}' '{}'/*",
+        out.display(),
+        runs.display()
+    );
+    sh(&old);
+    let run = once(&h, "true");
+    assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
+    assert!(all_there());
+    assert_eq!((ids(), &*secrets(&peer)), (0, ""));
+    std::fs::remove_dir_all(out).unwrap();
+}

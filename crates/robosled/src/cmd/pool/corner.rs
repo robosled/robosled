@@ -1,15 +1,15 @@
 //! A peer's corner of the state directory: the repositories sent to it, their workspaces, and the
 //! run directories of its sessions, all under `<state>/pool/`.
 
+use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::{self, Read, Seek};
 use std::os::fd::AsFd;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use robosled_sys::fs::try_lock_exclusive;
+use robosled_sys::fs::{Dir, Kind, OpenHow, try_lock_exclusive};
 use robosled_sys::spawn::{Input, Output};
 
 use super::send::unlinked;
@@ -19,6 +19,8 @@ use crate::support;
 /// The most changed files a run names.
 pub const NAMED: usize = 20;
 const DAY: u64 = 86_400;
+/// The lock in a run directory.
+const LOCK: &str = ".lock";
 /// A run directory without a lock is left alone this long: its session may be making it.
 const REMADE: Duration = Duration::from_secs(60);
 /// Unused this long, a workspace is removed; a repository, with its workspaces, after `REPO_AGE`.
@@ -57,9 +59,12 @@ pub struct Workspace {
     lock: File,
 }
 
-/// A session's own directory, its lock held for its life; dropping it removes the directory.
+/// A session's own directory, its lock held for its life; dropping it removes the directory. It is
+/// read and removed through `own`, opened before any command could put something else at `path`.
 pub struct RunDir {
     pub path: PathBuf,
+    own: Dir,
+    runs: Dir,
     _lock: File,
 }
 
@@ -178,7 +183,7 @@ impl Corner {
     pub fn evict(&self, now: SystemTime) -> io::Result<()> {
         // Adversary: disk growth. Anchor: the peer's own lock files and clock.
         let (ws, runs) = (self.dir.join("ws"), self.dir.join("run"));
-        let (repos, dirs, ids) = (names(&self.repos())?, names(&ws)?, names(&runs)?);
+        let (repos, dirs) = (names(&self.repos())?, names(&ws)?);
         for repo in repos.iter().filter_map(|n| n.strip_suffix(".lock")) {
             let lock = self.repos().join(format!("{repo}.lock"));
             each(&lock, || {
@@ -220,71 +225,104 @@ impl Corner {
                 });
             }
         }
-        for run in ids.iter().map(|id| runs.join(id)) {
-            each(&run, || match try_lock(&run.join(".lock"))? {
-                Some(_lock) => clear(&run),
-                // A command that outlived its session made its folder again.
-                None if !run.join(".lock").exists() && older(&run, now, REMADE) => clear(&run),
-                None => Ok(()),
-            });
+        let at = match self.runs() {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            at => at?,
+        };
+        for id in at.names(usize::MAX)? {
+            each(&runs.join(&id), || gone(sweep(&at, &id, now)));
         }
         Ok(())
+    }
+
+    /// `run/`; a link in its place, or in that of `pool/`, is an error.
+    fn runs(&self) -> io::Result<Dir> {
+        Dir::open(&self.dir)?.subdir(OsStr::new("run"))
     }
 
     /// A run directory of its own, `run/<id>/` under a fresh random id, made exclusively (one
     /// that exists is an error), its `.lock` held until it is dropped.
     pub fn run_dir(&self) -> io::Result<RunDir> {
         // Made empty under a fresh id, so that no session can read another's `verdict`.
-        let runs = self.dir.join("run");
-        fs::create_dir_all(&runs)?;
+        fs::create_dir_all(self.dir.join("run"))?;
+        let runs = self.runs()?;
         loop {
-            let path = runs.join(nonce());
-            fs::create_dir(&path)?;
-            let at = path.join(".lock");
-            let lock = open_lock(&at)?;
+            let id = nonce();
+            runs.mkdir(OsStr::new(&id), 0o777)?;
+            let own = runs.subdir(OsStr::new(&id))?;
+            let new = OpenHow {
+                write: true,
+                create_excl: true,
+                append: false,
+                mode: 0o666,
+            };
+            let lock = own.open_at(OsStr::new(LOCK), new)?;
             // An eviction that locked it first removes the directory, or has: another is made.
-            if try_lock_exclusive(lock.as_fd())? && at.exists() {
-                return Ok(RunDir { path, _lock: lock });
+            if try_lock_exclusive(lock.as_fd())? && own.stat_at(OsStr::new(LOCK)).is_ok() {
+                return Ok(RunDir {
+                    path: self.dir.join("run").join(id),
+                    own,
+                    runs,
+                    _lock: lock,
+                });
             }
         }
     }
 }
 
-/// Deletes the run directory `run` with all that is in it, a folder that its command closed too. No
-/// link in it is followed, and the lock goes last: the next session finds what is left, and tries again.
-pub fn clear(run: &Path) -> io::Result<()> {
-    let mut left = Ok(());
-    for entry in fs::read_dir(run).into_iter().flatten().flatten() {
-        let (part, dir) = (entry.path(), entry.file_type()?.is_dir());
-        if entry.file_name() == ".lock" {
-            continue;
-        }
-        let gone = match dir {
-            true => gone(fs::remove_dir_all(&part)).or_else(|_| {
-                open_up(&part);
-                gone(fs::remove_dir_all(&part))
-            }),
-            false => gone(fs::remove_file(&part)),
-        };
-        left = left.and(gone);
+/// [`clear`]s the run directory `id` in `runs` when no session holds it; a link in its place goes itself.
+fn sweep(runs: &Dir, id: &OsStr, now: SystemTime) -> io::Result<()> {
+    if matches!(runs.stat_at(id)?.kind, Kind::Symlink) {
+        return runs.remove(id);
     }
-    left?;
-    gone(fs::remove_dir_all(run))
+    let own = runs.subdir(id)?;
+    // Held until the directory is gone, or a session that is making it loses it.
+    let lock = match own.open_at(OsStr::new(LOCK), OpenHow::READ) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        lock => Some(lock?),
+    };
+    let free = match &lock {
+        Some(lock) => try_lock_exclusive(lock.as_fd())?,
+        // A command that outlived its session made its folder again.
+        None => {
+            let made = u64::try_from(own.stat()?.mtime_ns).unwrap_or(0);
+            let made = SystemTime::UNIX_EPOCH + Duration::from_nanos(made);
+            now.duration_since(made).is_ok_and(|age| age > REMADE)
+        }
+    };
+    match free {
+        true => clear(runs, id, &own),
+        false => Ok(()),
+    }
 }
 
-/// Lets the owner into `dir` and each folder under it.
-fn open_up(dir: &Path) {
-    let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
-    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
-        if entry.file_type().is_ok_and(|t| t.is_dir()) {
-            open_up(&entry.path());
-        }
+/// Empties the run directory `own`, wherever its command moved it, the lock last: the next session
+/// finds what is left, and tries again. Then it removes what is at its place `id` in `runs`.
+fn clear(runs: &Dir, id: &OsStr, own: &Dir) -> io::Result<()> {
+    own.empty(Some(OsStr::new(LOCK)))?;
+    own.empty(None)?;
+    runs.remove(id)
+}
+
+impl RunDir {
+    /// Removes the directory with all that is in it.
+    pub fn clear(&self) -> io::Result<()> {
+        let id = self.path.file_name().unwrap_or_default();
+        clear(&self.runs, id, &self.own)
+    }
+
+    /// The text of the file `name` in it, when there is one.
+    pub fn read(&self, name: &str) -> Option<String> {
+        let mut text = String::new();
+        let file = self.own.open_at(OsStr::new(name), OpenHow::READ);
+        file.ok()?.read_to_string(&mut text).ok()?;
+        Some(text)
     }
 }
 
 impl Drop for RunDir {
     fn drop(&mut self) {
-        let _ = clear(&self.path);
+        let _ = self.clear();
     }
 }
 
@@ -737,6 +775,52 @@ mod tests {
         });
         mode(0o755).unwrap();
         assert!(tmp.exists());
+    }
+
+    /// Links put in the place of a session's directory, of a folder in it and, the session still there,
+    /// of `run/` above it: what they lead to stays, and the session's own files go, also where the
+    /// directory was moved. A next session's sweep takes no link in the place of `run/`. Mutations:
+    /// remove by path; follow a link when a folder is opened.
+    #[test]
+    fn a_link_leads_no_removal_out() {
+        use std::os::unix::fs::symlink;
+        let s = Scratch::new("links");
+        let corner = Corner::new(&s.state());
+        let (runs, out) = (s.state().join("pool/run"), s.state().join("out"));
+        for swapped in ["id", "run", "sweep"] {
+            let run = corner.run_dir().unwrap();
+            let id = run.path.file_name().unwrap().to_owned();
+            let kept = [out.join("kept"), out.join(&id).join("kept")];
+            fs::create_dir_all(out.join(&id)).unwrap();
+            kept.iter().for_each(|f| fs::write(f, "").unwrap());
+            fs::create_dir(run.path.join("sub")).unwrap();
+            fs::write(run.path.join("sub/secret"), "").unwrap();
+            symlink(&out, run.path.join("link")).unwrap();
+            let (at, aside) = match swapped {
+                "id" => (run.path.clone(), s.state().join("aside")),
+                _ => (runs.clone(), s.state().join("runs-aside")),
+            };
+            fs::rename(&at, &aside).unwrap();
+            symlink(&out, &at).unwrap();
+            if swapped == "sweep" {
+                let later = SystemTime::now() + DAY;
+                assert!(corner.evict(later).is_err() && corner.run_dir().is_err());
+            }
+            let _ = run.clear();
+            assert!(kept.iter().all(|f| f.exists()), "{swapped}");
+            let mine = match swapped {
+                "id" => aside.clone(),
+                _ => aside.join(&id),
+            };
+            assert!(!mine.join("sub").exists(), "{swapped}");
+            drop(run);
+            if swapped == "id" {
+                assert!(fs::symlink_metadata(&at).is_err());
+            } else {
+                fs::remove_file(&at).unwrap();
+            }
+            let _ = fs::remove_dir_all(&aside);
+        }
     }
 
     /// A run directory a killed session left, its lock free, is removed at the next session
