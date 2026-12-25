@@ -39,6 +39,7 @@ release could change anything, and this file says what it changed.
 
 ### Changed
 
+- A Mac of the pool that `ssh` woke with its lid closed takes no run: it would fall asleep again in the middle.
 - A machine of the pool that shuntman says is not available, asleep or with its pool off, is not asked and gets no
   run ([`PROTOCOL.md` section 25.5](PROTOCOL.md#255-the-grant)). `ssh` used to wake it for a while. Needs a shuntman whose
   `status --json` has `machines`; otherwise nothing changes.

@@ -53,6 +53,8 @@ const NO_ROOM: &str = "no room within the --timeout";
 const IN_CONFIG: &str = "robosled: [pool] in config.toml";
 /// What a `prepare` that has never run on the peer is taken to last there.
 const PREPARE_UNKNOWN: Duration = Duration::from_secs(120);
+/// Why a peer that shuntman says takes no jobs is not asked.
+const SLEEPS: &str = "asleep or its pool is off, says shuntman";
 /// How old what shuntman said may be when a peer is offered a run.
 const ORDER_AGE: Duration = Duration::from_secs(30);
 /// How long a peer that comes first in the machine order has to answer, `ConnectTimeout`, before
@@ -240,8 +242,8 @@ enum Turn {
     Slow(String),
     /// The peer will not take this run, for the reason given.
     Declined(String),
-    /// shuntman says that it takes no jobs: back off, however it answered.
-    Asleep,
+    /// It, or shuntman, says that it sleeps, as the text says: back off, however it answered.
+    Asleep(&'static str),
 }
 
 impl Session {
@@ -287,6 +289,7 @@ impl Session {
                     (self.exp_s, self.arrival, self.queued) = (exp_s, arrival, true);
                 }
                 ready @ PeerEvent::Ready { .. } => self.ready = Some(ready),
+                PeerEvent::Withdrawn { why } if why == "asleep" => return Turn::Asleep("asleep"),
                 PeerEvent::Withdrawn { why } => {
                     return Turn::Declined(match why.as_str() {
                         "timeout" => NO_ROOM.into(),
@@ -577,7 +580,7 @@ impl<'a> Pool<'a> {
                 continue;
             }
             if self.sleeps(host.as_str()) {
-                unstarted.push((name, Turn::Asleep));
+                unstarted.push((name, Turn::Asleep(SLEEPS)));
                 continue;
             }
             self.again.remove(&name);
@@ -672,7 +675,7 @@ impl<'a> Pool<'a> {
             if let Some(machine) = s.and_then(|s| s.machine.clone()) {
                 self.names.insert(host.as_str().to_owned(), machine);
                 if self.sleeps(host.as_str()) {
-                    done.push((name.as_str().to_owned(), Turn::Asleep));
+                    done.push((name.as_str().to_owned(), Turn::Asleep(SLEEPS)));
                 }
             }
         }

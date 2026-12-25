@@ -120,7 +120,7 @@ impl Pool<'_> {
                 let (why, first) = match turn {
                     Turn::Slow(why) => (why, Some(opened)),
                     Turn::Declined(why) => (why, None),
-                    Turn::Asleep => ("asleep or its pool is off, says shuntman".into(), None),
+                    Turn::Asleep(why) => (why.into(), None),
                     _ if answered => ("lost while the run waited there".into(), Some(now)),
                     _ => (
                         "asleep, unreachable or without Robosled".into(),

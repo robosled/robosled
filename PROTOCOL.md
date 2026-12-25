@@ -2425,9 +2425,12 @@ other line (a login shell's output), a marked line of another nonce, and a line 
 | `offer` | `missing`, `bases`, `prepared`, `prepare_s`, `machine`, `system` | `missing` names each of `needs` that is not found, fails or gives no answer there (section 25.1), and the program of a command without `/` that `PATH` does not find; the peer can take the run when it is empty. `bases` are the commits the peer's store of `repo` names in `refs/robosled/last/*`, `prepared` that a free workspace is stamped with `key`; `prepare_s` the longest that `prepare` took of those the stamps of the class's workspaces tell (section 25.7), null when none does; `machine` the peer's short name (the first 12 ASCII letters and digits of its host name up to the first dot, in upper case), null without one; `system` the peer's operating system |
 | `queued` | `exp_s` | the proxy waits; its expected wait in seconds, null when unknown; at each of its waiting lines |
 | `ready` | `d_s`, `prepared`, `forced` | the proxy is admitted and holds its reservation; `d_s` the label's typical run time there, `forced` for a `robosled start` there |
-| `withdrawn` | `why` | `protocol` (another `pool`), `invalid` (a request outside section 25.2's rules, an empty `argv`, or a `label` `robosled run` would refuse), `system` (a request for another one), `state`, or the name of the proxy's refusal (section 25.4) |
+| `withdrawn` | `why` | `protocol` (another `pool`), `invalid` (a request outside section 25.2's rules, an empty `argv`, or a `label` `robosled run` would refuse), `system` (a request for another one), `asleep` (a Mac in a maintenance wake), `state`, or the name of the proxy's refusal (section 25.4) |
 
-An `offer` with a `missing` name and a `withdrawn` decline the run: the session ends.
+An `offer` with a `missing` name and a `withdrawn` decline the run: the session ends. `asleep` is no refusal
+for good: the peer is backed off from (section 25.1), and declines only a run sent away. A Mac says it when
+`ioreg -rd1 -c IOPMrootDomain` gives `System Capabilities` without the bit 2, graphics: `ssh` wakes one with its lid closed
+so, and it falls asleep again soon, in the middle of a run too. Without that value, or when it cannot be read within 2 s, it is awake.
 
 ### 25.4 The proxy
 

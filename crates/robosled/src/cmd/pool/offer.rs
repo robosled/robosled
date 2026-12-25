@@ -49,6 +49,11 @@ pub fn answer_offer(req: &OfferRequest, corner: &Corner) -> PeerEvent {
             why: "system".into(),
         };
     }
+    if cfg!(target_os = "macos") && half_awake() {
+        return PeerEvent::Withdrawn {
+            why: "asleep".into(),
+        };
+    }
     let lacks = lacks(&req.needs);
     let mut missing = lacks.failed;
     missing.extend(lacks.silent);
@@ -115,6 +120,31 @@ fn passes(need: &str) -> io::Result<Exit> {
     // What it left running ends with it.
     let _ = kill_group(got.group, SIGKILL);
     Ok(got.exit)
+}
+
+/// Whether this Mac is in a maintenance wake: `ssh` wakes one with its lid closed so, and it falls
+/// asleep again within a minute, in the middle of a run. Not when it cannot be told.
+fn half_awake() -> bool {
+    let args = ["-rd1", "-c", "IOPMrootDomain"].map(Into::into);
+    let env: Vec<_> = std::env::vars_os().collect();
+    let (input, output, name) = (Input::Null, Output::Captured, OsStr::new("ioreg"));
+    let said = capture(
+        name,
+        &args,
+        &env,
+        input,
+        output,
+        Duration::from_secs(2),
+        1 << 20,
+    );
+    said.is_ok_and(|said| no_screen(&String::from_utf8_lossy(&said.stdout)))
+}
+
+/// Whether `ioreg` says that the system can do some things now, but not graphics, the bit 2.
+fn no_screen(said: &str) -> bool {
+    let bits = said.split("\"System Capabilities\" = ").nth(1);
+    let bits = bits.and_then(|s| s.lines().next()?.trim().parse::<u32>().ok());
+    bits.is_some_and(|bits| bits & 2 == 0)
 }
 
 /// Whether `name` is found as the spawn primitive finds a program, and is executable.
@@ -277,6 +307,18 @@ mod tests {
             ),
             "{answer:?}"
         );
+    }
+
+    /// What a Mac with its lid closed said while `ssh` had it awake, and one in use; an answer that
+    /// does not say is no sleep. Mutation: look at another bit.
+    #[test]
+    fn a_maintenance_wake_shows_no_screen() {
+        let said =
+            |bits: &str| format!("      \"IOPMSystemSleepType\" = 7\n{bits}      \"X\" = 1\n");
+        let bits = |n: u32| said(&format!("      \"System Capabilities\" = {n}\n"));
+        assert!(no_screen(&bits(9)));
+        assert!(!no_screen(&bits(15)));
+        assert!(!no_screen(&said("")) && !no_screen(""));
     }
 
     /// A caller, subdir, key or label that `robosled run` would not take is `invalid`. Mutation:
