@@ -1,9 +1,10 @@
 # Robosled for coding agents
 
-Claude Code and Codex load Robosled's plugin: its hook refuses a bare heavy command once and offers
-it back wrapped in `robosled run`. `robosled setup` prints the commands that install it for the agents
-on your `PATH`, and `robosled setup --apply` runs them for each agent that does not have the plugin
-enabled. Every other agent gets the same rule as a paragraph in the instructions file it reads:
+Claude Code and Codex load Robosled's plugin: its hook refuses a bare heavy command once and offers it
+back wrapped in `robosled run`. `robosled setup` prints the commands that install it for the agents on
+your `PATH`, and `robosled setup --apply` runs them for each agent that does not have the plugin enabled
+for you; one enabled for a single project does not count. Every other agent gets the same rule as a
+paragraph in the instructions file it reads:
 
 ```markdown
 Heavy commands (test suites, builds, type checks) run under robosled, which starts each one when the
