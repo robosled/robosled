@@ -1062,3 +1062,43 @@ fn cleaning_follows_no_link() {
     assert_eq!((ids(), &*secrets(&peer)), (0, ""));
     std::fs::remove_dir_all(out).unwrap();
 }
+
+/// A command that leaves a link to another repository in the place of its workspace, or of its `.git`:
+/// the next run there works in a workspace made anew, and that repository keeps its branch, its edits
+/// and its new files; `prepare` runs again. Mutations: look at neither; look at the tree alone; keep the
+/// stamp.
+#[test]
+fn a_linked_workspace_is_made_anew() {
+    for (i, link) in [
+        "d=$PWD; mv $d $d.aside; ln -s 'OUT' $d",
+        "rm -rf .git; ln -s 'OUT/.git' .git",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let needs = ANYWHERE.to_owned() + "prepare = \"echo >> .git/made\"\n";
+        let needs = needs + "prepare_key = [\"f\"]\n";
+        let (h, _peer) = sent(&format!("send-linked-ws-{i}"), &needs, "");
+        std::fs::write(h.repo().join("f"), "").unwrap();
+        let out = h.s.0.join("other").to_str().unwrap().to_owned();
+        let git = "git -c user.name=t -c user.email=t@example.com commit -qm a";
+        sh(&format!(
+            "git init -q '{out}' && cd '{out}' && echo old > f && git add f && {git} && \
+             echo edit > f && echo new > untracked"
+        ));
+        let state = || {
+            sh(&format!(
+                "cd '{out}' && cat f untracked; git status -sb; git log --all"
+            ))
+        };
+        let before = state();
+        assert!(before.contains("edit"), "{before}");
+        let run = shell(&h, &link.replace("OUT", &out), "x");
+        assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
+        std::fs::write(h.repo().join("mine"), "").unwrap();
+        let run = shell(&h, "ls; ls .git/made", "x");
+        assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
+        assert_eq!(stdout(&run), "f\nmine\n.git/made\n", "{}", run.stderr());
+        assert_eq!(state(), before);
+    }
+}

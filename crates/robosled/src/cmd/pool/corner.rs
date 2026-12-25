@@ -412,11 +412,21 @@ impl Workspace {
         Ok(ws)
     }
 
+    /// Whether the tree and its `.git` are directories, not links that a command left in their places:
+    /// `git` would work on what those lead to. Looked at under the lock, so only a command that
+    /// outlived its run can still change it.
+    fn is_real(&self) -> bool {
+        let real = |p: &Path| fs::symlink_metadata(p).is_ok_and(|m| m.is_dir());
+        real(&self.tree) && real(&self.tree.join(".git"))
+    }
+
     /// Checks the tree out at `commit`. It is made on first use with the store's objects as its
     /// alternates, and made again when half-made: no worktree registration can go stale.
     pub fn checkout(&self, store: &Store, commit: &str) -> io::Result<()> {
         let dot_git = self.tree.join(".git");
-        if !dot_git.join("HEAD").exists() {
+        if !self.is_real() || !dot_git.join("HEAD").exists() {
+            // A link goes itself: what it leads to is somebody's. What `prepare` made goes too.
+            gone(fs::remove_file(&self.stamp))?;
             gone(fs::remove_dir_all(&self.tree))?;
             fs::create_dir(&self.tree)?;
             git(("-C", &self.tree), &["init", "-q"])?;
@@ -435,6 +445,9 @@ impl Workspace {
     /// What changed in the tree since `commit` was checked out, ignored files aside; `None` when
     /// git cannot say.
     pub fn changed(&self, commit: &str) -> Option<Changed> {
+        if !self.is_real() {
+            return None;
+        }
         let at = ("-C", self.tree.as_path());
         // What the command committed there is lost to the home as well.
         git(at, &["reset", "-q", "--soft", commit]).ok()?;
