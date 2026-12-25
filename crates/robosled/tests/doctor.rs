@@ -618,6 +618,9 @@ read mode < "$0.mode"
 case "$mode" in
 127) exit 127 ;;
 255) echo 'ssh: connection refused' >&2; exit 255 ;;
+killed) exit 255 ;;
+silent) exit 3 ;;
+hangs) kill -STOP $$ ;;
 126) echo 'zsh: permission denied' >&2; exit 126 ;;
 other) echo 'robosled 9 (protocol formats: 99)' ;;
 *) echo 'robosled 9 (protocol formats: {FORMAT})' ;;
@@ -628,17 +631,23 @@ esac"#
 }
 
 /// Each pool peer is named with what its probe found: its robosled, none on its `PATH` (127),
-/// unreachable (255, ssh's own failure), a robosled that failed there, or another format; doctor's
-/// exit status is the same in each. Mutations: take 127 for a reachable peer; call each failure
-/// unreachable.
+/// unreachable (255 with ssh's message), no answer (255 without one, which is how ssh ends when the
+/// command there was killed, or the time limit), a robosled that failed there, or another format;
+/// doctor's exit status is the same in each. Mutations: take 127 for a reachable peer; call each
+/// failure unreachable; end a failure without a message in a colon.
 #[test]
 fn pool_peer_without_robosled_named() {
     const OTHER: &str = "not this version's format";
+    const KILLED: &str = "no answer (ssh exited 255 without a message: the command there may have \
+                          been killed)";
     let s = pooled("pool");
     let rows = [
         ("ok", format!("robosled 9 (protocol formats: {FORMAT})")),
         ("127", "no robosled on its PATH".into()),
         ("255", "unreachable (ssh: connection refused)".into()),
+        ("killed", KILLED.into()),
+        ("hangs", "no answer within 10s".into()),
+        ("silent", "reached, but robosled version exited 3".into()),
         (
             "126",
             "reached, but robosled version exited 126: zsh: permission denied".into(),
@@ -648,14 +657,17 @@ fn pool_peer_without_robosled_named() {
             format!("answers robosled 9 (protocol formats: 99), {OTHER}"),
         ),
     ];
+    let mut wrong = Vec::new();
     for (mode, want) in rows {
         std::fs::write(s.0.join("bin/ssh.mode"), mode).unwrap();
-        let ((code, out, _), line) = (doctor(&s.state(), &[]), format!("alpha: {want}\n"));
-        assert!(
-            code == 0 && out.contains(&format!("\npool peer {line}")),
-            "{out}"
-        );
+        let (code, out, _) = doctor(&s.state(), &[]);
+        let said = out.lines().find(|l| l.starts_with("pool peer "));
+        let said = said.unwrap_or_default().to_owned();
+        if code != 0 || said != format!("pool peer alpha: {want}") {
+            wrong.push((mode, code, said));
+        }
     }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 /// The probe goes over the pool's own ssh: its options, the host, and the login-shell wrapper of
