@@ -198,6 +198,7 @@ pub(crate) mod tests {
     fn reserve_absent_keeps_nothing() {
         use crate::config::Settings;
         use crate::spec::Mib;
+        use crate::store::settings::Change;
         let s = Scratch::new();
         let e = ticket::tests::engine(&s, "[watch]\nmode = \"enforce\"\n");
         let observe = Some(Mode::Observe);
@@ -213,9 +214,13 @@ pub(crate) mod tests {
         ];
         for (set, want) in rows {
             let section = entered(e.store().enter(Duration::from_secs(5)));
-            section
-                .update_settings(|s| *s = set)
-                .unwrap_or_else(|e| panic!("{}", e.text()));
+            for change in [
+                Change::WatchMode(set.watch_mode),
+                Change::ReservePct(set.reserve_pct),
+            ] {
+                let made = section.update_settings(change);
+                made.unwrap_or_else(|e| panic!("{}", e.text()));
+            }
             drop(section);
             let c = e.config().unwrap_or_else(|e| panic!("{}", e.text()));
             let got = (c.mode, c.kept(Mib(16384)), c.configured);
