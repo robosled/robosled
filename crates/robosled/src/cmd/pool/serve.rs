@@ -30,9 +30,9 @@ use crate::support::RealClock;
 
 /// A request that stops this long between two bytes ends the session; so does a home this long
 /// silent on the wall clock, which goes on while the machine sleeps: the lease.
-const SILENCE: Duration = Duration::from_secs(30);
+pub const SILENCE: Duration = Duration::from_secs(30);
 /// How long after the lease's SIGTERM the command's group gets SIGKILL.
-const GRACE: Duration = Duration::from_secs(5);
+pub const GRACE: Duration = Duration::from_secs(5);
 /// The argv before the command of a label with `prepare`, fixed when the offer is answered. It
 /// reads what `go` wrote in the run directory, named by `ROBOSLED_POOL_RUN_DIR`, which is set for
 /// it alone and unset before anything runs. Unless the workspace's stamp has the key, it removes
@@ -154,6 +154,8 @@ fn offered(
             .timeout_s
             .map(|s| s.saturating_sub(offered.elapsed().as_secs()).max(1));
         let start = setup((req, corner), input, &go, (left, &run.path));
+        let commit = String::from_utf8_lossy(&go).split(' ').take(1).collect();
+        let start = start.map(|(ws, line)| (ws, commit, line));
         return went(io, nonce, (&child, to, run), input, start);
     }
     let lapsed = !matches!(end, Ok(End::Exited));
@@ -267,7 +269,7 @@ fn stage(
     args.extend([label.into(), "--lock".into(), lock, "--".into()]);
     args.extend(["/bin/sh", "-c", STAGE_WRAPPER, "sh", key].map(OsString::from));
     args.extend([stamp.into_os_string(), prepare.into()]);
-    let mut env: Vec<(OsString, OsString)> = std::env::vars_os().collect();
+    let mut env = environment(req);
     env.push(("ROBOSLED_POOL_TREE".into(), tree.into()));
     std::env::set_current_dir(&dir)?;
     // Written to as well: a `prepare` that prints would fail at its first line.
@@ -296,9 +298,9 @@ fn went(
     nonce: &str,
     (child, mut to, run): (&Child, PipeWriter, RunDir),
     input: &mut Input,
-    start: io::Result<(Workspace, Vec<u8>)>,
+    start: io::Result<(Workspace, String, Vec<u8>)>,
 ) -> ExitStatus {
-    let ws = start.and_then(|(ws, line)| to.write_all(&line).map(|()| ws));
+    let ws = start.and_then(|(ws, commit, line)| to.write_all(&line).map(|()| (ws, commit)));
     drop(to);
     let mut none = Reports {
         from: None,
@@ -314,8 +316,11 @@ fn went(
         _ if lapsed => Verdict::LostLease,
         Ok(Some((Exit::Code(n), _))) => match failed {
             Some(failed) => Verdict::LostPrepare(failed.trim().parse().unwrap_or(n)),
-            None if ws.is_err() || run.path.join("verdict").exists() => Verdict::Refused,
-            None => Verdict::Exit(n),
+            None if run.path.join("verdict").exists() => Verdict::Refused,
+            None => match &ws {
+                Ok((ws, commit)) => Verdict::Exit(n, ws.changed(commit)),
+                Err(_) => Verdict::Refused,
+            },
         },
         _ => Verdict::LostWorker,
     };
@@ -324,6 +329,16 @@ fn went(
     let _ = io.out(&text(end_mark(nonce)));
     let _ = io.err(&text(verdict.trailer(nonce)));
     ExitStatus::Ok
+}
+
+/// This process's environment, the login shell's, with the variables that travel as they are at
+/// home: one not set there is not set here.
+fn environment(req: &OfferRequest) -> Vec<(OsString, OsString)> {
+    let mut env: Vec<(OsString, OsString)> = std::env::vars_os().collect();
+    env.retain(|(n, _)| !n.to_str().is_some_and(|n| req.env.contains_key(n)));
+    let sent = req.env.iter().filter_map(|(n, v)| Some((n, v.as_ref()?)));
+    env.extend(sent.map(|(n, v)| (n.into(), v.into())));
+    env
 }
 
 /// Starts `robosled run` as the proxy of `req`, waiting here at the home's arrival, in a group of
@@ -338,7 +353,7 @@ fn proxy(req: &OfferRequest, run: &Path) -> io::Result<(Child, PipeReader, PipeW
     args.extend(req.mem_mib.map(|n| format!("--mem={n}M").into()));
     args.extend(req.timeout_s.map(|s| format!("--timeout={s}s").into()));
     args.extend(["--label", &req.label, "--"].map(OsString::from));
-    let mut env: Vec<(OsString, OsString)> = std::env::vars_os().collect();
+    let mut env = environment(req);
     if req.prepare.is_some() {
         args.extend(["/bin/sh", "-c", GO_WRAPPER, "sh"].map(OsString::from));
         env.push(("ROBOSLED_POOL_RUN_DIR".into(), run.into()));

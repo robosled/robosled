@@ -58,6 +58,7 @@ pub fn queued(
     let (mut reasons, mut floor, mut least) = (Vec::new(), false, Mib(0));
     let cmd = command_text(&opts.argv);
     let mut kept = Kept::default();
+    let repeatable = opts.restart == Some(true) && !asked.no_restart;
     let corner = engine.paths().state_dir.join("pool");
     // What this machine lacks of the needs of a run that may go to a peer, checked once: with
     // something in it the run never waits or starts here, whichever way it comes back.
@@ -116,7 +117,8 @@ pub fn queued(
                 Event::Sent,
                 compared(&host, &ask).with("forced", ask.forced),
             );
-            match send::go(*taken, &req.label, &corner, &mut launch.events, io) {
+            let run = (&req.label, repeatable);
+            match send::go(*taken, run, &corner, &mut launch.events, io) {
                 Sent::Exit(status) => {
                     let took = at.elapsed().as_secs_f64();
                     let end = match status {
@@ -132,6 +134,18 @@ pub fn queued(
                 Sent::Requeue(why) if away => {
                     let _ = io.err(&format!("robosled: {why}"));
                     kept.decline(&host, why.trim_start_matches(&format!("{host} ")).into());
+                    req.arrival = Some(first);
+                }
+                Sent::Lost(why) => {
+                    let back = if away { "" } else { "; back in the queue here" };
+                    let _ = io.err(&format!("robosled: {why}{back}"));
+                    let gone = at.elapsed();
+                    let f = Fields::default().with("host", &host);
+                    let f = f.with("took_s", gone.as_secs_f64()).with("end", "lost");
+                    rec.emit(Event::Returned, &f);
+                    // The time it was gone is no time it waited.
+                    kept.lost(&host, gone);
+                    end = end.map(|end| after(end, gone));
                     req.arrival = Some(first);
                 }
                 Sent::Requeue(why) => {

@@ -184,10 +184,11 @@ has no `enqueue`: its wait is the `interrupted`, `refused` or `sent` line alone,
 
 `returned` follows a `sent` that ended there: `host`; `took_s`, the seconds from the grant to the end, sending
 included; `end`, `exit` for a command that ran to its end, `signal` for a run a signal ended here, `lost` for one
-whose machine or `prepare` failed; and `exit`, the exit code of the run here. Only an `exit` says how long the command takes.
+whose machine or `prepare` failed; and `exit`, the exit code of the run here, absent for one that went back in the queue. Only an `exit` says how long the command takes.
 
 `declined` is written while the run waits, each time a machine has room and the comparison keeps the run here: `host`,
-`w_s`, `ship_s`, `typical_here_s` and `typical_there_s` as on `sent`, and `waited_s`, the time waited since the first arrival.
+`w_s`, `ship_s`, `typical_here_s` and `typical_there_s` as on `sent`, and `waited_s`, the time since the first
+arrival less the time the run was with machines it was lost with.
 
 ### `ended`
 
