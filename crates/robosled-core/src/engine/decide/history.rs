@@ -44,8 +44,8 @@ struct Sighting {
 /// only the time between examinations in consecutive passes counts towards a stall: a ticket left
 /// out of a pass is not watched until its next examination, though a value that changed meanwhile
 /// still restarts its timer. Nor does the observer's own absence count: more than `MAX_PASS_GAP_NS`
-/// between its last examination and its next pass adds no watched time to any ticket. An absence
-/// after the pass, before the section's re-election, is counted as watched.
+/// between its last examination and its next pass, or the section's re-election, adds no watched
+/// time to any ticket.
 #[derive(Clone, Debug, Default)]
 pub struct History {
     seen: BTreeMap<Key, Sighting>,
@@ -68,11 +68,18 @@ impl History {
 
     /// Starts an examination pass at observer time `now`.
     pub(crate) fn pass(&mut self, now: MonoNs) {
+        self.leave_out_absence(now);
+        self.pass += 1;
+    }
+
+    /// Leaves the time since the last examination out of the watched time when the observer was
+    /// absent. The re-election calls it without a pass: a pass of its own would leave a ticket
+    /// that only the elections examine out of every second pass, and it would never stall.
+    pub(crate) fn leave_out_absence(&mut self, now: MonoNs) {
         let gap = now.0.saturating_sub(self.last);
         if self.pass > 0 && gap > MAX_PASS_GAP_NS {
             self.unwatched += gap;
         }
-        self.pass += 1;
         self.last = self.last.max(now.0);
     }
 
