@@ -49,12 +49,14 @@ func writeFormat(e Env, n string) {
 }
 
 // memReserved is the raw need_mib of the live holds, in MiB, as the suite's reader finds them. It
-// leaves out the asked_mib rule that readState applies (PROTOCOL.md section 12.1).
+// leaves out the asked_mib rule that readState applies (PROTOCOL.md section 12.1). An entry that is
+// no hold, which the reader would leave out of the sum, is fatal.
 func memReserved(e Env) int64 {
 	e.t.Helper()
-	names, err := listEntries(e.Dir, HoldsDir, wire.ParseName, &Report{Ignored: map[string]int{}})
-	if err != nil {
-		e.t.Fatal(err)
+	r := Report{Ignored: map[string]int{}}
+	names, err := listEntries(e.Dir, HoldsDir, wire.ParseName, &r)
+	if err != nil || r.Ignored[HoldsDir] != 0 {
+		e.t.Fatalf("%d entries of holds/ are no holds, %v", r.Ignored[HoldsDir], err)
 	}
 	var mib int64
 	for _, name := range names {

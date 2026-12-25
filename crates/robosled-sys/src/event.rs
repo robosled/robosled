@@ -398,6 +398,7 @@ mod tests {
             assert!(*t + slack >= period * k, "event {k} early: {at:?}");
         }
         assert!(at.len() <= 11, "too many events: {at:?}");
+        assert!(matches!(next(&mut events), Some(Event::Timer)), "{at:?}");
         let second = |events: &mut EventLoop| {
             events.disarm_timer().unwrap();
             let armed = Instant::now();
