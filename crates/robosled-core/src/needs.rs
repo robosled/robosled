@@ -140,7 +140,7 @@ impl Needs {
             };
         }
         if let Some(value) = table.get("env") {
-            let want = "want a list of variable names";
+            let want = "want a list of variable names, none of them PATH or ROBOSLED_*";
             entry.env = strings(value, variable).ok_or_else(|| bad("env", want.into()))?;
         }
         if let Some(value) = table.get("env_files") {
@@ -194,10 +194,12 @@ fn inside(path: &str) -> bool {
     !path.is_empty() && !path.starts_with('/') && !path.split('/').any(|c| c == "..")
 }
 
-/// Whether a shell could set a variable of this name.
+/// Whether a shell could set a variable of this name, and it may travel: `PATH` and Robosled's own
+/// would change the `robosled run` that starts the command there.
 fn variable(name: &str) -> bool {
     let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
-    name.starts_with(|c: char| word(c) && !c.is_ascii_digit()) && name.chars().all(word)
+    let own = name == "PATH" || name.starts_with("ROBOSLED_");
+    !own && name.starts_with(|c: char| word(c) && !c.is_ascii_digit()) && name.chars().all(word)
 }
 
 /// A list of strings, each of which `ok` takes.
@@ -375,7 +377,7 @@ mem = 1
     // `prepare` a command line; `prepare_key` and `env_files` paths inside the repository, an
     // empty `env_files` told from none. Mutations: read `where = []` as anywhere → "d" red; accept
     // a path above the repository → its bad rows red; a name of digits first in `env` → its bad
-    // row red; `env_files = []` as `None` → "d" red.
+    // row red; no check of Robosled's own names → their bad rows red; `env_files = []` as `None` → "d" red.
     #[test]
     fn pool_keys() {
         let needs = parse(
@@ -437,6 +439,8 @@ env_files = []
             r#"env = ["1A"]"#,
             r#"env = ["A=1"]"#,
             r#"env = [""]"#,
+            r#"env = ["PATH"]"#,
+            r#"env = ["ROBOSLED_STATE_DIR"]"#,
             r#"env_files = ["../.env"]"#,
             r#"env_files = ["/x/.env"]"#,
             "env_files = true",

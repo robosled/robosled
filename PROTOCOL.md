@@ -428,7 +428,7 @@ Each key of `[needs]` is a label, matched exactly. An entry's `mem` is a size ab
 (the default) or a list of those hosts' names, empty meaning `"local"`; `needs` a list whose items
 are each a program's name without `/` or, with whitespace in it, a command line that a machine which may run the
 label must run with success; `system` is `"same"` (the default) or `"any"`; `env` a list of variable names, letters,
-digits and `_`, no digit first; `prepare` a command line that is not empty and under 128 KiB; `prepare_key` a list of paths inside
+digits and `_`, no digit first, and neither `PATH` nor one that starts with `ROBOSLED_`; `prepare` a command line that is not empty and under 128 KiB; `prepare_key` a list of paths inside
 the repository, relative to its top, with no `..`; `env_files` such a list too, of the `.env*` files the command needs,
 where an empty list says that it needs none and a missing key says nothing. A known key with another value makes the entry
 unreadable. A key the reader does not know is ignored. `mem` is the need of the command's own process tree on the
