@@ -39,6 +39,8 @@ pub enum Waited<'e> {
     Interrupted(i32),
     /// A peer took it, its ticket here withdrawn.
     Sent(Box<Taken>),
+    /// This machine cannot run it, and no peer takes it: said.
+    Nowhere,
 }
 
 /// A run a peer took: what `go` needs once the pool is gone.
@@ -186,7 +188,7 @@ fn leave<'e>(ticket: Ticket<'e>, how: Waited<'e>) -> Waited<'e> {
 
 /// The signal that ends the wait if `events` delivers one within `pause`; a stop signal stops the
 /// run, and the wait goes on. A loop that cannot be waited on sleeps out the pause instead.
-fn signal(events: &mut EventLoop, pause: Duration) -> Option<i32> {
+pub fn signal(events: &mut EventLoop, pause: Duration) -> Option<i32> {
     match events.wait(Some(pause)) {
         Ok(Some(Event::Signal(sig))) if signals::between_steps(sig) => Some(sig),
         Ok(_) => None,

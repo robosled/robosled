@@ -45,7 +45,9 @@ boundary and does not enforce anything.
 - **A pool runs what its owner's machines send.** With `[pool]` naming other machines, a run whose
   label's `where` or `--where auto` lets it go is sent over `ssh`, as the user `ssh` logs in as
   there, and `robosled pool-serve` there runs what the session asks: the command, and the label's
-  `prepare` from the sending machine's `needs.toml`. A peer so runs what an opted-in run of the
+  `prepare` and the command lines in its `needs` from the sending machine's `needs.toml`. Those of
+  `needs` run on every machine asked, this one too, when it is asked: before the run is admitted,
+  outside the memory budget, and also where the run then does not go. A peer so runs what an opted-in run of the
   owner's own machines sends, which anyone who can log in there with that key could run anyway.
   The peer receives the repository's objects (its whole history at the first send), the working
   tree as a commit, the command's argv, label, `needs` and `prepare`. A snapshot leaves ignored

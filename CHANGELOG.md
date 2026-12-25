@@ -19,6 +19,10 @@ release could change anything, and this file says what it changed.
   memory, the free memory and the reserve are the host's
   ([`PROTOCOL.md` section 5.1](PROTOCOL.md#51-the-machines-memory)). Without the file nothing changes.
   Where the virtual machine may take much less than its host has, a high reserve can hold back every job.
+- `needs` in `needs.toml` takes commands that must succeed (`docker info`) beside programs' names, and
+  this machine checks them too. A run that may go to another machine and fails a check here goes there
+  at once, or is refused with a line that says what is missing where
+  ([`PROTOCOL.md` section 25.1](PROTOCOL.md#251-offers)).
 
 ### Changed
 
