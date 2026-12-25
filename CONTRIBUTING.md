@@ -66,12 +66,13 @@ cargo fmt --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo clippy --workspace --all-targets --locked --features testhooks -- -D warnings
 cargo test --workspace --locked
-cargo test --workspace --locked --features testhooks
+cargo test --workspace --locked --features testhooks      # on Linux also --target <arch>-unknown-linux-musl
 cargo build --release --locked      # on Linux also --target <arch>-unknown-linux-musl
 cargo-deny check bans licenses sources
 ```
 
-and between the build and `cargo-deny` checks that the release binary holds no test hook, that the
+and between the build and `cargo-deny` checks that the release binary holds no test hook (and that
+the same search finds them in a release build with the hooks), that the
 packaged `robosled-sys` does not compile with `--features testhooks`, and that the binary runs its
 `version`, `doctor` and `run --restart=yes --mem 64M -- true`. `cargo-deny` is pinned, with its
 checksum, in the workflow. `conformance / <os>`, on the same three systems, runs
