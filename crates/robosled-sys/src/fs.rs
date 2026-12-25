@@ -167,10 +167,7 @@ impl Dir {
         if !matches!(st.kind, Kind::Dir) {
             return gone(self.unlink(name));
         }
-        if st.mode & 0o700 != 0o700 {
-            let _ = self.let_in(name);
-        }
-        self.subdir(name)?.empty(None)?;
+        self.enter(name)?.empty(None)?;
         gone(self.rmdir(name))
     }
 
@@ -184,6 +181,19 @@ impl Dir {
             }
         }
         done
+    }
+
+    /// [`Dir::subdir`], of a folder closed to its owner too: it is opened to them first.
+    pub fn enter(&self, name: &OsStr) -> io::Result<Dir> {
+        if self.stat_at(name)?.mode & 0o700 != 0o700 {
+            let _ = self.let_in(name);
+        }
+        self.subdir(name)
+    }
+
+    /// Lets the owner into this directory again, wherever it is now.
+    pub fn reopen(&self) -> io::Result<()> {
+        Ok(rfs::fchmod(&self.0, Mode::RWXU)?)
     }
 
     /// Lets the owner into the folder `name`; a link in its place is not followed.

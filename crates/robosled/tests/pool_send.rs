@@ -840,9 +840,15 @@ fn secrets(peer: &Scratch) -> String {
     sh(&format!("grep -rl {SECRET} '{}'", peer.state().display()))
 }
 
+/// How many sessions' directories the peer has, a closed one too.
+fn runs(peer: &Scratch) -> usize {
+    std::fs::read_dir(peer.state().join("pool/run")).map_or(0, Iterator::count)
+}
+
 /// Fails when the secret is in a file of either state directory or in what `run` said, or when the
 /// peer still has a file of a workspace or of a run.
 fn leaves_nothing(h: &Home, peer: &Scratch, run: &home::Run) {
+    assert_eq!(runs(peer), 0, "{}", run.stderr());
     let (here, there) = (h.s.state(), peer.state());
     let pool = there.join("pool");
     let left = "-type f ! -name '*.lock' ! -name '*.stamp'";
@@ -879,7 +885,8 @@ fn args_under(root: u32) -> Option<String> {
 /// the run, the values are gone there after it, what a build made of them in a folder it closed
 /// included, and they are in no output, offer, record or argument. A file that is not here is not
 /// made up. Mutations: put the files in the tree before `prepare`; make them with the usual mode;
-/// do not open what is closed to delete it; leave them when the run is lost, or after a crash; give
+/// do not open what is closed to delete it, the session's own directory included, or to
+/// read the command's group from it; leave them when the run is lost, or after a crash; give
 /// the run a workspace that another gets.
 #[test]
 fn env_files_reach_the_command_and_go() {
@@ -914,26 +921,30 @@ fn env_files_reach_the_command_and_go() {
     assert!(!session.split("\ngo ").next().unwrap().contains(SECRET));
     leaves_nothing(&h, &peer, &run);
 
+    // It ignores SIGTERM, and closes the directory that names its group there.
+    let command = h.marker("pid").0;
     for (sig, code) in [("-INT", 130), ("-KILL", 69)] {
-        let run = once(&h, &format!("{build}; sleep 60"));
+        let held =
+            format!("echo $$ $PPID > {command}; trap '' TERM; {build}; chmod 000 ..; sleep 60");
+        let run = once(&h, &held);
         started(&run);
-        let pid = match sig {
-            "-INT" => run.child.borrow().id(),
-            _ => u32::try_from(peer.hold_of("t").unwrap().1.pid.get()).unwrap(),
-        };
-        assert!(kill(sig, &pid.to_string()));
+        let pids = std::fs::read_to_string(&command).unwrap();
+        let (command, proxy) = pids.trim().split_once(' ').unwrap();
+        let here = run.child.borrow().id().to_string();
+        assert!(kill(sig, if sig == "-INT" { &here } else { proxy }));
         assert_eq!(run.exited(BOUND), Some(code), "{}", run.stderr());
         let told = run.stderr().contains("; went there: .env.test, web/.env; ");
         assert_eq!(told, code == 69, "{}", run.stderr());
         // After the signal here the peer ends the group in 5 s, with nobody to tell.
-        let over = || secrets(&peer).is_empty();
+        let over = || runs(&peer) == 0;
         within(Duration::from_secs(9), "the session's end there", over);
+        assert!(!kill("-0", command), "{sig}");
         leaves_nothing(&h, &peer, &run);
     }
 
     // As a crash of that machine while a run of another label waits there: that one never gets the
     // files, and the next session deletes them.
-    let run = once(&h, "echo started; sleep 4");
+    let run = once(&h, "echo started; chmod 000 ..; sleep 4");
     started(&run);
     let needs = ANYWHERE.to_owned() + "env_files = []\n";
     std::fs::write(h.s.state().join("needs.toml"), needs).unwrap();
@@ -948,7 +959,7 @@ fn env_files_reach_the_command_and_go() {
     assert!(!seen.contains(".env"), "{seen}");
     let next = shell(&h, "echo started; sleep 2", "x");
     started(&next);
-    assert_eq!(secrets(&peer), "");
+    assert_eq!((runs(&peer), &*secrets(&peer)), (1, ""));
     assert_eq!(next.exited(BOUND), Some(0), "{}", next.stderr());
 }
 
@@ -978,7 +989,9 @@ fn env_files_follow_no_link() {
     std::fs::remove_dir_all(out).unwrap();
     assert!(h.s.0.join("init").exists());
 
-    for (i, prepare) in ["mkdir -p .env.test/x", "rm -r ../files"]
+    // Closed, nothing new can be made there any more.
+    let closed = "rm -r ../files; chmod 555 ..";
+    for (i, prepare) in ["mkdir -p .env.test/x", "rm -r ../files", closed]
         .iter()
         .enumerate()
     {
@@ -990,6 +1003,49 @@ fn env_files_follow_no_link() {
             run.stderr().contains("alpha did not take the run")
         });
         assert_eq!(h.marker("ran").1, 0, "{}", run.stderr());
+    }
+}
+
+/// A link that stops halfway through the files, for a cancel and for Ctrl-C: the other machine has
+/// nothing of them on its disk, before the run's end or after it, and the command never starts.
+/// Mutation: keep there what has arrived.
+#[test]
+fn half_sent_env_files_are_nowhere() {
+    let (h, peer) = with_env_files("send-env-half", "true");
+    // Each of these is six bytes on the way: more than the pipes hold.
+    let body = SECRET.to_owned() + &"\u{1}".repeat(60_000);
+    std::fs::write(h.repo().join(".env.test"), body).unwrap();
+    let ssh = std::fs::read_to_string(h.shim.join("ssh")).unwrap();
+    let tee = "tee -a \"$r.stdin\" <&3 2>/dev/null";
+    assert!(ssh.contains(tee));
+    h.script("ssh", &ssh.replace(tee, "link \"$r.half\" <&3"));
+    let link = r#"#!/usr/bin/perl
+while (sysread STDIN, my $b, 4096) {
+    syswrite STDOUT, $b;
+    $all .= $b;
+    my $at = index $all, '{".env.test"';
+    if ($at >= 0 && length($all) - $at > 150_000) { open F, '>', $ARGV[0]; sleep 100 }
+}
+"#;
+    h.script("link", link);
+    for signal in [false, true] {
+        let before = h.sessions(Some("alpha"));
+        let run = shell(&h, "echo >> \"$0\"", "ran");
+        until("the files on their way", || {
+            let n = h.sessions(Some("alpha"));
+            n > before && h.shim.join(format!("alpha.{}.half", n - 1)).exists()
+        });
+        std::thread::sleep(SETTLE);
+        assert_eq!((runs(&peer), &*secrets(&peer)), (1, ""));
+        if signal {
+            assert!(kill("-INT", &run.child.borrow().id().to_string()));
+            assert_eq!(run.exited(BOUND), Some(130), "{}", run.stderr());
+        } else {
+            cancel(&h, &run);
+        }
+        until("the session's end there", || runs(&peer) == 0);
+        leaves_nothing(&h, &peer, &run);
+        assert_eq!(h.marker("ran").1, 0);
     }
 }
 
@@ -1178,40 +1234,50 @@ fn a_command_not_started_is_marked_before() {
     std::fs::remove_file(out).unwrap();
 }
 
-/// `prepare` fills the disk: the `.env` files cannot be put there, nor can that be written down, and the
-/// command does not start; the run waits here again. Mutations: do not say before that the command has
-/// not started; start it whatever `tar` said.
+/// `prepare` leaves the disk full, or with less room than an `.env` file takes: that is missing or cut, it
+/// cannot be written down, and the command does not start; the run waits here again. Mutations: do not
+/// say before that the command has not started; start it whatever `tar` said.
 #[cfg(target_os = "macos")]
 #[test]
 fn a_full_disk_starts_no_command() {
-    struct Volume(std::path::PathBuf, std::path::PathBuf);
+    struct Volume(std::path::PathBuf);
     impl Drop for Volume {
         fn drop(&mut self) {
-            let detach = ["detach", "-quiet", "-force"];
-            let hdiutil = || std::process::Command::new("hdiutil");
-            let _ = hdiutil().args(detach).arg(&self.0).status();
-            let _ = std::fs::remove_file(&self.1);
+            let mut detach = std::process::Command::new("hdiutil");
+            let detach = detach.args(["detach", "-quiet", "-force"]).arg(&self.0);
+            let _ = detach.status();
         }
     }
-    let fill = "for i in 1 2 3 4 5 6 7 8 9; do cat /dev/zero > fill$i; sync; done
-        i=0; while [ $i -lt 400 ] && head -c 4096 /dev/zero > s$i; do i=$((i+1)); done; true";
-    let (h, peer) = with_env_files("send-env-full", &format!("exec 2>/dev/null; {fill}"));
-    std::fs::write(h.repo().join(".env.test"), "x=1234567\n".repeat(6000)).unwrap();
-    let (at, image) = (peer.state().join("pool/run"), h.s.0.join("small.dmg"));
-    std::fs::create_dir_all(&at).unwrap();
-    let small = "hdiutil create -quiet -size 12m -fs APFS -volname robosledtest";
-    let attach = "hdiutil attach -quiet -nobrowse -mountpoint";
-    let (image_, at_) = (image.display(), at.display());
-    let volume = Volume(at.clone(), image.clone());
-    sh(&format!(
-        "{small} '{image_}' && {attach} '{at_}' '{image_}'"
-    ));
-    let run = shell(&h, "echo >> \"$0\"", "ran");
-    until("its return", || {
-        run.stderr().contains("alpha did not take the run") || h.marker("ran").1 > 0
-    });
-    assert_eq!(h.marker("ran").1, 0, "{}", run.stderr());
-    drop(volume);
+    for (i, (system, left)) in [("APFS", 0), ("HFS+", 0), ("HFS+", 2), ("HFS+", 10)]
+        .into_iter()
+        .enumerate()
+    {
+        // Files of 4 KiB until none fits, then `left` of them away again.
+        let fill = format!(
+            "exec 2>/dev/null; for i in 1 2 3 4 5 6 7 8 9; do cat /dev/zero > fill$i; sync; done
+             i=0; while [ $i -lt 400 ] && head -c 4096 /dev/zero > s$i; do i=$((i+1)); done
+             rm s$i; n=0; while [ $n -lt {left} ]; do i=$((i-1)); rm s$i; n=$((n+1)); done; sync; true"
+        );
+        let (h, peer) = with_env_files(&format!("send-env-full-{i}"), &fill);
+        std::fs::write(h.repo().join(".env.test"), "x=1234567\n".repeat(6000)).unwrap();
+        let (at, image) = (peer.state().join("pool/run"), h.s.0.join("small.dmg"));
+        std::fs::create_dir_all(&at).unwrap();
+        let create = format!("hdiutil create -quiet -size 12m -fs {system} -volname robosledtest");
+        let attach = "hdiutil attach -quiet -nobrowse -mountpoint";
+        let (image, mount) = (image.display(), at.display());
+        let volume = Volume(at.clone());
+        sh(&format!(
+            "{create} '{image}' && {attach} '{mount}' '{image}'"
+        ));
+        let run = shell(&h, "wc -c .env.test; echo >> \"$0\"", "ran");
+        until("its return", || {
+            run.stderr().contains("alpha did not take the run") || h.marker("ran").1 > 0
+        });
+        let said = format!("{system}, {left} left: {}{}", stdout(&run), run.stderr());
+        assert_eq!(h.marker("ran").1, 0, "{said}");
+        assert!(said.contains("cannot put the .env files there"), "{said}");
+        drop(volume);
+    }
 }
 
 /// A checkout there that fails twice is a refusal that says why. Mutation: drop the reason.

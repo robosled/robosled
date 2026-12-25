@@ -320,7 +320,7 @@ fn sweep(runs: &Dir, id: &OsStr, now: SystemTime) -> io::Result<()> {
     if matches!(runs.stat_at(id)?.kind, Kind::Symlink) {
         return runs.remove(id);
     }
-    let own = runs.subdir(id)?;
+    let own = runs.enter(id)?;
     // Held until the directory is gone, or a session that is making it loses it.
     let lock = match own.open_at(OsStr::new(LOCK), OpenHow::READ) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => None,
@@ -356,8 +356,10 @@ impl RunDir {
         clear(&self.runs, id, &self.own)
     }
 
-    /// The text of the file `name` in it, when there is one and it is not empty.
+    /// The text of the file `name` in it, when there is one and it is not empty, also after the command
+    /// closed it.
     pub fn read(&self, name: &str) -> Option<String> {
+        let _ = self.own.reopen();
         let mut text = String::new();
         let file = self.own.open_at(OsStr::new(name), OpenHow::READ);
         file.ok()?.read_to_string(&mut text).ok()?;
