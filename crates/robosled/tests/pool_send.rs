@@ -1252,11 +1252,12 @@ fn a_full_disk_starts_no_command() {
         .into_iter()
         .enumerate()
     {
-        // Files of 4 KiB until none fits, then `left` of them away again.
+        // Files of 4 KiB until none fits, then `left` of them away again; the peer's directory, off
+        // the volume, then has `filled`.
         let fill = format!(
             "exec 2>/dev/null; for i in 1 2 3 4 5 6 7 8 9; do cat /dev/zero > fill$i; sync; done
              i=0; while [ $i -lt 400 ] && head -c 4096 /dev/zero > s$i; do i=$((i+1)); done
-             rm s$i; n=0; while [ $n -lt {left} ]; do i=$((i-1)); rm s$i; n=$((n+1)); done; sync; true"
+             rm s$i; n=0; while [ $n -lt {left} ]; do i=$((i-1)); rm s$i; n=$((n+1)); done; sync; : > ../../../../../filled"
         );
         let (h, peer) = with_env_files(&format!("send-env-full-{i}"), &fill);
         std::fs::write(h.repo().join(".env.test"), "x=1234567\n".repeat(6000)).unwrap();
@@ -1270,6 +1271,10 @@ fn a_full_disk_starts_no_command() {
             "{create} '{image}' && {attach} '{mount}' '{image}'"
         ));
         let run = shell(&h, "wc -c .env.test; echo >> \"$0\"", "ran");
+        // `sync` waits for every disk of the machine, over a minute beside other tests that write.
+        within(Duration::from_secs(180), "full volume", || {
+            peer.0.join("filled").exists()
+        });
         until("its return", || {
             run.stderr().contains("alpha did not take the run") || h.marker("ran").1 > 0
         });
