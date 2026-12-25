@@ -110,6 +110,7 @@ impl Home {
             env: Vec::new(),
             hold,
         };
+        h.script("shuntman", "#!/bin/sh\nexit 1\n"); // no order, and not this machine's
         h.script("ssh", &SSH.replace("DIR", h.shim.to_str().unwrap()));
         h
     }

@@ -2383,7 +2383,7 @@ other line (a login shell's output), a marked line of another nonce, and a line 
 
 | `ev` | Keys | Meaning |
 |---|---|---|
-| `offer` | `missing`, `bases`, `prepared` | `missing` names each of `needs`, and the program of a command without `/`, that `PATH` does not find; the peer can take the run when it is empty. `bases` are the commits the peer's store of `repo` names in `refs/robosled/last/*`, `prepared` that a free workspace is stamped with `key` |
+| `offer` | `missing`, `bases`, `prepared`, `prepare_s`, `machine` | `missing` names each of `needs`, and the program of a command without `/`, that `PATH` does not find; the peer can take the run when it is empty. `bases` are the commits the peer's store of `repo` names in `refs/robosled/last/*`, `prepared` that a free workspace is stamped with `key`; `prepare_s` the typical run time there of a stage's `prepare` for the label (section 25.7), null when none is logged; `machine` the peer's short name (the first 12 ASCII letters and digits of its host name up to the first dot, in upper case), null without one |
 | `queued` | `exp_s` | the proxy waits; its expected wait in seconds, null when unknown; at each of its waiting lines |
 | `ready` | `d_s`, `prepared`, `forced` | the proxy is admitted and holds its reservation; `d_s` the label's typical run time there, `forced` for a `robosled start` there |
 | `withdrawn` | `why` | `protocol` (another `pool`), `invalid` (a request outside section 25.2's rules, an empty `argv`, or a `label` `robosled run` would refuse), `state`, or the name of the proxy's refusal (section 25.4) |
@@ -2426,12 +2426,20 @@ exits before `go` is `withdrawn` by its verdict's `<name>`, `state` without one.
 
 ### 25.5 The grant
 
-The home handles a `ready` between two steps of its wait, one at a time. With `W` the run's
-expected wait here at its last step, `waited` the time since its first arrival, `d` the label's
-`d_s` there less its typical run time here (0 when either is unknown), and `ship` 1 s when `ready`
-says `prepared` or the label has no `prepare`, else 120 s, it takes the run when `W` is known and
-`W > d + ship + 60 s`, or `W` is unknown, `waited ≥ 60 s` and `waited > d + ship + 60 s`; a forced
-`ready` always takes it. Otherwise that session closes, and a later line offers the run again.
+The home handles every `ready` between two steps of its wait. It compares waiting and running here with
+sending and running there. With `W` the run's expected wait here at its last step, 0 when unknown,
+`waited` the time since its first arrival, `d` the label's `d_s` there less its typical run time here (0
+when either is unknown), and `ship` the time the peer took to answer the offer, plus, unless `ready` says
+`prepared` or the label has no `prepare`, `prepare_s` (120 s when null), the `ready` **passes** when
+`max(W, waited) > d + ship`: a run whose wait nobody can tell goes once it has waited as long as sending
+takes. A forced `ready` always passes. One that does not pass closes its session, and the run is offered to
+that peer again once it would, or at a later line.
+
+Peers whose `ready` passes are equally good. The first of them in the **machine order** takes the run, the
+first by name among those the order does not list; while one that comes earlier has said nothing yet but
+its `offer`, or not that, and was asked less than 3 s ago, the home waits for it. The order is the array
+`order.machines` of what `shuntman status --json` prints on the home, whose names are those of `machine`;
+the home runs it once, before its first offer to more than one peer, and no answer within 1 s is no order.
 Taken, the run's ticket is withdrawn (section 13.2) and every other session closed.
 
 While a thread beats, the home makes a **snapshot** of the working tree: a copy of its index in
@@ -2484,7 +2492,8 @@ for 30 s on output its caller does not read loses its run so.
 ### 25.7 Staging and `prepare`
 
 The likely taker is the peer whose proxy waits with the smallest `exp_s` (unknown last, ties by
-name), unless the home's own expected wait is known and that peer's is unknown or longer. While
+name), unless the home's own expected wait is known and that peer's is unknown or longer. A peer
+whose `ready` did not pass counts as one with no wait, and only while the home's own wait is unknown. While
 the run waits, the home **stages** it there, once per peer and run, unless that peer's offer said
 `prepared`: a hidden `robosled pool-stage` child sends a session of its own, the request with
 `stage` true, the line `pack <commit> <n>` and the thin pack of a snapshot. The peer answers

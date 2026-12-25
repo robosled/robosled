@@ -39,12 +39,15 @@ fn one_grant_under_two_ready() {
 
 /// A `ready` that comes before the confirm test passes is declined, and the peer is offered the
 /// run again once it would pass, not at the next waiting line: a run that has waited 57 s, whose
-/// peer answers at once, goes about 61 s after its arrival, under 80 s. Mutation: offer only at
-/// the waiting lines, and it goes at the next, 87 s or later.
+/// `prepare` takes 60 s there, goes about 61 s after its arrival, under 80 s. Mutations: offer only
+/// at the waiting lines, and it goes at the next, 87 s or later; leave out what the peer says of
+/// `prepare`, and it goes after 120 s.
 #[test]
 fn early_ready_offered_again_when_due() {
-    let h = Home::new("early-ready", ALPHA, ANYWHERE, true);
-    h.set("alpha", "answer", &format!("{OFFER}\n{READY}"));
+    let needs = format!("{ANYWHERE}prepare = \"true\"\n");
+    let h = Home::new("early-ready", ALPHA, &needs, true);
+    let offer = OFFER.replace('}', r#","prepare_s":60}"#);
+    h.set("alpha", "answer", &format!("{offer}\n{READY}"));
     let run = h.wait("t", &["--age", "57000"]);
     assert_eq!(
         run.exited(Duration::from_secs(40)),
@@ -60,6 +63,62 @@ fn early_ready_offered_again_when_due() {
     let secs: u64 = waited.and_then(|s| s.parse().ok()).expect(&err);
     assert!(secs < 20, "{err}");
     assert_eq!(h.gos(), 1);
+}
+
+/// With room here the run starts here and no peer is asked. Without, it goes to a peer with room as
+/// soon as that has answered, and the local record says what was compared and how long it took.
+/// Mutations: open the sessions before the first step; a least wait before a run may go.
+#[test]
+fn here_first_then_at_once() {
+    let config = format!("{ALPHA}[telemetry]\nenabled = true\n");
+    let mut h = Home::new("at-once", &config, ANYWHERE, true);
+    h.set("alpha", "answer", &format!("{OFFER}\n{READY}"));
+    let at = Instant::now();
+    let run = h.wait("t", &[]);
+    assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
+    assert!(at.elapsed() < Duration::from_secs(10), "{:?}", at.elapsed());
+    assert_eq!((h.gos(), h.sessions(None)), (1, 1), "{}", run.stderr());
+    let events = std::fs::read_to_string(h.s.state().join("telemetry/events.jsonl")).unwrap();
+    let event = |e| {
+        let mut all =
+            (events.lines()).map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap());
+        all.find(|l| l["e"] == e).expect(&events)
+    };
+    assert!(event("sent")["ship_s"].as_f64() > Some(0.0), "{events}");
+    assert!(event("returned")["took_s"].as_f64() > Some(0.0), "{events}");
+    h.hold = None;
+    let run = h.wait("t", &["--mem", "1M"]);
+    assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
+    assert_eq!(h.sessions(None), 1, "{}", run.stderr());
+}
+
+/// Of two peers with room the first in shuntman's order takes the run, though the other answered
+/// first and comes first by name; one that has not answered 3 s after it was asked is passed over.
+/// Mutations: take the first `ready`; wait for the first in the order without a bound.
+#[test]
+fn the_order_picks_between_equals() {
+    let order = r#"{"order":{"set_ms":1,"machines":["GAMMA","BETA","ALPHA"]}}"#;
+    for (delay, to) in [("1", "beta"), ("12", "alpha")] {
+        let h = Home::new(&format!("order-{delay}"), POOL, ANYWHERE, true);
+        h.script(
+            "shuntman",
+            &format!("#!/bin/sh\n[ \"$*\" = 'status --json' ] && echo '{order}'\n"),
+        );
+        for host in ["alpha", "beta"] {
+            let machine = format!(r#","machine":"{}"}}"#, host.to_uppercase());
+            let offer = OFFER.replace('}', &machine);
+            h.set(host, "answer", &format!("{offer}\n{READY}"));
+        }
+        h.set("beta", "delay", delay);
+        let run = h.wait("t", &[]);
+        assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
+        assert!(
+            run.stderr().contains(&format!("sent to {to} ")),
+            "{}",
+            run.stderr()
+        );
+        assert_eq!(h.gos(), 1);
+    }
 }
 
 /// The step that admits the run here also reads a pending `ready`: the run, stopped while it is
@@ -170,7 +229,7 @@ fn short_known_wait_stages_nothing() {
     h.set("alpha", "answer", &format!("{OFFER}\n{READY}"));
     let head = h.wait("head", &["--age", "200000", "--mem", "1000M"]);
     settled(&head, 1);
-    let run = h.wait("t", &[&OLD[..], &["--mem", "1M"]].concat());
+    let run = h.wait("t", &["--mem", "1M"]);
     settled(&run, 1);
     assert!(h.ended("alpha", 0), "{}", run.stderr());
     assert_eq!((h.stages("alpha"), h.sessions(None)), (0, 1));

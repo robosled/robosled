@@ -13,7 +13,6 @@ use std::path::Path;
 use std::time::{Duration, Instant, SystemTime};
 
 use robosled_core::config;
-use robosled_core::spec::MAX_LABEL_BYTES;
 use robosled_core::store::Store;
 use robosled_sys::event::{Event, EventLoop};
 use robosled_sys::signal::SIGKILL;
@@ -22,7 +21,7 @@ use serde_json::{Value, json};
 
 use super::caller::OFFER_DEADLINE;
 use super::corner::{Corner, RunDir, Want, Workspace, class};
-use super::offer::answer_offer;
+use super::offer::{answer_offer, prepare_label};
 use super::wire::{LINE_MAX, OfferRequest, POOL, PeerEvent, Verdict, end_mark, marked, valid_id};
 use crate::cmd::run::signals::SIGTERM;
 use crate::exit::{ExitStatus, Io};
@@ -258,10 +257,7 @@ fn stage(
     };
     let head = format!("run {at} --restart=yes --timeout=30m --label");
     let mut args: Vec<OsString> = head.split(' ').map(OsString::from).collect();
-    let kept = req
-        .label
-        .floor_char_boundary(MAX_LABEL_BYTES - ":prepare".len());
-    let label = format!("{}:prepare", &req.label[..kept]);
+    let label = prepare_label(&req.label);
     args.extend([label.into(), "--lock".into(), lock, "--".into()]);
     args.extend(["/bin/sh", "-c", STAGE_WRAPPER, "sh", key].map(OsString::from));
     args.extend([stamp.into_os_string(), prepare.into()]);

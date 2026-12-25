@@ -388,7 +388,8 @@ exports `ROBOSLED_UNBUDGETED`. `--strict` refuses instead. `robosled doctor` nam
 Each machine runs its own Robosled, with its own queue and budget. A **pool** joins their queues
 without a server: a run that waits on one machine also waits in the queue of each other machine it
 may go to, at the place its own arrival gives it, and the first machine that admits it runs it
-when that beats waiting here. Robosled runs `ssh` for this; nothing listens on a port.
+when that beats waiting here: when sending it and running it there takes less time than the wait here.
+A run that finds room here starts here, and nobody is asked. Robosled runs `ssh` for this; nothing listens on a port.
 
 **Opt in** on the machine that starts the runs: name the others in `config.toml` and let a label go
 in `needs.toml`. `robosled run --where auto` lets one run go without an entry, and `--where local`
@@ -440,6 +441,9 @@ run twice. A `robosled run` here that is stopped, asleep, or blocked for 30 s be
 stopped reading its output loses its command there the same way. Each machine keeps the
 repositories sent to it and their workspaces under `pool/` in its state directory, and removes a
 workspace unused for 7 days and a repository unused for 30.
+
+**Which machine.** Of several that would take the run, the first in the order set with `shuntman order` for
+[shuntman](https://github.com/shuntman/shuntman)'s CI jobs gets it; without shuntman or an order, the first by name.
 
 **By hand.** A label not opted in can run on another host over `ssh`, with `robosled run` in front
 of it there. A non-interactive `ssh` shell has only the system directories on its `PATH`, so add

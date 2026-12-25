@@ -3,7 +3,7 @@
 //! third stop. One `--timeout` bounds all the waits together.
 
 use std::ffi::OsString;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use robosled_core::engine::Engine;
 use robosled_core::engine::errors::{Open, Refusal, Stopped};
@@ -90,13 +90,24 @@ pub fn queued(
                 break waited;
             };
             let (first, host) = (taken.first_arrival, taken.host.clone());
-            rec.wait_end(Event::Sent, Fields::default().with("host", &host));
+            let (ask, at) = (taken.ask, Instant::now());
+            let f = Fields::default().with("host", &host);
+            let f = f.with("w_s", ask.w_here.map(|w| w.as_secs()));
+            let f = f.with("ship_s", ask.ship.as_secs_f64());
+            let f = f.with("typical_here_s", ask.d_here);
+            let f = f.with("typical_there_s", ask.d_there);
+            rec.wait_end(Event::Sent, f.with("forced", ask.forced));
             let corner = engine.paths().state_dir.join("pool");
             match send::go(*taken, &req.label, &corner, &mut launch.events, io) {
-                Sent::Exit(status) => return status,
+                Sent::Exit(status) => {
+                    let took = at.elapsed().as_secs_f64();
+                    let f = Fields::default().with("host", &host).with("took_s", took);
+                    rec.emit(Event::Returned, &f);
+                    return status;
+                }
                 Sent::Requeue => {
                     kept.unstage(&host);
-                    kept.back_off(&host, std::time::Instant::now());
+                    kept.back_off(&host, Instant::now());
                     req.arrival = Some(first);
                 }
             }

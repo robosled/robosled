@@ -20,6 +20,16 @@ release could change anything, and this file says what it changed.
   ([`PROTOCOL.md` section 5.1](PROTOCOL.md#51-the-machines-memory)). Without the file nothing changes.
   Where the virtual machine may take much less than its host has, a high reserve can hold back every job.
 
+### Changed
+
+- A waiting run goes to another machine of the pool as soon as sending it and running it there takes less time
+  than waiting here, or, where the wait here is unknown, once it has waited as long as sending takes. It
+  used to wait at least 60 s first. What sending takes is measured: the peer's answer, and its own time for
+  `prepare`.
+- Of several machines that would take a run, the first in the machine order of
+  [shuntman](https://github.com/shuntman/shuntman) gets it (`shuntman order`).
+- The local record says what was compared when a run was sent, and how long it took (`sent`, `returned`).
+
 ## v1.0.4 (2026-12-24)
 
 ### Changed

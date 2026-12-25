@@ -3,6 +3,7 @@
 pub mod caller;
 pub mod corner;
 pub mod offer;
+pub mod order;
 pub mod send;
 pub mod serve;
 pub mod wire;

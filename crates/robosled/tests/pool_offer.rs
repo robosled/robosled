@@ -247,13 +247,14 @@ fn ssh_env_is_cleared() {
     assert!(argv.contains("pool-serve"), "{argv}");
 }
 
-/// A `ready` that fails the confirm test (the run arrived 1 s ago) closes its session, the run is
+/// A `ready` that fails the confirm test (its `prepare`, which never ran there, counts 120 s) closes its session, the run is
 /// staged there once, since the peer said it is not `prepared`, and the next waiting line offers
 /// the run to that peer again. Mutation: decline the peer for the run, and the next line opens no
 /// session.
 #[test]
 fn declined_ready_reoffered_later() {
-    let h = Home::new("declined", ALPHA, ANYWHERE, true);
+    let needs = format!("{ANYWHERE}prepare = \"true\"\n");
+    let h = Home::new("declined", ALPHA, &needs, true);
     h.set("alpha", "answer", &format!("{OFFER}\n{READY}"));
     let run = h.wait("t", &[]);
     until("the declined session's end", || h.ended("alpha", 0));

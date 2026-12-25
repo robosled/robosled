@@ -19,7 +19,7 @@ use robosled_sys::event::{Event, EventLoop};
 use super::line::WaitingLine;
 use super::signals;
 use crate::cli::RunOpts;
-use crate::cmd::pool::caller::Session;
+use crate::cmd::pool::caller::{Ask, Session};
 use crate::exit::Io;
 use crate::support::RealClock;
 
@@ -49,6 +49,8 @@ pub struct Taken {
     pub first_arrival: WallNs,
     /// The commit a stage shipped to `host`, once its child ended with 0.
     pub staged: Option<String>,
+    /// What the comparison that sent it weighed.
+    pub ask: Ask,
 }
 
 /// What a run does around the steps of its wait, such as a restart's own tick; each does nothing

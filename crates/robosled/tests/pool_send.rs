@@ -361,8 +361,8 @@ fn staged_run_skips_prepare_end_to_end() {
     assert_eq!(h.stages("alpha"), 1);
 }
 
-/// A peer with room says `ready` with a `prepare` still to run there, 11 s before the confirm
-/// test's bar for one: the home declines it and stages there at once. The stage's `prepare`, which
+/// A peer with room says `ready` with a `prepare` still to run there, 10 s before the confirm
+/// test's bar for one that never ran there: the home declines it and stages there at once. The stage's `prepare`, which
 /// prints on stdout and stderr before its mark, runs to its stamp as a run of its own on the peer,
 /// the peer's next answer says `prepared`, which passes, and `go` runs no `prepare`. One stage.
 /// Mutation: stage only on a peer that said `queued`, and the run is sent unprepared at the bar
@@ -385,7 +385,7 @@ fn ready_peer_staged_and_sent_prepared() {
     let script = ["--", "/bin/sh", "-c", "echo >> \"$0\"", &ran];
     let run = h.wait(
         "t",
-        &[&["--age", "170000", "--mem", "1500M"][..], &script].concat(),
+        &[&["--age", "110000", "--mem", "1500M"][..], &script].concat(),
     );
     assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
     let log = std::fs::read_to_string(peer.state().join("log/runs.jsonl")).unwrap_or_default();

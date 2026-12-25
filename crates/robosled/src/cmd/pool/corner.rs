@@ -8,6 +8,8 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+use robosled_core::runstats;
+use robosled_core::spec::Label;
 use robosled_sys::fs::try_lock_exclusive;
 use robosled_sys::spawn::{Input, Output};
 
@@ -63,6 +65,14 @@ impl Corner {
         Corner {
             dir: state_dir.join("pool"),
         }
+    }
+
+    /// The typical run time of `label` on this machine, from its run log.
+    pub fn typical_s(&self, label: &str) -> Option<u64> {
+        let label = Label::new(label.into()).ok()?;
+        let state = self.dir.parent().filter(|state| state.exists())?;
+        let store = robosled_core::store::Store::open(state).ok()?;
+        runstats::typical_s(&runstats::of(&label, &store.read_runs_of(&label).ok()?))
     }
 
     fn repos(&self) -> PathBuf {

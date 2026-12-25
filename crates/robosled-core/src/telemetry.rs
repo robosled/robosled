@@ -56,6 +56,7 @@ pub enum Event {
     Kept,
     Trim,
     Sent,
+    Returned,
 }
 
 /// The keys an event adds to the common ones of its line, each encoded as it is added and written
