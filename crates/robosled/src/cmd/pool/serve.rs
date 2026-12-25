@@ -43,24 +43,31 @@ pub const GRACE: Duration = Duration::from_secs(5);
 /// the `.env` files into the tree, where no link leads them out and `prepare` never finds them, not
 /// in a restart either, and `exec`s the command.
 const GO_WRAPPER: &str = r#"r=$ROBOSLED_POOL_RUN_DIR; unset ROBOSLED_POOL_RUN_DIR
+[ ! -L "$r" ] || { echo "robosled: the run's directory is a link now" >&2; exit 70; }
+exec 8>"$r/prepare-failed" 9>"$r/verdict"
 t=$(cat "$r/tree" 2>/dev/null)
+p=$(cd "$t" 2>/dev/null && pwd -P)
 if [ -e "$r/prepare" ]; then
 k=$(cat "$r/key") s=$(cat "$r/stamp")
 h=$(cat "$s" 2>/dev/null)
 if [ -z "$k" ] || [ "${h%% *}" != "$k" ]; then
   rm -f "$s"; b=$(date +%s)
-  "${SHELL:-/bin/sh}" -c "$(cat "$r/prepare")" || { e=$?; echo $e > "$r/prepare-failed"; exit $e; }
-  echo "$k $(($(date +%s) - b))" > "$s"
+  "${SHELL:-/bin/sh}" -c "$(cat "$r/prepare")" 8>&- 9>&- || { e=$?; echo $e >&8; exit $e; }
+  rm -f "$s"; (set -C; echo "$k $(($(date +%s) - b))" > "$s")
 fi
 fi
 if [ -n "$t" ]; then
-  rm -f "$r/prepare"
-  { tar -C "$r/files" -cf - . || : > "$r/verdict"; } | tar -C "$t" -xpf - || : > "$r/verdict"
-  if [ -e "$r/verdict" ] || [ ! -d "$r" ]; then
+  if [ "$(cd "$t" 2>/dev/null && pwd -P)" = "$p" ]; then
+    rm -f "$r/prepare"
+    { tar -C "$r/files" -cf - . || echo tar >&9; } | tar -C "$t" -xpf - || echo tar >&9
+  else
+    echo moved >&9
+  fi
+  if [ -s "$r/verdict" ] || [ ! -d "$r" ]; then
     echo "robosled: cannot put the .env files there" >&2; exit 70
   fi
 fi
-exec "$@""#;
+exec "$@" 8>&- 9>&-"#;
 /// The command of a stage's `prepare`, given the key, the stamp's path and `prepare`, in the tree
 /// staged at `ROBOSLED_POOL_TREE`. Unless a `go` has since moved the tree or stamped it, it
 /// removes the stamp, runs `prepare` and stamps after exit 0, as `go` does. It runs no command.
@@ -68,7 +75,7 @@ const STAGE_WRAPPER: &str = r#"t=$ROBOSLED_POOL_TREE; unset ROBOSLED_POOL_TREE
 h=$(cat "$2" 2>/dev/null)
 [ "$(git rev-parse -q --verify 'HEAD^{tree}')" = "$t" ] && [ "${h%% *}" != "$1" ] || exit 0
 rm -f "$2"; b=$(date +%s)
-"${SHELL:-/bin/sh}" -c "$3" && echo "$1 $(($(date +%s) - b))" > "$2""#;
+"${SHELL:-/bin/sh}" -c "$3" && rm -f "$2" && (set -C; echo "$1 $(($(date +%s) - b))" > "$2")"#;
 
 /// Reads the request, evicts what has aged in the corner, and answers in one line marked with
 /// the request's nonce; an offer with nothing missing goes on with its proxy. A request without
@@ -121,9 +128,13 @@ fn answer(value: Value, corner: &Corner) -> (PeerEvent, Option<OfferRequest>) {
     if value["pool"] != POOL {
         return (withdrawn("protocol"), None);
     }
-    match serde_json::from_value::<OfferRequest>(value) {
-        Err(_) => (withdrawn("invalid"), None),
-        Ok(req) => (answer_offer(&req, corner, half_awake), Some(req)),
+    match (
+        serde_json::from_value::<OfferRequest>(value),
+        corner.foreign(),
+    ) {
+        (Err(_), _) => (withdrawn("invalid"), None),
+        (Ok(req), Some(part)) => (withdrawn(&format!("linked {part}")), Some(req)),
+        (Ok(req), None) => (answer_offer(&req, corner, half_awake), Some(req)),
     }
 }
 
@@ -169,8 +180,6 @@ fn offered(
             .timeout_s
             .map(|s| s.saturating_sub(offered.elapsed().as_secs()).max(1));
         let start = setup((req, corner), input, &go, (left, &run.path));
-        let commit = String::from_utf8_lossy(&go).split(' ').take(1).collect();
-        let start = start.map(|(ws, line)| (ws, commit, line));
         return went(io, nonce, (&child, to, run), input, start);
     }
     let lapsed = !matches!(end, Ok(End::Exited));
@@ -228,10 +237,7 @@ fn env_files(input: &mut Input, n: u64, ws: &Workspace, run: &Path) -> io::Resul
     let files: BTreeMap<String, String> =
         serde_json::from_slice(&json).map_err(|_| io::ErrorKind::InvalidData)?;
     let unsaid: String = files.keys().map(|name| format!("/{name}\n")).collect();
-    // git's own templates make `info/`, and a machine may have none.
-    let info = ws.tree.join(".git/info");
-    std::fs::create_dir_all(&info)?;
-    std::fs::write(info.join("exclude"), unsaid)?;
+    ws.exclude(&unsaid)?;
     std::fs::write(run.join("tree"), ws.tree.as_os_str().as_bytes())?;
     for (name, text) in &files {
         let at = run.join("files").join(name);
@@ -347,9 +353,9 @@ fn went(
     nonce: &str,
     (child, mut to, run): (&Child, PipeWriter, RunDir),
     input: &mut Input,
-    start: io::Result<(Workspace, String, Vec<u8>)>,
+    start: io::Result<(Workspace, Vec<u8>)>,
 ) -> ExitStatus {
-    let ws = start.and_then(|(ws, commit, line)| to.write_all(&line).map(|()| (ws, commit)));
+    let ws = start.and_then(|(ws, line)| to.write_all(&line).map(|()| ws));
     drop(to);
     let mut none = Reports {
         from: None,
@@ -367,7 +373,7 @@ fn went(
             Some(failed) => Verdict::LostPrepare(failed.trim().parse().unwrap_or(n)),
             None if run.read("verdict").is_some() => Verdict::Refused,
             None => match &ws {
-                Ok((ws, commit)) => Verdict::Exit(n, ws.changed(commit)),
+                Ok(ws) => Verdict::Exit(n, ws.changed()),
                 Err(_) => Verdict::Refused,
             },
         },

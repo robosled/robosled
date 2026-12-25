@@ -71,9 +71,19 @@ release could change anything, and this file says what it changed.
   it said "unreachable": `ssh` ends the same way when the command there was killed.
 - With `[telemetry]` on, the local record says what was compared when a run was sent or kept here (`sent`,
   `declined`), and how a sent one ended and how long it took (`returned`).
+- The first run in each workspace on another machine of the pool after the upgrade starts cold, once: the
+  workspace is made anew, and `prepare` runs again.
+- What a command or its `prepare` writes into `.git` on another machine of the pool, a hook, a branch, a setting,
+  no longer lasts to the next run there. The files it leaves in the tree last as before.
+- A machine whose `pool/` in the state directory, or a directory in it, is a link takes and sends no run, and
+  the run says which part it is.
 
 ### Fixed
 
+- On another machine of the pool, a command could lead the next run's `git` out of its workspace, by
+  `git config core.worktree`, or by a link in the place of the workspace or of its `.git`: that run then
+  replaced and deleted files in the folder it led to, uncommitted work included. The cleaning of old
+  workspaces, and a stamp that `prepare` had replaced by a link, could reach outside in the same way.
 - Ctrl-C and other signals end a run at once while it is packed or sent to another machine. They used to
   wait for the end of that step.
 - `robosled setup --apply` no longer stops at an agent that refuses the plugin it already has, which kept

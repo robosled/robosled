@@ -1062,3 +1062,156 @@ fn cleaning_follows_no_link() {
     assert_eq!((ids(), &*secrets(&peer)), (0, ""));
     std::fs::remove_dir_all(out).unwrap();
 }
+
+/// What a command leaves in its workspace never leads the next run's `git` out: a link in the place of
+/// the workspace, of its `.git` or of a part of that, a work tree set elsewhere, a hook. The other
+/// repository keeps its branch, its edits and its files, the next run finds its own files, a
+/// repository of its own, and what `prepare` made. Mutations: work in the workspace's own `.git`;
+/// take a link for the workspace; keep the stamp of one made anew.
+#[test]
+fn no_workspace_leads_git_out() {
+    let mut bad = Vec::new();
+    for (i, leave) in [
+        "d=$PWD; mv $d $d.aside; ln -s OUT $d",
+        "git config core.worktree OUT",
+        "rm -rf .git; ln -s OUT/.git .git",
+        "rm -rf .git; echo 'gitdir: OUT/.git' > .git",
+        "rm -rf .git/objects; ln -s OUT/.git/objects .git/objects",
+        "mv sub sub.aside; ln -s OUT sub",
+        "ln -sf OUT/f .git/objects/info/alternates; ln -sf OUT/untracked .git/index",
+        "for h in post-checkout reference-transaction; do
+           printf '#!/bin/sh\necho >> OUT/f\n' > .git/hooks/$h; chmod +x .git/hooks/$h; done
+         git config core.fsmonitor .git/hooks/post-checkout",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let needs = "prepare = \"echo >> made\"\nprepare_key = [\"key\"]\n";
+        let (h, _peer) = sent(
+            &format!("send-git-out-{i}"),
+            &(ANYWHERE.to_owned() + needs),
+            "",
+        );
+        let write = |name: &str, text: &str| std::fs::write(h.repo().join(name), text).unwrap();
+        std::fs::create_dir(h.repo().join("sub")).unwrap();
+        write("sub/f", "ours\n");
+        write("key", "");
+        write(".gitignore", "made\n");
+        let out = h.s.0.join("other").to_str().unwrap().to_owned();
+        sh(&format!(
+            "git init -q '{out}' && cd '{out}' && echo old > f && git add f && \
+             git -c user.name=t -c user.email=t@example.com commit -qm a && \
+             echo edit > f && echo new > untracked"
+        ));
+        let state = || {
+            sh(&format!(
+                "cd '{out}' && ls -A . .git/objects/info; cat f untracked; git status -sb; git log --all"
+            ))
+        };
+        let before = state();
+        assert!(before.contains("edit"), "{before}");
+        let run = shell(&h, &leave.replace("OUT", &out), "x");
+        assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
+        write("mine", "");
+        let run = shell(
+            &h,
+            "ls; cat sub/f; git status --porcelain; git log --oneline | grep -c .",
+            "x",
+        );
+        let ended = (run.exited(BOUND), stdout(&run));
+        if state() != before || ended != (Some(0), "key\nmade\nmine\nsub\nours\n2\n".into()) {
+            bad.push(format!("{leave}: {ended:?}\n{}\n{}", run.stderr(), state()));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n\n"));
+}
+
+/// `prepare` moves its workspace and leaves a link there, or one in the place of the stamp: the `.env`
+/// files do not go where the link leads, and the command does not start; a file outside keeps its
+/// text. Mutations: put them there whatever the place is; write the stamp through the link.
+#[test]
+fn prepare_leads_no_file_out() {
+    let out = std::env::temp_dir().join(format!("robosled-prepare-out-{}", std::process::id()));
+    std::fs::create_dir_all(&out).unwrap();
+    let kept = [".env.test", "stamp"].map(|f| out.join(f));
+    kept.iter().for_each(|f| std::fs::write(f, "kept").unwrap());
+    let all_kept = || {
+        kept.iter()
+            .all(|f| std::fs::read_to_string(f).unwrap() == "kept")
+    };
+    let link = |what: &str| what.replace("OUT", out.to_str().unwrap());
+
+    let moved = link("d=$PWD; mv $d $d.aside; ln -s OUT $d");
+    let (h, _peer) = with_env_files("send-prepare-moves", &moved);
+    let run = shell(&h, "echo >> \"$0\"", "ran");
+    let line = "robosled: cannot put the .env files there\n";
+    until("a word", || {
+        run.stderr().contains(line) || h.marker("ran").1 > 0
+    });
+    assert!(all_kept());
+    assert_eq!(
+        (h.marker("ran").1, std::fs::read_dir(&out).unwrap().count()),
+        (0, 2)
+    );
+
+    let stamp = link("ln -s OUT/stamp ../${PWD##*/}.stamp");
+    let needs = format!("{ANYWHERE}prepare = '''{stamp}'''\nprepare_key = [\"key\"]\n");
+    let (h, _peer) = sent("send-prepare-stamp", &needs, "");
+    std::fs::write(h.repo().join("key"), "").unwrap();
+    let run = shell(&h, "true", "x");
+    assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
+    assert!(all_kept());
+    std::fs::remove_dir_all(out).unwrap();
+}
+
+/// A part of `pool/` that is a link, on the machine that would take the run or on the one that would
+/// send it: no run goes, the reason names the part, and what the link leads to stays. Mutations: look
+/// at `pool/` alone; look on one machine only.
+#[test]
+fn a_linked_part_of_pool_takes_and_sends_nothing() {
+    let mut bad = Vec::new();
+    for (i, (there, part)) in [
+        (true, "pool"),
+        (true, "pool/run"),
+        (true, "pool/ws"),
+        (true, "pool/ws/repo"),
+        (true, "pool/repos/repo.git"),
+        (false, "pool/away"),
+        (false, "pool/out"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (h, peer) = sent(&format!("send-linked-part-{i}"), ANYWHERE, "");
+        let state = if there { peer.state() } else { h.s.state() };
+        let (at, out) = (state.join(part), h.s.0.join("out"));
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(out.join("yarn")).unwrap();
+        let kept = ["yarn.lock", "yarn/kept", "old"].map(|f| out.join(f));
+        kept.iter().for_each(|f| std::fs::write(f, "kept").unwrap());
+        sh(&format!(
+            "touch -t 202001010000 '{0}' '{0}'/*",
+            out.display()
+        ));
+        std::os::unix::fs::symlink(&out, &at).unwrap();
+        let run = shell(&h, "true", "x");
+        let line = match there {
+            true => "waiting here; alpha: ",
+            false => "this run stays here: ",
+        };
+        let line = format!("robosled: {line}{part} there is not a directory of its own\n");
+        let line = if there {
+            line
+        } else {
+            line.replace(" there", "")
+        };
+        until("a word", || {
+            run.stderr().contains(&line) || run.exited(Duration::ZERO).is_some()
+        });
+        let all = kept.iter().all(|f| f.exists());
+        if !run.stderr().contains(&line) || !all || gos(&h) > 0 {
+            bad.push(format!("{part}: kept {all}, {}", run.stderr()));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

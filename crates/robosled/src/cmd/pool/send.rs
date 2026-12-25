@@ -21,7 +21,7 @@ use robosled_sys::spawn::{Exit, Input, Output, capture, set_nonblocking};
 use serde::Deserialize;
 
 use super::caller::{BEAT_EVERY, Session, drain, ssh_command};
-use super::corner::NAMED;
+use super::corner::{FOREIGN, NAMED, foreign};
 use super::serve::{GRACE, SILENCE};
 use super::wire::{
     Changed, ENV_FILES_MAX, LINE_MAX, OfferRequest, StreamFilter, Verdict, go_line, nonce, valid_id,
@@ -132,6 +132,9 @@ pub fn snapshot(
     corner: &Path,
     env_files: Option<&[String]>,
 ) -> Result<Snapshot, String> {
+    if let Some(part) = foreign(corner) {
+        return Err(format!("{part} {FOREIGN}"));
+    }
     repo_id(dir).map_err(|e| e.0.to_owned())?;
     let end = Instant::now() + BUILD_DEADLINE;
     let found = ["rev-parse", "--git-path", "index", "--show-cdup"];
