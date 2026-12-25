@@ -17,12 +17,11 @@ It runs on macOS (Apple silicon), on Linux (x86_64 and arm64) and in WSL2. It is
 
 ## Guides
 
-- [How much RAM do parallel coding agents need, and why does the Mac freeze?](https://robosled.dev/ram-for-parallel-coding-agents/): Count what the agents run, not the agents. Measured memory of real test suites and type checks, how to measure your own, and what helps when the Mac freezes.
-- [Vitest or Jest runs out of memory in several worktrees at once](https://robosled.dev/vitest-jest-several-worktrees/): Each run starts one worker per CPU core, less one, and does not see the runs in your other worktrees. How to limit workers and let whole runs take turns.
-- [Exit code 137 on your laptop: what killed the process?](https://robosled.dev/exit-code-137-on-a-laptop/): 137 is 128 + 9: the process got SIGKILL. Without Kubernetes there are four usual senders. How to find out which one it was on Linux, macOS, WSL2 and in Docker.
-- [cargo build runs out of memory with several agents](https://robosled.dev/cargo-build-out-of-memory-several-agents/): Each cargo starts one compiler per CPU and does not see the others. Which settings lower the memory of a Rust build, and how to let builds take turns.
-- [Self-hosted GitHub Actions runners on machines you own, and GitHub's when they are off](https://robosled.dev/self-hosted-github-actions-runners/): Run the CI of private repositories on your own Mac, Linux box or Windows PC, and on GitHub-hosted runners when it sleeps. What GitHub offers and what is missing.
-- [Coding agents and CI jobs on one machine: Robosled and shuntman together](https://robosled.dev/robosled-and-shuntman/): Robosled queues the heavy commands of coding agents by memory. shuntman runs GitHub Actions jobs on your machines. Together they share one memory budget.
+- [How much RAM do parallel coding agents need, and why does the Mac freeze?](https://robosled.dev/ram-for-parallel-coding-agents/): Plan RAM for the heavy commands that Claude Code and Codex sessions run, not for the sessions. Measured test suites and type checks, and how to stop the freezes.
+- [How do I stop Vitest or Jest from running out of memory in several worktrees?](https://robosled.dev/vitest-jest-several-worktrees/): Each run starts one worker per CPU core, less one, and does not see your other worktrees. How to cap workers and queue whole runs until there is enough RAM.
+- [Exit code 137 on your laptop: what killed the process?](https://robosled.dev/exit-code-137-on-a-laptop/): 137 is 128 + 9: the process got SIGKILL, on a laptop often because RAM ran out. How to find out who sent it on Linux, macOS, WSL2 and in Docker, and what to do.
+- [How do I stop cargo build from running out of memory with several agents?](https://robosled.dev/cargo-build-out-of-memory-several-agents/): Each cargo starts one compiler per CPU and does not see the others. Settings that lower the RAM of a Rust build, and how to queue builds of several agents.
+- [Coding agents and CI jobs on one machine: Robosled and shuntman together](https://robosled.dev/robosled-and-shuntman/): Robosled queues heavy commands of coding agents until there is enough free RAM. shuntman runs GitHub Actions jobs on your machines. Together they share one budget.
 
 ## Related
 

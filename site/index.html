@@ -89,7 +89,6 @@
   <a class="brand" href="/"><img src="assets/icon.svg" width="28" height="28" alt="">Robosled</a>
   <a href="#guides">Guides</a>
   <a href="#install">Install</a>
-  <a href="/self-hosted-github-actions-runners/">shuntman</a>
   <a href="https://github.com/robosled/robosled">GitHub</a>
 </nav>
 
@@ -227,14 +226,9 @@ robosled setup --apply    # runs them, then robosled doctor</code></pre>
     <p>Each one starts with what helps without any new tool.</p>
     <ul class="plain">
       <li><a href="/ram-for-parallel-coding-agents/">How much RAM do parallel coding agents need, and why does the Mac freeze?</a></li>
-      <li><a href="/vitest-jest-several-worktrees/">Vitest or Jest runs out of memory in several worktrees at once</a></li>
+      <li><a href="/vitest-jest-several-worktrees/">How do I stop Vitest or Jest from running out of memory in several worktrees?</a></li>
       <li><a href="/exit-code-137-on-a-laptop/">Exit code 137 on your laptop: what killed the process?</a></li>
-      <li><a href="/cargo-build-out-of-memory-several-agents/">cargo build runs out of memory with several agents</a></li>
-    </ul>
-    <p>If the same machine also runs your CI:</p>
-    <ul class="plain">
-      <li><a href="/self-hosted-github-actions-runners/">Self-hosted GitHub Actions runners on machines you own, and GitHub&#x27;s when they are off</a></li>
-      <li><a href="/robosled-and-shuntman/">Coding agents and CI jobs on one machine: Robosled and shuntman together</a></li>
+      <li><a href="/cargo-build-out-of-memory-several-agents/">How do I stop cargo build from running out of memory with several agents?</a></li>
     </ul>
   </section>
 
@@ -263,6 +257,18 @@ robosled setup --apply    # runs them, then robosled doctor</code></pre>
     <p>Yes. coreslot was renamed Robosled at 1.0. <a href="https://github.com/robosled/robosled/blob/main/CHANGELOG.md">The changelog</a> lists every renamed command and path, and every variable.</p>
   </section>
 
+  <section id="author" aria-labelledby="author-title">
+    <h2 id="author-title">Also by the author</h2>
+    <ul class="plain">
+      <li><a href="https://shuntman.github.io/">shuntman</a>: Self-hosted GitHub Actions runners for your private repositories, on the Mac, Linux or Windows machine you already own. When it is off, GitHub-hosted runners take the jobs. <a href="/robosled-and-shuntman/">With Robosled on the same machine</a>, the two share its memory.</li>
+      <li><a href="https://github.com/robosled/robosled-menubar">Robosled menu bar app</a>: Shows in the macOS menu bar what Robosled runs and queues, and where the Mac's memory goes.</li>
+      <li><a href="https://getlivebridge.com">LiveBridge</a>: A free macOS menu bar app for talking to Claude Code by voice. Unofficial.</li>
+      <li><a href="https://github.com/Nezhinskiy/reask">reask</a>: When your coding agent asks a question you cannot answer, reask makes it explain and ask again.</li>
+      <li><a href="https://github.com/dry-bag/drybag">drybag</a>: Your private rules, skills and notes for coding agents, in a git repository of your own.</li>
+      <li><a href="https://github.com/SnagBook/snagbook">SnagBook</a>: Bugs and tech debt as Markdown files in your repository, filed by your coding agent.</li>
+    </ul>
+  </section>
+
 </main>
 
 <footer class="footer">
@@ -275,7 +281,7 @@ robosled setup --apply    # runs them, then robosled doctor</code></pre>
       <li><a href="https://github.com/robosled/robosled/blob/main/docs/measured.md">Measured</a></li>
       <li><a href="https://github.com/robosled/robosled#how-robosled-compares">How it compares</a></li>
       <li><a href="https://github.com/robosled/robosled-menubar">Menu bar app</a></li>
-      <li><a href="https://github.com/shuntman/shuntman">shuntman: GitHub Actions on your own machines</a></li>
+      <li><a href="/robosled-and-shuntman/">With shuntman, for GitHub Actions</a></li>
       <li><a href="https://github.com/robosled/robosled/blob/main/SECURITY.md">Security</a></li>
       <li><a href="https://github.com/robosled/robosled/blob/main/LICENSE">MIT license</a></li>
     </ul>

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Coding agents and CI jobs on one machine: Robosled and shuntman together</title>
-  <meta name="description" content="Robosled queues the heavy commands of coding agents by memory. shuntman runs GitHub Actions jobs on your machines. Together they share one memory budget.">
+  <meta name="description" content="Robosled queues heavy commands of coding agents until there is enough free RAM. shuntman runs GitHub Actions jobs on your machines. Together they share one budget.">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#F3F6F9" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0E1A2B" media="(prefers-color-scheme: dark)">
@@ -18,7 +18,7 @@
   <meta property="og:site_name" content="Robosled">
   <meta property="og:url" content="https://robosled.dev/robosled-and-shuntman/">
   <meta property="og:title" content="Coding agents and CI jobs on one machine: Robosled and shuntman together">
-  <meta property="og:description" content="Robosled queues the heavy commands of coding agents by memory. shuntman runs GitHub Actions jobs on your machines. Together they share one memory budget.">
+  <meta property="og:description" content="Robosled queues heavy commands of coding agents until there is enough free RAM. shuntman runs GitHub Actions jobs on your machines. Together they share one budget.">
   <meta property="og:image" content="https://robosled.dev/assets/social.png">
   <meta property="og:image:width" content="1280">
   <meta property="og:image:height" content="640">
@@ -33,7 +33,7 @@
         "@type": "TechArticle",
         "@id": "https://robosled.dev/robosled-and-shuntman/#article",
         "headline": "Coding agents and CI jobs on one machine: Robosled and shuntman together",
-        "description": "Robosled queues the heavy commands of coding agents by memory. shuntman runs GitHub Actions jobs on your machines. Together they share one memory budget.",
+        "description": "Robosled queues heavy commands of coding agents until there is enough free RAM. shuntman runs GitHub Actions jobs on your machines. Together they share one budget.",
         "url": "https://robosled.dev/robosled-and-shuntman/",
         "mainEntityOfPage": "https://robosled.dev/robosled-and-shuntman/",
         "inLanguage": "en",
@@ -79,7 +79,6 @@
   <a class="brand" href="/"><img src="/assets/icon.svg" width="28" height="28" alt="">Robosled</a>
   <a href="/#guides">Guides</a>
   <a href="/#install">Install</a>
-  <a href="/self-hosted-github-actions-runners/">shuntman</a>
   <a href="https://github.com/robosled/robosled">GitHub</a>
 </nav>
 
@@ -87,15 +86,15 @@
 
   <header class="guide-head">
     <h1>Coding agents and CI jobs on one machine: Robosled and shuntman together</h1>
-    <p class="lede">Robosled queues what your coding agents run. shuntman runs your GitHub Actions jobs. Each works without the other. On one machine they share its memory: a CI job starts its first step when there is room for it, in the same queue as the agents' tests.</p>
-    <p class="meta"><time datetime="2026-12-25">2026-12-25</time> · by the author of Robosled and shuntman</p>
+    <p class="lede">Robosled queues the heavy commands of your Claude Code and Codex sessions until there is enough free RAM. shuntman runs the GitHub Actions jobs of your private repositories on machines you own. Each works without the other. On one machine they share its memory: a CI job starts its first step when there is room for it, in the same queue as the agents' tests.</p>
+    <p class="meta"><time datetime="2026-12-25">2026-12-25</time> · from the author of <a href="/">Robosled</a>, a free queue that holds the heavy commands of Claude Code and Codex sessions until there is enough free RAM</p>
   </header>
 
   <section aria-labelledby="alone">
     <h2 id="alone">What each one does alone</h2>
     <div class="table">
     <table>
-      <thead><tr><td></td><th scope="col"><a href="/">Robosled</a></th><th scope="col"><a href="https://github.com/shuntman/shuntman">shuntman</a></th></tr></thead>
+      <thead><tr><td></td><th scope="col"><a href="/">Robosled</a></th><th scope="col"><a href="https://shuntman.github.io/">shuntman</a></th></tr></thead>
       <tbody>
         <tr><th scope="row">Looks after</th><td>Test suites, builds and type checks that agents start on your machine</td><td>Jobs of GitHub Actions, after a push</td></tr>
         <tr><th scope="row">Decides</th><td>When a command starts: once its memory is free</td><td>Where a job runs: on your machines, or at GitHub when none is awake</td></tr>
@@ -105,7 +104,7 @@
       </tbody>
     </table>
     </div>
-    <p>If only one column under "You need it when" sounds like you, take that tool and leave the other.</p>
+    <p>If only one column under "You need it when" sounds like you, take that tool and leave the other. How to set up shuntman, and what it cannot do, is on <a href="https://shuntman.github.io/">its own site</a>.</p>
   </section>
 
   <section aria-labelledby="memory">
@@ -157,14 +156,14 @@
       <li>The agents' side is measured: <a href="https://github.com/robosled/robosled/blob/main/docs/measured.md">numbers and limits</a>. The two together are not. We have no figure for what the common budget saves.</li>
       <li>Robosled sets no hard limit: a command can use more memory than it reserved.</li>
     </ul>
-    <p class="actions-left"><a class="button primary" href="/#install">Install Robosled</a> <a class="button secondary" href="https://github.com/shuntman/shuntman#quick-start">Set up shuntman</a></p>
+    <p class="actions-left"><a class="button primary" href="/#install">Install Robosled</a> <a class="button secondary" href="https://shuntman.github.io/">Set up shuntman</a></p>
   </section>
 
   <section aria-labelledby="related">
     <h2 id="related">Related</h2>
     <ul class="plain">
-      <li><a href="/self-hosted-github-actions-runners/">Self-hosted GitHub Actions runners on machines you own, and GitHub&#x27;s when they are off</a></li>
       <li><a href="/ram-for-parallel-coding-agents/">How much RAM do parallel coding agents need, and why does the Mac freeze?</a></li>
+      <li><a href="/exit-code-137-on-a-laptop/">Exit code 137 on your laptop: what killed the process?</a></li>
     </ul>
   </section>
 
@@ -180,7 +179,7 @@
       <li><a href="https://github.com/robosled/robosled/blob/main/docs/measured.md">Measured</a></li>
       <li><a href="https://github.com/robosled/robosled#how-robosled-compares">How it compares</a></li>
       <li><a href="https://github.com/robosled/robosled-menubar">Menu bar app</a></li>
-      <li><a href="https://github.com/shuntman/shuntman">shuntman: GitHub Actions on your own machines</a></li>
+      <li><a href="/robosled-and-shuntman/">With shuntman, for GitHub Actions</a></li>
       <li><a href="https://github.com/robosled/robosled/blob/main/SECURITY.md">Security</a></li>
       <li><a href="https://github.com/robosled/robosled/blob/main/LICENSE">MIT license</a></li>
     </ul>

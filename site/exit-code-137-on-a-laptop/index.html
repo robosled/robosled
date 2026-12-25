@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Exit code 137 on your laptop: what killed the process?</title>
-  <meta name="description" content="137 is 128 + 9: the process got SIGKILL. Without Kubernetes there are four usual senders. How to find out which one it was on Linux, macOS, WSL2 and in Docker.">
+  <meta name="description" content="137 is 128 + 9: the process got SIGKILL, on a laptop often because RAM ran out. How to find out who sent it on Linux, macOS, WSL2 and in Docker, and what to do.">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#F3F6F9" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0E1A2B" media="(prefers-color-scheme: dark)">
@@ -18,7 +18,7 @@
   <meta property="og:site_name" content="Robosled">
   <meta property="og:url" content="https://robosled.dev/exit-code-137-on-a-laptop/">
   <meta property="og:title" content="Exit code 137 on your laptop: what killed the process?">
-  <meta property="og:description" content="137 is 128 + 9: the process got SIGKILL. Without Kubernetes there are four usual senders. How to find out which one it was on Linux, macOS, WSL2 and in Docker.">
+  <meta property="og:description" content="137 is 128 + 9: the process got SIGKILL, on a laptop often because RAM ran out. How to find out who sent it on Linux, macOS, WSL2 and in Docker, and what to do.">
   <meta property="og:image" content="https://robosled.dev/assets/social.png">
   <meta property="og:image:width" content="1280">
   <meta property="og:image:height" content="640">
@@ -33,7 +33,7 @@
         "@type": "TechArticle",
         "@id": "https://robosled.dev/exit-code-137-on-a-laptop/#article",
         "headline": "Exit code 137 on your laptop: what killed the process?",
-        "description": "137 is 128 + 9: the process got SIGKILL. Without Kubernetes there are four usual senders. How to find out which one it was on Linux, macOS, WSL2 and in Docker.",
+        "description": "137 is 128 + 9: the process got SIGKILL, on a laptop often because RAM ran out. How to find out who sent it on Linux, macOS, WSL2 and in Docker, and what to do.",
         "url": "https://robosled.dev/exit-code-137-on-a-laptop/",
         "mainEntityOfPage": "https://robosled.dev/exit-code-137-on-a-laptop/",
         "inLanguage": "en",
@@ -79,7 +79,6 @@
   <a class="brand" href="/"><img src="/assets/icon.svg" width="28" height="28" alt="">Robosled</a>
   <a href="/#guides">Guides</a>
   <a href="/#install">Install</a>
-  <a href="/self-hosted-github-actions-runners/">shuntman</a>
   <a href="https://github.com/robosled/robosled">GitHub</a>
 </nav>
 
@@ -88,7 +87,7 @@
   <header class="guide-head">
     <h1>Exit code 137 on your laptop: what killed the process?</h1>
     <p class="lede">137 means 128 + 9: signal 9, SIGKILL, ended the process. The code does not say who sent it. On a laptop it is usually the Linux kernel when memory ran out, a container's limit, a tool that ran out of patience, or, on a Mac, a broken code signature.</p>
-    <p class="meta"><time datetime="2026-12-25">2026-12-25</time> · by the author of Robosled and shuntman</p>
+    <p class="meta"><time datetime="2026-12-25">2026-12-25</time> · from the author of <a href="/">Robosled</a>, a free queue that holds the heavy commands of Claude Code and Codex sessions until there is enough free RAM</p>
   </header>
 
   <section aria-labelledby="who">
@@ -130,7 +129,7 @@ sudo dmesg | grep -i 'killed process'        # where there is no journal</code><
       <thead><tr><th scope="col">Code</th><th scope="col">Meaning</th></tr></thead>
       <tbody>
         <tr><td>130</td><td>SIGINT: someone pressed Ctrl-C</td></tr>
-        <tr><td>134</td><td>SIGABRT: the program ended itself. Node.js does so after <code>JavaScript heap out of memory</code>, which is one process at its own limit, not the machine</td></tr>
+        <tr><td>134</td><td>SIGABRT: the program ended itself. <a href="https://nodejs.org/api/process.html#exit-codes">Node.js</a> does so after <code>JavaScript heap out of memory</code>, which is one process at its own limit, not the machine</td></tr>
         <tr><td>137</td><td>SIGKILL: ended from outside</td></tr>
         <tr><td>139</td><td>SIGSEGV: a crash in native code</td></tr>
         <tr><td>143</td><td>SIGTERM: asked to stop</td></tr>
@@ -165,8 +164,8 @@ sudo dmesg | grep -i 'killed process'        # where there is no journal</code><
     <h2 id="related">Related</h2>
     <ul class="plain">
       <li><a href="/ram-for-parallel-coding-agents/">How much RAM do parallel coding agents need, and why does the Mac freeze?</a></li>
-      <li><a href="/vitest-jest-several-worktrees/">Vitest or Jest runs out of memory in several worktrees at once</a></li>
-      <li><a href="/cargo-build-out-of-memory-several-agents/">cargo build runs out of memory with several agents</a></li>
+      <li><a href="/vitest-jest-several-worktrees/">How do I stop Vitest or Jest from running out of memory in several worktrees?</a></li>
+      <li><a href="/cargo-build-out-of-memory-several-agents/">How do I stop cargo build from running out of memory with several agents?</a></li>
     </ul>
   </section>
 
@@ -182,7 +181,7 @@ sudo dmesg | grep -i 'killed process'        # where there is no journal</code><
       <li><a href="https://github.com/robosled/robosled/blob/main/docs/measured.md">Measured</a></li>
       <li><a href="https://github.com/robosled/robosled#how-robosled-compares">How it compares</a></li>
       <li><a href="https://github.com/robosled/robosled-menubar">Menu bar app</a></li>
-      <li><a href="https://github.com/shuntman/shuntman">shuntman: GitHub Actions on your own machines</a></li>
+      <li><a href="/robosled-and-shuntman/">With shuntman, for GitHub Actions</a></li>
       <li><a href="https://github.com/robosled/robosled/blob/main/SECURITY.md">Security</a></li>
       <li><a href="https://github.com/robosled/robosled/blob/main/LICENSE">MIT license</a></li>
     </ul>

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>How much RAM do parallel coding agents need, and why does the Mac freeze?</title>
-  <meta name="description" content="Count what the agents run, not the agents. Measured memory of real test suites and type checks, how to measure your own, and what helps when the Mac freezes.">
+  <meta name="description" content="Plan RAM for the heavy commands that Claude Code and Codex sessions run, not for the sessions. Measured test suites and type checks, and how to stop the freezes.">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#F3F6F9" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0E1A2B" media="(prefers-color-scheme: dark)">
@@ -18,7 +18,7 @@
   <meta property="og:site_name" content="Robosled">
   <meta property="og:url" content="https://robosled.dev/ram-for-parallel-coding-agents/">
   <meta property="og:title" content="How much RAM do parallel coding agents need, and why does the Mac freeze?">
-  <meta property="og:description" content="Count what the agents run, not the agents. Measured memory of real test suites and type checks, how to measure your own, and what helps when the Mac freezes.">
+  <meta property="og:description" content="Plan RAM for the heavy commands that Claude Code and Codex sessions run, not for the sessions. Measured test suites and type checks, and how to stop the freezes.">
   <meta property="og:image" content="https://robosled.dev/assets/social.png">
   <meta property="og:image:width" content="1280">
   <meta property="og:image:height" content="640">
@@ -33,7 +33,7 @@
         "@type": "TechArticle",
         "@id": "https://robosled.dev/ram-for-parallel-coding-agents/#article",
         "headline": "How much RAM do parallel coding agents need, and why does the Mac freeze?",
-        "description": "Count what the agents run, not the agents. Measured memory of real test suites and type checks, how to measure your own, and what helps when the Mac freezes.",
+        "description": "Plan RAM for the heavy commands that Claude Code and Codex sessions run, not for the sessions. Measured test suites and type checks, and how to stop the freezes.",
         "url": "https://robosled.dev/ram-for-parallel-coding-agents/",
         "mainEntityOfPage": "https://robosled.dev/ram-for-parallel-coding-agents/",
         "inLanguage": "en",
@@ -79,7 +79,6 @@
   <a class="brand" href="/"><img src="/assets/icon.svg" width="28" height="28" alt="">Robosled</a>
   <a href="/#guides">Guides</a>
   <a href="/#install">Install</a>
-  <a href="/self-hosted-github-actions-runners/">shuntman</a>
   <a href="https://github.com/robosled/robosled">GitHub</a>
 </nav>
 
@@ -88,8 +87,24 @@
   <header class="guide-head">
     <h1>How much RAM do parallel coding agents need, and why does the Mac freeze?</h1>
     <p class="lede">Plan for what the agents <em>run</em>, not for how many there are. One type check of a large TypeScript project can take more than 8 GiB, a small test suite a few hundred MiB. The Mac freezes when several of them peak in the same minute.</p>
-    <p class="meta"><time datetime="2026-12-25">2026-12-25</time> · by the author of Robosled and shuntman</p>
+    <p class="meta"><time datetime="2026-12-25">2026-12-25</time> · from the author of <a href="/">Robosled</a>, a free queue that holds the heavy commands of Claude Code and Codex sessions until there is enough free RAM</p>
   </header>
+
+  <section aria-labelledby="free">
+    <h2 id="free">What helps, with no new tool</h2>
+    <ul class="plain">
+      <li><strong>Run fewer heavy commands at once.</strong> Tell the agents to run only the tests that belong to their change, and the whole suite once at the end.</li>
+      <li><strong>Give each command fewer workers.</strong> <code>--maxWorkers=2</code>, <code>pytest -n 2</code> or <code>cargo test -j 2</code> takes longer alone, and can still be faster than swapping. <a href="/vitest-jest-several-worktrees/">More on Vitest and Jest</a>, <a href="/cargo-build-out-of-memory-several-agents/">on cargo</a>.</li>
+      <li><strong>Let heavy commands take turns with a lock.</strong> macOS has <code>lockf</code>, most Linux systems have <code>flock</code>. With the line below, one of them runs and the others wait:</li>
+    </ul>
+    <div class="code">
+      <pre><code>lockf -k /tmp/heavy.lock npm test      # macOS
+flock /tmp/heavy.lock npm test         # Linux</code></pre>
+      <button class="copy" type="button" hidden>Copy</button>
+    </div>
+    <p>If one heavy command at a time is fine for you, this is all you need. A lock knows nothing of memory: it holds back a small command as long as a large one, and only the commands that you put behind it.</p>
+    <p><strong>If it is the agent itself that grows,</strong> its sessions or its MCP servers, none of this helps, and neither does Robosled. Close idle sessions, restart long ones, and see <a href="https://code.claude.com/docs/en/troubleshooting">Claude Code's page on high memory usage</a>.</p>
+  </section>
 
   <section aria-labelledby="count">
     <h2 id="count">What to add up</h2>
@@ -141,25 +156,9 @@
     <p class="aside"><code>/usr/bin/time -l</code> is often suggested for this. It reports the largest single process, not the sum of a runner and its workers, so it reads too low for a parallel test suite.</p>
   </section>
 
-  <section aria-labelledby="free">
-    <h2 id="free">What helps, with no new tool</h2>
-    <ul class="plain">
-      <li><strong>Run fewer heavy commands at once.</strong> Tell the agents to run only the tests that belong to their change, and the whole suite once at the end.</li>
-      <li><strong>Give each command fewer workers.</strong> <code>--maxWorkers=2</code>, <code>pytest -n 2</code> or <code>cargo test -j 2</code> takes longer alone, and can still be faster than swapping. <a href="/vitest-jest-several-worktrees/">More on Vitest and Jest</a>, <a href="/cargo-build-out-of-memory-several-agents/">on cargo</a>.</li>
-      <li><strong>Let heavy commands take turns with a lock.</strong> macOS has <code>lockf</code>, most Linux systems have <code>flock</code>. With the line below, one of them runs and the others wait:</li>
-    </ul>
-    <div class="code">
-      <pre><code>lockf -k /tmp/heavy.lock npm test      # macOS
-flock /tmp/heavy.lock npm test         # Linux</code></pre>
-      <button class="copy" type="button" hidden>Copy</button>
-    </div>
-    <p>If one heavy command at a time is fine for you, this is all you need.</p>
-    <p><strong>If it is the agent itself that grows,</strong> its sessions or its MCP servers, none of this helps, and neither does Robosled. Close idle sessions, restart long ones, and see <a href="https://code.claude.com/docs/en/troubleshooting">Claude Code's page on high memory usage</a>.</p>
-  </section>
-
   <section aria-labelledby="robosled">
     <h2 id="robosled">What Robosled adds</h2>
-    <p>A lock lets one command run even when three would fit, and every agent has to remember to use it. <a href="/">Robosled</a> is a free, open-source queue that goes by memory. It learns what each command needed in its earlier runs, and starts it when that much is free. For Claude Code and Codex, a hook offers the agent's bare <code>npm test</code> back with <code>robosled run</code> in front.</p>
+    <p>A lock lets one command run even when three would fit, and every agent has to remember to use it. A worker count is one fixed number, and says nothing of what a command needs. <a href="/">Robosled</a> is a free, open-source queue that goes by memory. It learns what each command needed in its earlier runs, and starts it when that much is free. For Claude Code and Codex, a hook offers the agent's bare <code>npm test</code> back with <code>robosled run</code> in front.</p>
     <div class="code">
       <pre><code>robosled run --restart=yes -- npm test</code></pre>
       <button class="copy" type="button" hidden>Copy</button>
@@ -177,7 +176,7 @@ flock /tmp/heavy.lock npm test         # Linux</code></pre>
   <section aria-labelledby="related">
     <h2 id="related">Related</h2>
     <ul class="plain">
-      <li><a href="/vitest-jest-several-worktrees/">Vitest or Jest runs out of memory in several worktrees at once</a></li>
+      <li><a href="/vitest-jest-several-worktrees/">How do I stop Vitest or Jest from running out of memory in several worktrees?</a></li>
       <li><a href="/exit-code-137-on-a-laptop/">Exit code 137 on your laptop: what killed the process?</a></li>
       <li><a href="/robosled-and-shuntman/">Coding agents and CI jobs on one machine: Robosled and shuntman together</a></li>
     </ul>
@@ -195,7 +194,7 @@ flock /tmp/heavy.lock npm test         # Linux</code></pre>
       <li><a href="https://github.com/robosled/robosled/blob/main/docs/measured.md">Measured</a></li>
       <li><a href="https://github.com/robosled/robosled#how-robosled-compares">How it compares</a></li>
       <li><a href="https://github.com/robosled/robosled-menubar">Menu bar app</a></li>
-      <li><a href="https://github.com/shuntman/shuntman">shuntman: GitHub Actions on your own machines</a></li>
+      <li><a href="/robosled-and-shuntman/">With shuntman, for GitHub Actions</a></li>
       <li><a href="https://github.com/robosled/robosled/blob/main/SECURITY.md">Security</a></li>
       <li><a href="https://github.com/robosled/robosled/blob/main/LICENSE">MIT license</a></li>
     </ul>
