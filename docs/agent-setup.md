@@ -49,6 +49,10 @@ codex plugin remove robosled@robosled
 codex plugin marketplace remove robosled
 ```
 
+Do not rely on this plugin in Grok's terminal app or in Factory Droid. Both can load plugins made for Claude
+Code, but they name the shell tool differently, so the hook does not recognise it and a bare command runs
+unguarded. Use [the skill](#the-skill) there.
+
 ## Gemini CLI and Copilot CLI: an untested hook
 
 The same hook script can refuse a bare heavy command in Gemini CLI and in Copilot CLI. It follows
@@ -122,6 +126,12 @@ An agent that loads Agent Skills can install Robosled's skill instead:
 
 ```sh
 npx skills add robosled/robosled
+```
+
+Grok's terminal app reads such skills only from your home directory, so add `-g` for it:
+
+```sh
+npx skills add robosled/robosled -g
 ```
 
 The skill ([`skills/robosled/SKILL.md`](../skills/robosled/SKILL.md)) checks whether Robosled fits the
