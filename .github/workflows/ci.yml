@@ -240,7 +240,7 @@ jobs:
 
       - name: cargo test, as the static musl build a release ships
         if: env.MUSL != ''
-        run: cargo test --workspace --locked --features testhooks --target "$MUSL"
+        run: cargo test --workspace --locked --features testhooks --target "$MUSL" --no-fail-fast
 
       - name: cargo build --release
         run: |
