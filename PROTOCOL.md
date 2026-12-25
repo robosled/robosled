@@ -2538,13 +2538,18 @@ group in `pgid`, and SIGKILL to both 5 s later, the group whether or not its lea
 after `go` has its group ended the same way. After `go`, a home that is stopped, asleep or blocked
 for 30 s on output its caller does not read loses its run so.
 
-A run sent, from the grant on, or asking away has a file in the home's `pool/away/`, named by the id of the
-ticket it had, or by one of the same form (section 7.1). `robosled cancel` renames that file to `<id>.cancel`;
-the run looks for it each second. Asking, or before the pack's last byte, it closes its sessions. After that byte it closes the
-session's stdin, which ends the lease, and waits up to 10 s for the peer's trailer; without one it says that
-the peer did not confirm, and so does one cancelled in the 40 s after a lost peer (section 25.5). It then exits as a cancelled waiting run does (section 13.1) and never waits again; a command
-that has ended meanwhile keeps its own exit. A cancel published in the very step in which a waiting run is
-taken is lost with its ticket; the run is listed at once, and another cancel reaches it.
+A run sent, from the grant on, or asking away has a file in the home's `pool/away/`, named by the id
+of the ticket it had, or by one of the same form (section 7.1). `robosled cancel` renames that file
+to `<id>.cancel`, and says that the cancel is requested, no more: how the run ended is on the run's
+own stderr. The run looks for the file each second. Asking, or before the pack's last byte, while it
+packs or sends too, it closes its sessions, and its command never starts there. After that byte it
+closes the session's stdin, which ends the lease, and waits up to 10 s for the peer's trailer;
+without one it says that the peer did not confirm, and so does one cancelled in the 40 s after a
+lost peer (section 25.5). It then exits as a cancelled waiting run does (section 13.1) and never
+waits again; a command that has ended meanwhile keeps its own exit. A cancel is lost in the instant
+in which the run changes places: a waiting run is taken, an asking one is taken, or a sent one goes
+back to the queue. The run is then listed at once under the id it has there, and another cancel
+reaches it. A signal ends a run while it packs or sends too.
 
 ### 25.7 Staging and `prepare`
 
