@@ -2521,7 +2521,7 @@ on stdout, a newline and the marked **trailer** on stderr, each in one write and
 | Trailer | What happened there | The home |
 |---|---|---|
 | `exit=<n>`, or `exit=<n> <changed>` | the proxy exited `n`; `<changed>` is JSON: `total`, how many paths differ from the commit in the workspace, ignored ones aside, and `names`, the first 20, or null when that is not known; left out when none does | reports, exits `n` |
-| `refused` | the pack, the checkout or the start line failed, or the proxy refused | back in its queue |
+| `refused` | the pack, the checkout or the start line failed, the proxy refused, or the command never started (`verdict`, section 25.7) | back in its queue |
 | `lost=lease` | the lease ended (section 25.6) | 69, or back in its queue |
 | `lost=worker` | the proxy died by a signal; its command's group was ended | 69, or back in its queue |
 | `lost=prepare exit=<n>` | `prepare` failed (section 25.7) | 69 |
@@ -2593,7 +2593,9 @@ a base at `go`; a run back in its queue forgets it.
 A label with `prepare` runs its command through the go wrapper: unless the stamp has the key, it
 removes the stamp and runs `prepare` inside the reservation, writes a failure's status into the run
 directory's `prepare-failed` and exits with it (`lost=prepare`), and stamps likewise after exit 0; then it
-`exec`s the command. `prepare` is never skipped over a half-made workspace, and `go` never waits
+`exec`s the command. At `go` `pool-serve` writes into the run directory's `verdict` that the command has not
+started, and the wrapper removes the file just before the `exec`: a step that fails between them, on a
+full disk too, starts no command and is `refused`, unless a signal ended the run. `prepare` is never skipped over a half-made workspace, and `go` never waits
 for a lock. The key is the `git hash-object --stdin` id, in the home's repository, of `<class>\n`
 and the `git hash-object` ids of the `prepare_key` files, and the request's `env` when it has any, so that
 without `prepare_key` a workspace runs `prepare` once for each set of those variables' values; with a file missing there is no key, and
@@ -2623,7 +2625,8 @@ after a run: a link, a `core.worktree`, a hook. So `pool-serve` runs `git` on a 
 beside it, without hooks and `core.fsmonitor` and otherwise with the user's configuration, and makes the
 tree's `.git` anew at each checkout: what a command or `prepare` wrote into it does not last. A
 workspace whose tree or git directory is no directory, or whose first checkout never ended, is made
-anew, its stamp gone; a link in their place is removed, never followed. When `pool/` or a directory
+anew, its stamp gone, and so is, once, one that cannot be checked out; when that fails too, the run is
+`refused` and stderr says why; a link in their place is removed, never followed. When `pool/` or a directory
 directly in it is there and is no directory, or an entry of `ws/` or `repos/` is a link, a session
 takes no run (`linked`), and the home sends none; neither removes anything. This is against a command's
 accident; one that means to can remove by itself whatever its user can. A store above 50 packs is repacked with `repack -a -d -k` by a session that

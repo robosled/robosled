@@ -74,7 +74,8 @@ release could change anything, and this file says what it changed.
 - The first run in each workspace on another machine of the pool after the upgrade starts cold, once: the
   workspace is made anew, and `prepare` runs again.
 - What a command or its `prepare` writes into `.git` on another machine of the pool, a hook, a branch, a setting,
-  no longer lasts to the next run there. The files it leaves in the tree last as before.
+  no longer lasts to the next run there, nor does what a `prepare` that ran ahead of its run wrote. The
+  files it leaves in the tree last as before.
 - A machine whose `pool/` in the state directory, or a directory in it, is a link takes and sends no run, and
   the run says which part it is.
 

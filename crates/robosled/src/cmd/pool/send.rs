@@ -602,6 +602,9 @@ pub(super) struct Away(PathBuf, File);
 
 impl Away {
     pub(super) fn publish(corner: &Path, run: &SentRun) -> Option<Away> {
+        if foreign(corner).is_some() {
+            return None;
+        }
         let away = corner.join("away");
         fs::create_dir_all(&away).ok()?;
         for entry in fs::read_dir(&away).ok()?.flatten() {

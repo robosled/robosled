@@ -1164,6 +1164,81 @@ fn prepare_leads_no_file_out() {
     std::fs::remove_dir_all(out).unwrap();
 }
 
+/// While `prepare` runs the session's directory says that the command has not started: on a disk that
+/// `prepare` filled the wrapper could not write that any more. The command does not find it. Mutations:
+/// do not write it before; leave it for the command.
+#[test]
+fn a_command_not_started_is_marked_before() {
+    let out = std::env::temp_dir().join(format!("robosled-mark-{}", std::process::id()));
+    let prepare = format!("cat ../verdict > '{}'", out.display());
+    let (h, _peer) = with_env_files("send-env-mark", &prepare);
+    let run = shell(&h, "test ! -e ../verdict", "x");
+    assert_eq!(run.exited(BOUND), Some(0), "{}", run.stderr());
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), "not started\n");
+    std::fs::remove_file(out).unwrap();
+}
+
+/// `prepare` fills the disk: the `.env` files cannot be put there, nor can that be written down, and the
+/// command does not start; the run waits here again. Mutations: do not say before that the command has
+/// not started; start it whatever `tar` said.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_full_disk_starts_no_command() {
+    struct Volume(std::path::PathBuf, std::path::PathBuf);
+    impl Drop for Volume {
+        fn drop(&mut self) {
+            let detach = ["detach", "-quiet", "-force"];
+            let hdiutil = || std::process::Command::new("hdiutil");
+            let _ = hdiutil().args(detach).arg(&self.0).status();
+            let _ = std::fs::remove_file(&self.1);
+        }
+    }
+    let fill = "for i in 1 2 3 4 5 6 7 8 9; do cat /dev/zero > fill$i; sync; done
+        i=0; while [ $i -lt 400 ] && head -c 4096 /dev/zero > s$i; do i=$((i+1)); done; true";
+    let (h, peer) = with_env_files("send-env-full", &format!("exec 2>/dev/null; {fill}"));
+    std::fs::write(h.repo().join(".env.test"), "x=1234567\n".repeat(6000)).unwrap();
+    let (at, image) = (peer.state().join("pool/run"), h.s.0.join("small.dmg"));
+    std::fs::create_dir_all(&at).unwrap();
+    let small = "hdiutil create -quiet -size 12m -fs APFS -volname robosledtest";
+    let attach = "hdiutil attach -quiet -nobrowse -mountpoint";
+    let (image_, at_) = (image.display(), at.display());
+    let volume = Volume(at.clone(), image.clone());
+    sh(&format!(
+        "{small} '{image_}' && {attach} '{at_}' '{image_}'"
+    ));
+    let run = shell(&h, "echo >> \"$0\"", "ran");
+    until("its return", || {
+        run.stderr().contains("alpha did not take the run") || h.marker("ran").1 > 0
+    });
+    assert_eq!(h.marker("ran").1, 0, "{}", run.stderr());
+    drop(volume);
+}
+
+/// A checkout there that fails twice is a refusal that says why. Mutation: drop the reason.
+#[test]
+fn a_failed_checkout_says_why() {
+    let (h, _peer) = sent("send-no-checkout", ANYWHERE, "");
+    slow(&h, "checkout", "echo 'no checkout today' >&2; exit 1");
+    let run = shell(&h, "echo >> \"$0\"", "ran");
+    let why = "robosled: pool: cannot set the run up there: git: no checkout today\n";
+    until("its return", || {
+        run.stderr().contains("alpha did not take the run")
+    });
+    assert!(run.stderr().contains(why), "{}", run.stderr());
+    assert_eq!(h.marker("ran").1, 0);
+}
+
+/// A signal ends the run while `prepare` runs there, as a memory stop does: that is the run's end and no
+/// refusal, after which it would wait here again. Mutation: take every end before the command for a
+/// refusal.
+#[test]
+fn a_signal_in_prepare_is_the_runs_end() {
+    let needs = format!("{ANYWHERE}prepare = \"kill -TERM $PPID; sleep 5\"\n");
+    let (h, _peer) = sent("send-prepare-signal", &needs, "");
+    let run = shell_as(&h, "--restart=no", "true", "x");
+    assert_eq!(run.exited(BOUND), Some(143), "{}", run.stderr());
+}
+
 /// A part of `pool/` that is a link, on the machine that would take the run or on the one that would
 /// send it: no run goes, the reason names the part, and what the link leads to stays. Mutations: look
 /// at `pool/` alone; look on one machine only.
@@ -1178,11 +1253,19 @@ fn a_linked_part_of_pool_takes_and_sends_nothing() {
         (true, "pool/repos/repo.git"),
         (false, "pool/away"),
         (false, "pool/out"),
+        (false, "pool/away"),
     ]
     .into_iter()
     .enumerate()
     {
-        let (h, peer) = sent(&format!("send-linked-part-{i}"), ANYWHERE, "");
+        // One that lacks something here asks at once, and would write in `away/` before that.
+        let lacks = if i == 7 {
+            "needs = [\"no-such-program\"]\n"
+        } else {
+            ""
+        };
+        let needs = ANYWHERE.to_owned() + lacks;
+        let (h, peer) = sent(&format!("send-linked-part-{i}"), &needs, "");
         let state = if there { peer.state() } else { h.s.state() };
         let (at, out) = (state.join(part), h.s.0.join("out"));
         std::fs::create_dir_all(at.parent().unwrap()).unwrap();
@@ -1204,6 +1287,10 @@ fn a_linked_part_of_pool_takes_and_sends_nothing() {
             line
         } else {
             line.replace(" there", "")
+        };
+        let line = match lacks {
+            "" => line,
+            _ => format!("it may not leave: {part} is not a directory of its own\n"),
         };
         until("a word", || {
             run.stderr().contains(&line) || run.exited(Duration::ZERO).is_some()

@@ -473,18 +473,24 @@ impl Workspace {
         real(&self.tree) && real(&self.git) && self.git.join("index").is_file()
     }
 
-    /// Checks the tree out at `commit`. It is made on first use with the store's objects as its
-    /// alternates, and made again when half-made: no worktree registration can go stale. The tree's
-    /// `.git`, for the command, is made anew each time.
+    /// Checks the tree out at `commit`. It is made on first use, and made anew, once, when it is
+    /// half-made or cannot be checked out: a damaged part would refuse every later run too.
     pub fn checkout(&self, store: &Store, commit: &str) -> io::Result<()> {
-        if !self.is_made() {
-            // A link goes itself: what it leads to is somebody's. What `prepare` made goes too.
-            for part in [&self.stamp, &self.git, &self.tree] {
-                away(part)?;
-            }
-            fs::create_dir(&self.tree)?;
-            git(("--git-dir", &self.git), &["init", "-q", "--bare"])?;
+        if self.is_made() && self.update(store, commit).is_ok() {
+            return Ok(());
         }
+        // A link goes itself: what it leads to is somebody's. What `prepare` made goes too.
+        for part in [&self.stamp, &self.git, &self.tree] {
+            away(part)?;
+        }
+        fs::create_dir(&self.tree)?;
+        git(("--git-dir", &self.git), &["init", "-q", "--bare"])?;
+        self.update(store, commit)
+    }
+
+    /// Brings a made workspace to `commit`, the store's objects as its alternates: no worktree
+    /// registration can go stale. The tree's `.git`, for the command, is made anew each time.
+    fn update(&self, store: &Store, commit: &str) -> io::Result<()> {
         let objects = store.git_dir.join("objects");
         let alternates = [objects.as_os_str().as_bytes(), b"\n"].concat();
         fs::write(self.git.join("objects/info/alternates"), &alternates)?;
@@ -703,7 +709,8 @@ mod tests {
 
     /// What a killed session leaves at each step of a checkout: the next one ends with the snapshot's
     /// tree and a `.git` of it for the command. Where Robosled's own part is not whole, all is made anew
-    /// and `prepare` runs again; else its stamp stays. Mutations: take a git directory without an index
+    /// and `prepare` runs again; else its stamp stays. Mutations: refuse what cannot be checked out, without
+    /// a second try; take a git directory without an index
     /// for whole; keep the command's `.git`; keep a lock of `git`'s.
     #[test]
     fn a_half_made_workspace_is_made_whole() {
@@ -717,7 +724,7 @@ mod tests {
         let ws = corner.take(REPO, "c", Want::default()).unwrap();
         let (tree, own) = (ws.tree.clone(), ws.git.clone());
         let write = |p: PathBuf| fs::write(p, "x").unwrap();
-        let steps: [(&str, bool, &dyn Fn()); 7] = [
+        let steps: [(&str, bool, &dyn Fn()); 12] = [
             ("no index yet", false, &|| {
                 fs::remove_file(own.join("index")).unwrap();
             }),
@@ -726,6 +733,20 @@ mod tests {
                 fs::create_dir(&own).unwrap();
             }),
             ("no tree", false, &|| fs::remove_dir_all(&tree).unwrap()),
+            ("a damaged index", false, &|| write(own.join("index"))),
+            ("no HEAD", false, &|| {
+                fs::remove_file(own.join("HEAD")).unwrap()
+            }),
+            ("a damaged config", false, &|| {
+                fs::write(own.join("config"), "[core").unwrap();
+            }),
+            ("no objects", false, &|| {
+                fs::remove_dir_all(own.join("objects")).unwrap();
+            }),
+            ("a closed tree", false, &|| {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(&tree, fs::Permissions::from_mode(0o000)).unwrap();
+            }),
             ("git's locks", true, &|| {
                 write(own.join("index.lock"));
                 write(own.join("HEAD.lock"));

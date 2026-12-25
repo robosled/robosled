@@ -41,33 +41,33 @@ pub const GRACE: Duration = Duration::from_secs(5);
 /// the stamp, runs `prepare` (a failure is written to `prepare-failed` and is its exit) and
 /// stamps after exit 0, the seconds it took behind the key; then it puts
 /// the `.env` files into the tree, where no link leads them out and `prepare` never finds them, not
-/// in a restart either, and `exec`s the command.
+/// in a restart either, and `exec`s the command. Until then `verdict` says that the command has not
+/// started, written before any of this: on a full disk no failure could be written down.
 const GO_WRAPPER: &str = r#"r=$ROBOSLED_POOL_RUN_DIR; unset ROBOSLED_POOL_RUN_DIR
-[ ! -L "$r" ] || { echo "robosled: the run's directory is a link now" >&2; exit 70; }
-exec 8>"$r/prepare-failed" 9>"$r/verdict"
-t=$(cat "$r/tree" 2>/dev/null)
-p=$(cd "$t" 2>/dev/null && pwd -P)
+stop() { echo "robosled: $1" >&2; exit 70; }
+[ ! -L "$r" ] || stop "the run's directory is a link now"
+exec 8>"$r/prepare-failed"
+t=
+if [ -e "$r/tree" ]; then
+  t=$(cat "$r/tree") && p=$(cd "$t" && pwd -P) || stop "cannot find the workspace"
+fi
 if [ -e "$r/prepare" ]; then
-k=$(cat "$r/key") s=$(cat "$r/stamp")
+k=$(cat "$r/key") && s=$(cat "$r/stamp") && c=$(cat "$r/prepare") || stop "cannot read prepare"
 h=$(cat "$s" 2>/dev/null)
 if [ -z "$k" ] || [ "${h%% *}" != "$k" ]; then
   rm -f "$s"; b=$(date +%s)
-  "${SHELL:-/bin/sh}" -c "$(cat "$r/prepare")" 8>&- 9>&- || { e=$?; echo $e >&8; exit $e; }
+  "${SHELL:-/bin/sh}" -c "$c" 8>&- || { e=$?; echo $e >&8; exit $e; }
   rm -f "$s"; (set -C; echo "$k $(($(date +%s) - b))" > "$s")
 fi
 fi
 if [ -n "$t" ]; then
-  if [ "$(cd "$t" 2>/dev/null && pwd -P)" = "$p" ]; then
-    rm -f "$r/prepare"
-    { tar -C "$r/files" -cf - . || echo tar >&9; } | tar -C "$t" -xpf - || echo tar >&9
-  else
-    echo moved >&9
-  fi
-  if [ -s "$r/verdict" ] || [ ! -d "$r" ]; then
-    echo "robosled: cannot put the .env files there" >&2; exit 70
-  fi
+  [ "$(cd "$t" 2>/dev/null && pwd -P)" = "$p" ] || stop "cannot put the .env files there"
+  rm -f "$r/prepare"
+  e=$({ { tar -C "$r/files" -cf - .; echo $? >&3; } | tar -C "$t" -xpf - >&2 || echo 1 >&3; } 3>&1)
+  [ "$e" = 0 ] || stop "cannot put the .env files there"
 fi
-exec "$@" 8>&- 9>&-"#;
+[ ! -L "$r" ] && rm -f "$r/verdict" || stop "cannot start the command there"
+exec "$@" 8>&-"#;
 /// The command of a stage's `prepare`, given the key, the stamp's path and `prepare`, in the tree
 /// staged at `ROBOSLED_POOL_TREE`. Unless a `go` has since moved the tree or stamped it, it
 /// removes the stamp, runs `prepare` and stamps after exit 0, as `go` does. It runs no command.
@@ -209,6 +209,9 @@ fn setup(
     go: &[u8],
     (left, run): (Option<u64>, &Path),
 ) -> io::Result<(Workspace, Vec<u8>)> {
+    if wrapped(req) {
+        std::fs::write(run.join("verdict"), "not started\n")?;
+    }
     let own = req.env_files.then_some(run);
     let (ws, _) = workspace((req, corner), input, go, own)?;
     if let Some(prepare) = &req.prepare {
@@ -356,6 +359,9 @@ fn went(
     start: io::Result<(Workspace, Vec<u8>)>,
 ) -> ExitStatus {
     let ws = start.and_then(|(ws, line)| to.write_all(&line).map(|()| ws));
+    if let Err(e) = &ws {
+        let _ = io.err(&format!("robosled: pool: cannot set the run up there: {e}"));
+    }
     drop(to);
     let mut none = Reports {
         from: None,
@@ -371,7 +377,8 @@ fn went(
         _ if lapsed => Verdict::LostLease,
         Ok(Some((Exit::Code(n), _))) => match failed {
             Some(failed) => Verdict::LostPrepare(failed.trim().parse().unwrap_or(n)),
-            None if run.read("verdict").is_some() => Verdict::Refused,
+            // A signal, a memory stop, that came before the command is the run's end all the same.
+            None if n <= 128 && run.read("verdict").is_some() => Verdict::Refused,
             None => match &ws {
                 Ok(ws) => Verdict::Exit(n, ws.changed()),
                 Err(_) => Verdict::Refused,
@@ -403,6 +410,11 @@ fn environment(req: &OfferRequest) -> Vec<(OsString, OsString)> {
     env
 }
 
+/// Whether the command of `req` starts through `GO_WRAPPER`.
+fn wrapped(req: &OfferRequest) -> bool {
+    req.prepare.is_some() || req.env_files
+}
+
 /// Starts `robosled run` as the proxy of `req`, waiting here at the home's arrival, in a group of
 /// its own, with stdin `/dev/null`, the session's stdout and stderr, and this environment: the
 /// pipe from its 3, what it reports, and the pipe to its 4, the start line's.
@@ -416,7 +428,7 @@ fn proxy(req: &OfferRequest, run: &Path) -> io::Result<(Child, PipeReader, PipeW
     args.extend(req.timeout_s.map(|s| format!("--timeout={s}s").into()));
     args.extend(["--label", &req.label, "--"].map(OsString::from));
     let mut env = environment(req);
-    if req.prepare.is_some() || req.env_files {
+    if wrapped(req) {
         args.extend(["/bin/sh", "-c", GO_WRAPPER, "sh"].map(OsString::from));
         env.push(("ROBOSLED_POOL_RUN_DIR".into(), run.into()));
     }
