@@ -322,7 +322,7 @@ robosled status --docker   # also Docker Desktop's VM and each running container
 robosled stats             # per label, what its need is learned from
 robosled report            # the last 7 days: runs, waits, memory stops, heaviest labels
 robosled doctor            # state directory, filesystem, permissions, format, readings
-robosled cancel <ticket-id>   # withdraw a waiting request, or end a sent one; or --label L
+robosled cancel <ticket-id>   # withdraw a waiting request, or end a sent one; --label L: a waiting one
 robosled start <ticket-id>    # start a waiting job now, out of turn
 robosled move <ticket-id> --first   # or --last, --before <id>, --after <id>
 robosled quiet <id>           # while this job runs, no other job starts; --off removes the mark
@@ -403,7 +403,7 @@ keeps one here.
 # config.toml
 [pool]
 name = "examplemac"            # this machine; default its short host name
-env_files_to = ["alpha"]       # the machines that may get such files; default none
+env_files_to = ["alpha"]       # machines that may get a label's .env files; default none
 [pool.hosts]
 alpha = "alpha"                # a name, and what ssh is given: a lower-case host or Host alias
 beta = "beta.local"
@@ -467,21 +467,21 @@ committed travels with the history.
 A sent run says `robosled: sent to alpha (waited 2m00s here)`, with the names of the variables that
 go with it, never their values, then passes on the command's output and exit status. Its last line on
 stderr says what a caller may have counted on and did not get: the secret-looking files that stayed
-here as they are now (no ignored ones), and the files the command changed there, ignored ones aside, which are not brought back:
+here as they are now (ignored ones only when they are `.env*` files and the label has `env_files`), and the files the command changed there, ignored ones aside, which are not brought back:
 
 ```text
 robosled: ran on alpha (macos); stayed here: .npmrc; changed there, not brought back: src/a.snap
 ```
 
 `--needs-env A,B` says that the command depends on those variables: the run stays here unless its
-label's `env` names them all. With a pool configured, the [agent hook](integrations/claude-code/README.md)
-offers it for the variables a command line sets.
+label's `env` names them all. For a label that may leave, the [agent hook](integrations/claude-code/README.md)
+refuses once a command line that sets variables, one under `robosled run` too, and offers it with this option.
 
 A pack over 50 MB adds its size to the `sent to` line, since an unignored build directory
-travels too. `status` lists it here as `sent: npm test@proj to alpha (12s)`, and there as a job
+travels too. `status` lists it here as `sent: npm test@proj to alpha (12s) <id>`, with the id that `robosled cancel` takes, and there as a job
 `from examplemac`. If the other machine cannot take it, or the send fails before its last byte, the
 run goes back into this queue at its place. After that, a lost machine or session, or a crash of
-Robosled there, sends a `--restart=yes` run back into this queue too, not to that machine again, once its
+Robosled there, sends a `--restart=yes` run (without `no_restart` in its label's entry) back into this queue too, not to that machine again, once its
 command there has ended: when the connection broke, that takes 40 s. Only a machine that slept meanwhile
 may go on with it for some seconds after it wakes. Any other run
 ends with **69** and a line that says which, and is never run twice. A failed `prepare` always ends

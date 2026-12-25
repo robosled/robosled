@@ -46,7 +46,7 @@ boundary and does not enforce anything.
   env_files_to` the machines that may get them; both are in the configuration directory, which a cloned repository cannot
   write. They travel over `ssh` outside git, are readable there by the user `ssh` logs in as, and so by anything that runs as that
   user, and are deleted with the run's workspace when it ends, or after a crash at the next session there. Deleting does not
-  erase the disk, and what the command itself prints or writes elsewhere is its own. It is meant for development and test
+  erase the disk, and what the command itself prints or writes elsewhere is its own. `env_files` is meant for development and test
   values between machines of one owner with disk encryption, not for production keys: after a crash the files stay on the
   other disk until the next session there, which may be long.
 - **A pool runs what its owner's machines send.** With `[pool]` naming other machines, a run whose
@@ -57,8 +57,12 @@ boundary and does not enforce anything.
   outside the memory budget, and also where the run then does not go. A peer so runs what an opted-in run of the
   owner's own machines sends, which anyone who can log in there with that key could run anyway.
   The peer receives the repository's objects (its whole history at the first send), the working
-  tree as a commit, the command's argv, label, `needs` and `prepare`. A tree with an `.env*` file or
-  directory that is not committed as it is here sends nothing. A snapshot leaves ignored files behind,
+  tree as a commit, the command's argv, label, `needs` and `prepare`. For a
+  label without `env_files`, a tree with an `.env*` file or directory that is not committed as it is here
+  sends nothing, but for one in a directory that git ignores as a whole and one hidden with
+  `git update-index --skip-worktree`, neither of which is seen. With `env_files`, even an empty list, an untracked or
+  ignored `.env*` file no longer stops the run: those named go as the bullet above says, and the others stay
+  here. A snapshot leaves ignored files behind,
   and untracked or edited secret-looking files (`.npmrc`, `.netrc`, `*.pem`, `*.key`, `id_*`, `*.p12`,
   untracked ones in any letter case), which it names; it carries everything else, and a secret
   once committed travels with the history. A

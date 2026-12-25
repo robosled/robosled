@@ -11,7 +11,9 @@ release could change anything, and this file says what it changed.
 ### Added
 
 - `robosled cancel` ends a run that was sent to another machine of the pool, there and here, and one that
-  still asks the other machines. `robosled status` gives such runs an id, in the document as `sent[].id`.
+  still asks the other machines. `robosled status` gives such runs an id, which `cancel` takes; `--label` finds
+  waiting runs only. In `status --json` the id is `sent[].id`. A run that still asks is listed too, with
+  `sent[].asking`, and its `host` then names every machine it asks.
   When the other machine does not confirm within 10 s, the run says that it may still be running there.
 - `needs` in `needs.toml` takes commands that must succeed (`docker info`) beside programs' names, and
   this machine checks them too. A run that may go to another machine and fails a check here goes there
@@ -19,9 +21,10 @@ release could change anything, and this file says what it changed.
   ([`PROTOCOL.md` section 25.1](PROTOCOL.md#251-offers)).
 - A run sent to another machine of the pool ends with a line on stderr that says where it ran, which
   secret-looking files stayed here, and which files the command changed there: they are not brought back.
+  Files that git ignores are in neither list, so an ignored `.npmrc` stays here unsaid; only the `.env*`
+  files of a label with `env_files` are named, ignored or not. Each list names at most 20 and counts the rest.
 - The variables that a label's `env` in `needs.toml` names travel with its runs. `run --needs-env A,B`
-  keeps a run here unless its label's `env` names them all. For a label whose runs may leave, the agent
-  hook adds it for the variables a command line sets, or `--where local` when it cannot tell.
+  keeps a run here unless its label's `env` names them all.
 - The `.env` files that a label's `env_files` in `needs.toml` names travel with its runs, to the machines
   that `env_files_to` of `[pool]` names and no other, and are deleted there with the run's workspace
   ([`PROTOCOL.md` section 25.9](PROTOCOL.md#259-env-files)). Meant for development and test values, not for
@@ -37,13 +40,18 @@ release could change anything, and this file says what it changed.
 
 ### Changed
 
+- The agent hook now also refuses commands that are already under `robosled run`, when their label may leave
+  this machine. As before, it refuses once and offers another line. `A=1 robosled run ...` is offered with
+  `--needs-env A`. After a command it does not follow, as in `npm ci && robosled run ...`, the offer has
+  `--where local`. `robosled run ...` alone on its line passes. The hook comes with the plugin, which has to be updated too.
 - The pool's protocol is 3: the machines of one pool need the same version of it. One with another
   takes no run.
 - A waiting run goes to another machine of the pool as soon as sending it and running it there takes less
   time than waiting and running here, or, where the wait here is unknown, once it has waited as long as
-  sending takes. It used to wait at least 60 s first. What sending takes is the time the other machine
-  took to answer and, when `prepare` is due there, the time that took before (120 s when it never ran);
-  the pack is not counted.
+  sending takes, and the difference of the two usual run times when both are known. In 1.0.4 the gain had
+  to be over 60 s, and with an unknown wait the run waited at least 60 s first. What sending takes is the
+  time the other machine took to answer and, when `prepare` is due there, the time that took before (120 s
+  when it never ran); the pack is not counted.
 - Of several machines that would take a run, the first in the machine order of
   [shuntman](https://github.com/shuntman/shuntman) gets it (`shuntman order`).
 - A tree with a `.env*` file that is not committed as it is here keeps its runs here, and the run says
@@ -51,7 +59,9 @@ release could change anything, and this file says what it changed.
   that is staged, edited or deleted still does.
 - A run goes to a machine of another operating system only when its label says `system = "any"`.
 - A `--restart=yes` run whose machine is lost goes back into the queue here once its command there has
-  ended. It ended with 69.
+  ended. It ended with 69, and still does when its label has `no_restart = true`.
+- The line `robosled: left on this machine: ...` is gone. The new last line of a sent run names
+  the secret-looking files that stayed.
 - `robosled setup --apply` skips an agent that has the plugin for the user, and says what it waits for
   while it asks an agent. A plugin enabled for one project only does not count, and `robosled doctor`
   names it as such.
@@ -74,7 +84,8 @@ release could change anything, and this file says what it changed.
   finished, and no longer names another job of the same process.
 - `robosled watch` and `robosled memory` keep the other setting in the file when they cannot read its
   value, where they dropped it.
-- On Linux an input/output error is reported in the system's own words, "I/O error". It said "i/O error".
+- The Linux archives report an input/output error as "I/O error", the words of their C library. They said
+  "i/O error".
 
 ## v1.0.4 (2026-12-24)
 
