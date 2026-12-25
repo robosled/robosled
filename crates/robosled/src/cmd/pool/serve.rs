@@ -37,22 +37,24 @@ const GRACE: Duration = Duration::from_secs(5);
 /// reads what `go` wrote in the run directory, named by `ROBOSLED_POOL_RUN_DIR`, which is set for
 /// it alone and unset before anything runs. Unless the workspace's stamp has the key, it removes
 /// the stamp, runs `prepare` (a failure is written to `prepare-failed` and is its exit) and
-/// stamps after exit 0; then it `exec`s the command.
+/// stamps after exit 0, the seconds it took behind the key; then it `exec`s the command.
 const GO_WRAPPER: &str = r#"r=$ROBOSLED_POOL_RUN_DIR; unset ROBOSLED_POOL_RUN_DIR
 k=$(cat "$r/key") s=$(cat "$r/stamp")
-if [ -z "$k" ] || [ "$(cat "$s" 2>/dev/null)" != "$k" ]; then
-  rm -f "$s"
+h=$(cat "$s" 2>/dev/null)
+if [ -z "$k" ] || [ "${h%% *}" != "$k" ]; then
+  rm -f "$s"; b=$(date +%s)
   "${SHELL:-/bin/sh}" -c "$(cat "$r/prepare")" || { e=$?; echo $e > "$r/prepare-failed"; exit $e; }
-  echo "$k" > "$s"
+  echo "$k $(($(date +%s) - b))" > "$s"
 fi
 exec "$@""#;
 /// The command of a stage's `prepare`, given the key, the stamp's path and `prepare`, in the tree
 /// staged at `ROBOSLED_POOL_TREE`. Unless a `go` has since moved the tree or stamped it, it
-/// removes the stamp, runs `prepare` and stamps after exit 0. It runs no command.
+/// removes the stamp, runs `prepare` and stamps after exit 0, as `go` does. It runs no command.
 const STAGE_WRAPPER: &str = r#"t=$ROBOSLED_POOL_TREE; unset ROBOSLED_POOL_TREE
-[ "$(git rev-parse -q --verify 'HEAD^{tree}')" = "$t" ] && [ "$(cat "$2" 2>/dev/null)" != "$1" ] || exit 0
-rm -f "$2"
-"${SHELL:-/bin/sh}" -c "$3" && echo "$1" > "$2""#;
+h=$(cat "$2" 2>/dev/null)
+[ "$(git rev-parse -q --verify 'HEAD^{tree}')" = "$t" ] && [ "${h%% *}" != "$1" ] || exit 0
+rm -f "$2"; b=$(date +%s)
+"${SHELL:-/bin/sh}" -c "$3" && echo "$1 $(($(date +%s) - b))" > "$2""#;
 
 /// Reads the request, evicts what has aged in the corner, and answers in one line marked with
 /// the request's nonce; an offer with nothing missing goes on with its proxy. A request without

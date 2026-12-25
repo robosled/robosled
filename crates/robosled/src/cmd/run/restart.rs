@@ -3,7 +3,7 @@
 //! third stop. One `--timeout` bounds all the waits together.
 
 use std::ffi::OsString;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use robosled_core::engine::Engine;
 use robosled_core::engine::errors::{Open, Refusal, Stopped};
@@ -25,7 +25,7 @@ use super::tick::Shared;
 use super::wait::{self, Around, Waited, after};
 use super::{Await, or_dash};
 use crate::cli::{OnTimeout, RunOpts};
-use crate::cmd::pool::caller::{Kept, Pool};
+use crate::cmd::pool::caller::{Ask, Kept, Pool};
 use crate::cmd::pool::send::{self, Sent};
 use crate::exit::{ExitStatus, Io};
 use crate::support::{self, RealClock, command_text};
@@ -90,13 +90,28 @@ pub fn queued(
                 break waited;
             };
             let (first, host) = (taken.first_arrival, taken.host.clone());
-            rec.wait_end(Event::Sent, Fields::default().with("host", &host));
+            let (ask, at) = (taken.ask, Instant::now());
+            rec.wait_end(
+                Event::Sent,
+                compared(&host, &ask).with("forced", ask.forced),
+            );
             let corner = engine.paths().state_dir.join("pool");
             match send::go(*taken, &req.label, &corner, &mut launch.events, io) {
-                Sent::Exit(status) => return status,
+                Sent::Exit(status) => {
+                    let took = at.elapsed().as_secs_f64();
+                    let end = match status {
+                        ExitStatus::Child(_) => "exit",
+                        ExitStatus::ChildSignal(_) => "signal",
+                        _ => "lost",
+                    };
+                    let f = Fields::default().with("host", &host).with("took_s", took);
+                    let f = f.with("end", end).with("exit", status.code());
+                    rec.emit(Event::Returned, &f);
+                    return status;
+                }
                 Sent::Requeue => {
                     kept.unstage(&host);
-                    kept.back_off(&host, std::time::Instant::now());
+                    kept.back_off(&host, Instant::now());
                     req.arrival = Some(first);
                 }
             }
@@ -281,6 +296,11 @@ impl Around for Steps<'_, '_> {
         self.rec.stepped(w.map(|w| w.reason));
     }
 
+    fn declined(&mut self, host: &str, ask: &Ask) {
+        let f = compared(host, ask).with("waited_s", ask.waited.as_secs_f64());
+        self.rec.emit(Event::Declined, &f);
+    }
+
     fn line(&mut self, w: &Waiting, snap: Option<&Snapshot>) {
         self.rec.waiting(self.req, w, snap);
         let Some(a) = &mut self.awaiting else {
@@ -294,6 +314,15 @@ impl Around for Steps<'_, '_> {
             or_dash(arrival)
         ));
     }
+}
+
+/// What the comparison of waiting here with the machine `host` weighed.
+fn compared(host: &str, ask: &Ask) -> Fields {
+    let f = Fields::default().with("host", host);
+    let f = f.with("w_s", ask.w_here.map(|w| w.as_secs()));
+    let f = f.with("ship_s", ask.ship.as_secs_f64());
+    let f = f.with("typical_here_s", ask.d_here);
+    f.with("typical_there_s", ask.d_there)
 }
 
 /// Says what the run of `asked`, ended as `e` after a wait or a stop, peaked at and what its

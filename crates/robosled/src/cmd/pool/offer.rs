@@ -38,6 +38,8 @@ pub fn answer_offer(req: &OfferRequest, corner: &Corner) -> PeerEvent {
         missing,
         bases,
         prepared,
+        prepare_s: corner.prepare_s(&req.repo, &class),
+        machine: robosled_sys::host::machine_name(),
     }
 }
 
@@ -85,6 +87,7 @@ mod tests {
                 missing,
                 bases,
                 prepared,
+                ..
             } => (missing, bases, prepared),
             other => panic!("{other:?}"),
         }
@@ -130,6 +133,18 @@ mod tests {
             ..offer()
         };
         assert!(!read(&other, &corner).2);
+        // What `prepare` took is told for another key too: that is what the next one is like.
+        let answer = answer_offer(&other, &corner);
+        assert!(
+            matches!(
+                answer,
+                PeerEvent::Offer {
+                    prepare_s: Some(3),
+                    ..
+                }
+            ),
+            "{answer:?}"
+        );
     }
 
     /// A caller, subdir, key or label that `robosled run` would not take is `invalid`. Mutation:
