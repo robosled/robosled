@@ -363,16 +363,18 @@ impl<'a> Shared<'a> {
         let store = self.engine.store();
         let sec = store.enter(SECTION_BOUND).ok()?;
         let mut w = store.read_watch();
-        let now = RealClock.now();
-        let age = now.wall.0.saturating_sub(w.sampled_ns.0);
-        if w.sampled_ns <= now.wall && age < SAMPLE_AGE_NS {
+        let entered = RealClock.now().wall;
+        let age = entered.0.saturating_sub(w.sampled_ns.0);
+        if w.sampled_ns <= entered && age < SAMPLE_AGE_NS {
             return Some(w.detector);
         }
         let (cfg, m) = (self.engine.config().ok()?, config::machine().ok()?);
+        hooks::point("tick.before-listing");
         let live = sec.live_holds().map(|l| l.0);
         // Timed after the listing, no hold listed is sampled in the tick's future: a run that
-        // rewrote its hold while this tick waited is a running hold (PROTOCOL.md section 23.3).
-        let now = RealClock.now();
+        // rewrote its hold while this tick waited, or since it entered (a rewrite needs no section),
+        // is a running hold (PROTOCOL.md section 23.3).
+        let listed = RealClock.now().wall;
         if live_only && live.as_ref().is_ok_and(Vec::is_empty) {
             return None;
         }
@@ -381,7 +383,7 @@ impl<'a> Shared<'a> {
         let live = live.unwrap_or_default();
         self.running.clear();
         self.running
-            .extend(live.iter().filter_map(|h| running(h, now.wall)));
+            .extend(live.iter().filter_map(|h| running(h, listed)));
         w.live.clear();
         if host.is_some() {
             w.live.extend(live.iter().map(|h| h.name.clone()));
@@ -392,7 +394,7 @@ impl<'a> Shared<'a> {
         let kept = cfg.kept(m.total);
         let room_mib = m
             .headroom
-            .map_or(0, |hr| room(hr, kept, &live, now.wall, m.total));
+            .map_or(0, |hr| room(hr, kept, &live, listed, m.total));
         // The watchdog defends its own floor, never the reserve: raising it never widens a round.
         let short = m
             .headroom
@@ -406,7 +408,7 @@ impl<'a> Shared<'a> {
             let readings = robosled_sys::host::telemetry_readings();
             let mine = |p: &&(HostSample, _)| w.sample.is_some_and(|s| s.wall_ns == p.0.wall_ns);
             let inputs = SampleInputs {
-                time: now.wall,
+                time: listed,
                 host: host.as_ref(),
                 detector: &w.detector,
                 round: &round,
@@ -425,7 +427,7 @@ impl<'a> Shared<'a> {
             let _ = self.rec.sample(&sec, &inputs); // a failed line is the line's loss alone
             self.last = host.map(|h| (h, readings));
         }
-        (w.sample, w.room, w.short, w.sampled_ns) = (host, room_mib, short, now.wall);
+        (w.sample, w.room, w.short, w.sampled_ns) = (host, room_mib, short, listed);
         std::mem::swap(&mut w.holds, &mut self.running);
         let written = sec.write_watch(&w);
         std::mem::swap(&mut w.holds, &mut self.running);

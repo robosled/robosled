@@ -5,6 +5,7 @@ use robosled_core::engine::Engine;
 use robosled_core::engine::errors::{Open, Refusal};
 use robosled_core::engine::report::{MemView, mem_view};
 use robosled_core::spec::format_mib;
+use robosled_core::store::settings::Change;
 
 use crate::cli::MemoryOpts;
 use crate::exit::{ExitStatus, Io};
@@ -30,7 +31,7 @@ pub fn run(opts: MemoryOpts, io: &mut Io) -> ExitStatus {
                     return refusal(io, "memory", &Refusal::OtherFormat(n), None);
                 }
             };
-            if let Err(r) = engine.update_settings(|s| s.reserve_pct = pct, CANCEL_WAIT) {
+            if let Err(r) = engine.update_settings(Change::ReservePct(pct), CANCEL_WAIT) {
                 return refusal(io, "memory", &r, Some(&engine));
             }
             Some(engine)

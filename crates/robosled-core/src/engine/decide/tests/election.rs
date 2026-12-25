@@ -128,28 +128,44 @@ fn the_election_passes_dead_and_stalled_tickets_up_to_the_first_live() {
     );
 }
 
-// Pinned on purpose, a known defect: a waiter stopped for 30 s between its election and its
-// section counts the stop as watched time, as the reference client does. A holds 1024 MiB with no
-// typical run time; the head B needs the whole room; C (30 s) elects at 0 s and enters the
-// section at 30 s. With B's file unchanged, B is STALLED and C starts in its turn, no pass
-// checked; with it changed, C goes out of turn on 30 s of watching. A step at 30 s, whose
-// election finds the absence, waits. Mutation (the fix): start a pass before the section's
-// re-election, and both rows wait.
+// A waiter stopped for 30 s between its election and its section did not watch meanwhile. A holds
+// 1024 MiB with no typical run time; the head B needs the whole room; C (30 s) elects at 0 s and
+// enters the section at 30 s. With B's file unchanged B is not STALLED, and with it changed C has
+// not watched B for 30 s: C waits either way. Mutation: count the absence in the re-election, and
+// C starts in its turn in the first row and out of turn in the second.
 #[test]
-fn known_defect_a_stop_between_election_and_section_counts_as_watched() {
+fn a_stop_between_election_and_section_is_not_watched() {
     let at = |t, mtime| {
         let tickets = vec![ticket(1, 2048, mtime), ticket(2, 256, 1)];
         snap(capped(2048), tickets, vec![holding(1024, 0, 0)], t)
     };
     let behind = Decision::Wait(WaitReason::BehindHead, None);
-    for (mtime, how) in [(0, How::Turn), (30, How::OutOfTurn)] {
+    for mtime in [0, 30] {
         let me = &mut observer(2, 256, 30);
         me.in_section = false;
         let (d, h) = decide(&at(0, 0), me, History::default());
         assert_eq!(d, behind, "the election");
         me.in_section = true;
-        let (d, _) = decide(&at(30, mtime), me, h.clone());
-        assert_eq!(d, Decision::Admit(how, None), "the section 30 s later");
-        assert_eq!(step(&at(30, mtime), me, h).0, behind, "a step at 30 s");
+        let (d, _) = decide(&at(30, mtime), me, h);
+        assert_eq!(d, behind, "the section 30 s later, mtime {mtime}");
+    }
+}
+
+// The waiter C enters the section every second behind the live head A, whose re-election ends at
+// A, so only its elections see the nearer ticket B. B never refreshes and is STALLED at 10 s all
+// the same: C's position goes from 3 to 2. Mutation: start a pass in the re-election, and B's
+// examinations are never in consecutive passes, so it never stalls.
+#[test]
+fn a_ticket_only_the_elections_see_still_stalls() {
+    let (me, mut h) = (&mut observer(3, 256, 3000), History::default());
+    for t in 0..=12 {
+        let tickets = vec![ticket(1, 2048, t), ticket(2, 128, 1), ticket(3, 256, 1)];
+        let live = vec![holding(1024, 0, 0)];
+        let s = snap(capped(2048), tickets, live, t.unsigned_abs());
+        let (d, next) = step(&s, me, h);
+        h = next;
+        let want = if t < 10 { 3 } else { 2 };
+        let behind = Decision::Wait(WaitReason::BehindHead, None);
+        assert_eq!((d, h.position()), (behind, want), "{t} s");
     }
 }

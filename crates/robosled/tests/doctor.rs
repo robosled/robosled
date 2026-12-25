@@ -516,14 +516,24 @@ fn agents_section_names_found_agents() {
 
 /// The plugin is installed when an entry has exactly its id and is enabled: in Claude Code's
 /// array, or in Codex's `installed`; another marketplace's plugin of that name is not it. Codex's
-/// line says its hook waits for trust. Mutations: match the id by its prefix (the `robosled@other`
-/// row says installed); give Codex Claude's line.
+/// line says its hook waits for trust. A plugin enabled for the project alone is
+/// not the user's. Mutations: match the id by its prefix (the `robosled@other` row says installed);
+/// give Codex Claude's line; leave the scope unread.
 #[test]
 fn plugin_enabled_and_absent_named() {
     let rows = [
         (
             r#"[{"id":"robosled@robosled","enabled":true}]"#,
             "installed",
+        ),
+        (
+            r#"[{"id":"robosled@robosled","scope":"project","enabled":true},
+                {"id":"robosled@robosled","scope":"user","enabled":true}]"#,
+            "installed",
+        ),
+        (
+            r#"[{"id":"robosled@robosled","scope":"local","enabled":true}]"#,
+            "enabled for this project only, not for the user (robosled setup)",
         ),
         (r#"[{"id":"robosled@other","enabled":true}]"#, NOT),
         (r#"[{"id":"robosled@robosled","enabled":false}]"#, NOT),
@@ -631,10 +641,10 @@ esac"#
 }
 
 /// Each pool peer is named with what its probe found: its robosled, none on its `PATH` (127),
-/// unreachable (255 with ssh's message), no answer (255 without one, which is how ssh ends when the
-/// command there was killed, or the time limit), a robosled that failed there, or another format;
-/// doctor's exit status is the same in each. Mutations: take 127 for a reachable peer; call each
-/// failure unreachable; end a failure without a message in a colon.
+/// no answer (the time limit, or 255: ssh's own failure, or the command there was killed, when the
+/// line on stderr can be the far shell's), a robosled that failed there, or another format;
+/// doctor's exit status is the same in each. Mutations: take 127 for a reachable peer; leave out
+/// ssh's message; end a failure without a message in a colon.
 #[test]
 fn pool_peer_without_robosled_named() {
     const OTHER: &str = "not this version's format";
@@ -644,7 +654,10 @@ fn pool_peer_without_robosled_named() {
     let rows = [
         ("ok", format!("robosled 9 (protocol formats: {FORMAT})")),
         ("127", "no robosled on its PATH".into()),
-        ("255", "unreachable (ssh: connection refused)".into()),
+        (
+            "255",
+            "no answer (ssh exited 255: ssh: connection refused)".into(),
+        ),
         ("killed", KILLED.into()),
         ("hangs", "no answer within 10s".into()),
         ("silent", "reached, but robosled version exited 3".into()),

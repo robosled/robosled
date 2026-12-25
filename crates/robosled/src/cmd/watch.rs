@@ -1,6 +1,7 @@
 //! `robosled watch`.
 
 use robosled_core::config::Mode;
+use robosled_core::store::settings::Change;
 
 use crate::cli::WatchTo;
 use crate::cmd::cancel::opened;
@@ -21,7 +22,7 @@ pub fn run(to: WatchTo, io: &mut Io) -> ExitStatus {
         Ok(engine) => engine,
         Err(status) => return status,
     };
-    if let Err(r) = engine.update_settings(|s| s.watch_mode = mode, CANCEL_WAIT) {
+    if let Err(r) = engine.update_settings(Change::WatchMode(mode), CANCEL_WAIT) {
         return refusal(io, "watch", &r, Some(&engine));
     }
     let Some(m) = mode else {

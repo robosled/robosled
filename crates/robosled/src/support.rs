@@ -278,6 +278,7 @@ pub fn refusal(io: &mut Io, command: &str, r: &Refusal, engine: Option<&Engine>)
         | NoMark(_)
         | NoSuchHold { .. }
         | CommandExited(_)
+        | NotQuiet(..)
         | DoctorState(_) => format!("robosled: {command}: {text}"),
     };
     let status = match r.exit() {
