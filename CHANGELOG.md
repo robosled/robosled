@@ -10,40 +10,59 @@ release could change anything, and this file says what it changed.
 
 ### Added
 
-- `robosled status --json` says how many logical CPUs are available to Robosled on the machine, as the
-  optional `cpus`. It is information only: admission does not read it.
-- `robosled status --json` gives the machine's short name, as the optional `machine`: up to 12 letters
-  and digits of its host name, in upper case. It is information only.
-- In a Linux virtual machine Robosled can count the memory its host uses: a program on the host writes
-  two figures to `/run/robosled/host-memory`, and while they are at most 3 minutes old the machine's
-  memory, the free memory and the reserve are the host's
-  ([`PROTOCOL.md` section 5.1](PROTOCOL.md#51-the-machines-memory)). Without the file nothing changes.
-  Where the virtual machine may take much less than its host has, a high reserve can hold back every job.
 - `needs` in `needs.toml` takes commands that must succeed (`docker info`) beside programs' names, and
   this machine checks them too. A run that may go to another machine and fails a check here goes there
   at once, or is refused with a line that says what is missing where
   ([`PROTOCOL.md` section 25.1](PROTOCOL.md#251-offers)).
 - A run sent to another machine of the pool ends with a line on stderr that says where it ran, which
-  secret-looking files stayed here, and which files the command changed there.
+  secret-looking files stayed here, and which files the command changed there: they are not brought back.
 - The variables that a label's `env` in `needs.toml` names travel with its runs. `run --needs-env A,B`
-  keeps a run here unless its label's `env` names them all, and the agent hook offers it
-  for the variables a command line sets, or `--where local` when it cannot tell, for labels that may go.
+  keeps a run here unless its label's `env` names them all. For a label whose runs may leave, the agent
+  hook adds it for the variables a command line sets, or `--where local` when it cannot tell.
+- In a Linux virtual machine Robosled can count the memory its host uses: a program on the host writes
+  two figures to `/run/robosled/host-memory`, and while they are at most 3 minutes old the machine's
+  memory, the free memory and the reserve are the host's
+  ([`PROTOCOL.md` section 5.1](PROTOCOL.md#51-the-machines-memory)). Without the file nothing changes.
+  Where the virtual machine may take much less than its host has, a high reserve can hold back every job.
+- `robosled status --json` gives the machine's short name, as the optional `machine` (up to 12 letters
+  and digits of its host name, in upper case), and how many logical CPUs are available to Robosled, as
+  the optional `cpus`. Both are information only: admission does not read them.
 
 ### Changed
 
-- A tree with a `.env*` file that is not committed as it is here keeps its runs here, and the run says which.
-- A run goes to a machine of another operating system only when its label says `system = "any"`.
-- A `--restart=yes` run whose machine is lost goes back into the queue here, where it ended with 69, once
-  its command there has ended.
-- The pool's protocol is 3: machines of one pool need the same version of it.
-- A waiting run goes to another machine of the pool as soon as sending it and running it there takes less time
-  than waiting here, or, where the wait here is unknown, once it has waited as long as sending takes. It
-  used to wait at least 60 s first. What sending takes is the peer's answer and its own time for
-  `prepare`, both measured; the pack is not counted.
+- The pool's protocol is 3: the machines of one pool need the same version of it. One with another
+  takes no run.
+- A waiting run goes to another machine of the pool as soon as sending it and running it there takes less
+  time than waiting and running here, or, where the wait here is unknown, once it has waited as long as
+  sending takes. It used to wait at least 60 s first. What sending takes is the time the other machine
+  took to answer and, when `prepare` is due there, the time that took before (120 s when it never ran);
+  the pack is not counted.
 - Of several machines that would take a run, the first in the machine order of
   [shuntman](https://github.com/shuntman/shuntman) gets it (`shuntman order`).
-- The local record says what was compared when a run was sent or kept here (`sent`,
+- A tree with a `.env*` file that is not committed as it is here keeps its runs here, and the run says which.
+- A run goes to a machine of another operating system only when its label says `system = "any"`.
+- A `--restart=yes` run whose machine is lost goes back into the queue here once its command there has
+  ended. It ended with 69.
+- `robosled setup --apply` skips an agent that has the plugin for the user, and says what it waits for
+  while it asks an agent. A plugin enabled for one project only does not count, and `robosled doctor`
+  names it as such.
+- `robosled doctor` says "no answer", and why, of a pool peer when `ssh` fails or its 10 s run out, where
+  it said "unreachable": `ssh` ends the same way when the command there was killed.
+- With `[telemetry]` on, the local record says what was compared when a run was sent or kept here (`sent`,
   `declined`), and how a sent one ended and how long it took (`returned`).
+
+### Fixed
+
+- `robosled setup --apply` no longer stops at an agent that refuses the plugin it already has, which kept
+  the next agent from the hook. The undo lines, and the README's, remove the marketplace too.
+- `robosled quiet` refuses a job whose command has ended and a run outside the budget. A mark on one
+  could hold the whole queue for as long as anything it had started still ran.
+- A waiting run that was stopped (Ctrl-Z) or starved for more than 3 s just before it tried to start no
+  longer counts that time as watched: it could start ahead of a live run whose turn it was.
+- `robosled start` says when the run started in its turn, where it said that the run was cancelled or had
+  finished, and no longer names another job of the same process.
+- `robosled watch` and `robosled memory` keep the other setting in the file when they cannot read its
+  value, where they dropped it.
 
 ## v1.0.4 (2026-12-24)
 

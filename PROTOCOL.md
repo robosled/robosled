@@ -759,8 +759,9 @@ as an unknown mode or a `reserve_pct` that is not a whole number up to 100, read
 An invalid configuration stays a state error (section 14) whatever the file says: an override never
 repairs it. Keys match exactly: a key in another case is unknown, and an unknown key is ignored.
 An override has no end time: a file that carries an `until_ns` reads as a standing override until
-it is removed. A rewrite keeps the keys it does not know, and one that leaves no mode and a reserve
-of 0 removes the file. Every reader reads the effective values: the mode both ticks (section 23.1, the
+it is removed. A rewrite keeps the keys it does not know, and a known key it does not set whose value
+it cannot read. One that leaves no `watch_mode` and no `reserve_pct` but 0 removes the file.
+Every reader reads the effective values: the mode both ticks (section 23.1, the
 restart waiter's included, section 12.4), the stop rounds they write (section 23.5) and whatever a
 client reports; the reserve every admission attempt (section 12.1). It is written and removed only inside the section, replaced with a plain `rename`
 (section 11), without a `gen` bump; it is read with no section. The file itself is checked as in
@@ -815,8 +816,9 @@ watchdog's rounds. A quiet mark fails open: a missing mark holds nothing back, a
 the hold's lock.
 
 > **Implementation note.** The CLI's `robosled quiet <id>` and `robosled no-stop <id>` mark a live
-> ticket or hold by the id `status` shows; `--off` removes the mark and, for a ticket admitted
-> meanwhile, the mark of every live hold of its run (the same `pid`, and the ticket's order key as its
+> ticket or hold by the id `status` shows; `quiet` refuses a hold whose command has ended
+> (`child_exited`) and one outside the budget (`need_mib` 0). `--off`
+> removes the mark and, for a ticket admitted meanwhile, the mark of every live hold of its run (the same `pid`, and the ticket's order key as its
 > `arrival_ns`). `status --json` gives every hold's and ticket's `quiet` and `no_stop`.
 
 ## 8. The admission critical section

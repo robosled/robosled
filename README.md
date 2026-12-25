@@ -304,7 +304,8 @@ macOS refuses to run a binary extracted from a downloaded archive, clear the att
 format it implements (8).
 
 **To uninstall:** `brew uninstall robosled` or remove `~/.local/bin/robosled`;
-`claude plugin uninstall robosled@robosled` and `codex plugin remove robosled@robosled`; then remove the
+`claude plugin uninstall robosled@robosled` and `claude plugin marketplace remove robosled`;
+`codex plugin remove robosled@robosled` and `codex plugin marketplace remove robosled`; then remove the
 state directory ([Configuration](#configuration)), `~/.config/robosled/`, the hook's
 `~/.local/state/robosled-claude-code/`, and on each pool peer the `pool/` directory in its state
 directory.
