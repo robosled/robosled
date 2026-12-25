@@ -149,7 +149,7 @@ pub fn wait<'e>(
             around.register(events);
             next_line = after(now, Duration::from_secs(line_s()));
         }
-        // `due` counts from the clock the step last read, before it waited for the section.
+        // `due` counts from the clock the step last read; the time since is taken off.
         let due = ticket.due().saturating_sub(gap(RealClock.now().mono, read));
         let pause = left.map_or(due, |l| l.min(due));
         if let Some(sig) = signal(events, pause) {

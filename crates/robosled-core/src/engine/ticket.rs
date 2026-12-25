@@ -68,7 +68,7 @@ pub struct Ticket<'e> {
     need_bump: bool,
     next_election: MonoNs,
     backoff: Duration,
-    /// The monotonic clock of the last step, from which `due` counts.
+    /// The last step's last reading of the monotonic clock, from which `due` counts.
     stepped: MonoNs,
     /// Why the last attempt, or the election that made none, left the ticket waiting, and the
     /// head's expected wait when the passing rule knew it.
@@ -258,9 +258,9 @@ impl<'e> Ticket<'e> {
         &self.name
     }
 
-    /// How long after the last step's clock the ticket next has work due: its next election or
-    /// head attempt, or its next refresh, whichever comes first; 0 before its first step and once
-    /// it left the queue.
+    /// How long after the last step's last clock reading the ticket next has work due: its next
+    /// election or head attempt, or its next refresh, whichever comes first; 0 before its first
+    /// step and once it left the queue.
     pub fn due(&self) -> Duration {
         if self.lock.is_none() {
             return Duration::ZERO;
@@ -297,15 +297,18 @@ impl<'e> Ticket<'e> {
         if !forced {
             // An invalid configuration or an unknown memory is the attempt's state error. A test
             // build's `ROBOSLED_TESTHOOK_HEADROOM_MIB` replaces the headroom and comes without
-            // `faults`, so the second reading below never runs under it.
+            // `faults`, so `repeated_sample` never reads a second time under it.
             let cfg = self.engine.config().map_err(Refusal::Strict)?;
             let (mut m, faults) = config::file::machine_sample().map_err(Refusal::Strict)?;
             let live = sec.live_holds().map_err(Refusal::Strict)?.0;
             let quiet = self.engine.store().marks(Entry::Quiet);
             let quiet = quiet.map_err(Refusal::Strict)?;
-            // Read after the holds, as the watch tick does: a run rewrites its hold without the
-            // section, and a sample later than the clock would read as not measured.
+            // From here on this reading times the whole attempt: the holds, the re-election, the
+            // level gate, the passing rule and the new hold's start. It is taken after the holds
+            // are listed, as the watch tick does: a run rewrites its hold without the section, and
+            // a sample later than the clock would read as not measured.
             snap.now = clock();
+            self.stepped = snap.now.mono;
             let now = snap.now.wall;
             let view = |h: &LiveHold| {
                 let marked = hold_id(&h.name).is_some_and(|id| quiet.contains(&id));
@@ -1236,6 +1239,23 @@ pub(crate) mod tests {
         let times: Vec<u64> = drive(&mut t, 0, 2_000).iter().map(|s| s.0).collect();
         assert_eq!(times, [0, 250, 750, 1_250, 1_750]);
         assert_eq!(waiting(step(&mut t, 2_000)), (1, WaitReason::Quiet));
+    }
+
+    /// `due` counts from the step's last reading of the clock, which `wait` takes the time since
+    /// off: the head, held back by a quiet job, elects 250 ms after the step began, so with the
+    /// holds listed 100 ms in it is due 150 ms later. Mutation: count from the section's entry, and
+    /// it is due 250 ms later.
+    #[test]
+    fn the_next_step_is_due_from_the_last_clock_read() {
+        let s = Scratch::new();
+        let e = engine(&s, "");
+        let _quiet = other_hold(&e, 128, true);
+        let mut t = enqueue(&e, 128, 0);
+        let mut reads = [at(0), at(0), at(100)].into_iter();
+        let stepped = t.step(&mut || reads.next().unwrap(), &mut Sampler::new());
+        let stepped = waiting(stepped.map_err(|r| r.text()));
+        assert_eq!(stepped, (1, WaitReason::Quiet));
+        assert_eq!(t.due(), Duration::from_millis(150));
     }
 
     /// While another client holds the section the head waits with the section busy, and an
