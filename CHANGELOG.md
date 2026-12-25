@@ -34,6 +34,8 @@ release could change anything, and this file says what it changed.
 - `robosled cancel` ends a run that was sent to another machine, there and here, and one that still asks the
   other machines. `robosled status` gives such runs an id, in the document as `sent[].id`. When the other
   machine does not confirm within 10 s, the run says that it may still be running there.
+- A cancel, Ctrl-C and other signals end a run at once while it is packed or sent to another machine; a signal
+  used to wait for the end of that step.
 
 ### Changed
 

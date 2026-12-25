@@ -7,6 +7,7 @@ use std::io::{self, BufRead, PipeWriter, Read, Seek, Write};
 use std::os::fd::AsFd;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::Thread;
 use std::time::{Duration, Instant, SystemTime};
@@ -449,33 +450,32 @@ pub fn go(
     };
     let mut bases = std::mem::take(&mut t.session.bases);
     bases.extend(t.staged.take());
-    let stop = AtomicBool::new(false);
-    // The lease is never silent at `go`: the thread beats at once and every 5 s on a borrowed
-    // descriptor, and the guard stops it when the build ends, however it ends.
-    let built = std::thread::scope(|scope| {
-        let beat = scope.spawn(|| beats(&stdin, &stop));
-        let _stop = StopBeat(&stop, beat.thread());
-        let dir = std::env::current_dir().ok()?;
-        let snap = snapshot(&dir, corner, t.env_files.as_deref()).ok()?;
-        let (pack, n) = pack(&dir, corner, &snap.commit, &bases).ok()?;
-        Some((snap, pack, n))
+    // Built and sent beside this loop, which a cancel or a signal so ends at once; `ssh` ends with the
+    // session, and a `git` still at work by itself. Whoever sets `last` first has the word on the
+    // last byte: a run cancelled before it never starts there.
+    let last = Arc::new(AtomicBool::new(false));
+    let (corner, sets, me) = (corner.to_owned(), last.clone(), std::thread::current());
+    let needed = t.env_files.take();
+    let work = std::thread::spawn(move || {
+        let sent = build_and_send(stdin, &corner, (&bases, needed.as_deref()), &sets);
+        me.unpark();
+        sent
     });
-    let Some((snap, mut pack, n)) = built.filter(|_| !cancelled()) else {
-        return back(true);
+    while !work.is_finished() {
+        if let Some(sig) = signal(events, Duration::ZERO) {
+            return Sent::Exit(ExitStatus::ChildSignal(sig));
+        }
+        if cancelled() && !last.swap(true, Ordering::AcqRel) {
+            return Sent::Cancelled;
+        }
+        std::thread::park_timeout(Duration::from_millis(100));
+    }
+    let (stdin, snap, n) = match work.join() {
+        Ok(Ok(sent)) => sent,
+        Ok(Err(here)) => return back(here),
+        Err(_) => return back(true),
     };
     let sent: Vec<String> = snap.env_files.keys().cloned().collect();
-    let files = match sent.is_empty() {
-        true => Vec::new(),
-        false => serde_json::to_vec(&snap.env_files).unwrap_or_default(),
-    };
-    let mut to = &stdin;
-    let written = set_nonblocking(stdin.as_fd(), false)
-        .and_then(|()| to.write_all(&go_line(&snap.commit, n, files.len())))
-        .and_then(|()| io::copy(&mut pack, &mut to))
-        .and_then(|_| to.write_all(&files));
-    if written.is_err() {
-        return back(false);
-    }
     let waited = now.saturating_sub(t.first_arrival.0);
     let waited = duration_text(Duration::from_nanos(u64::try_from(waited).unwrap_or(0)));
     let _ = io.err(&sent_line(&host, (&waited, &t.session.env), n));
@@ -551,6 +551,45 @@ pub fn go(
             }
         }
     }
+}
+
+/// Builds the snapshot and its pack against `bases` and writes `go`, the pack and the `.env` files
+/// `needed` to `stdin`, the last byte only when it sets `last` itself: `stdin`, the snapshot and the pack's length, or whether it
+/// failed here, not on the way.
+fn build_and_send(
+    stdin: PipeWriter,
+    corner: &Path,
+    (bases, needed): (&[String], Option<&[String]>),
+    last: &AtomicBool,
+) -> Result<(PipeWriter, Snapshot, u64), bool> {
+    let stop = AtomicBool::new(false);
+    // The lease is never silent at `go`: the thread beats at once and every 5 s on a borrowed
+    // descriptor, and the guard stops it when the build ends, however it ends.
+    let (snap, pack, n) = std::thread::scope(|scope| {
+        let beat = scope.spawn(|| beats(&stdin, &stop));
+        let _stop = StopBeat(&stop, beat.thread());
+        let dir = std::env::current_dir().ok()?;
+        let snap = snapshot(&dir, corner, needed).ok()?;
+        let (pack, n) = pack(&dir, corner, &snap.commit, bases).ok()?;
+        Some((snap, pack, n))
+    })
+    .ok_or(true)?;
+    let files = match snap.env_files.is_empty() {
+        true => Vec::new(),
+        false => serde_json::to_vec(&snap.env_files).map_err(|_| true)?,
+    };
+    let line = go_line(&snap.commit, n, files.len());
+    let but_one = (line.len() + files.len()) as u64 + n - 1;
+    let mut all = line.chain(pack).chain(&files[..]);
+    let mut to = &stdin;
+    set_nonblocking(stdin.as_fd(), false)
+        .and_then(|()| io::copy(&mut all.by_ref().take(but_one), &mut to))
+        .map_err(|_| false)?;
+    if last.swap(true, Ordering::AcqRel) {
+        return Err(false);
+    }
+    io::copy(&mut all, &mut to).map_err(|_| false)?;
+    Ok((stdin, snap, n))
 }
 
 /// The file `corner/away/<id>` of a run sent, locked while it lives, removed when it is dropped; a
