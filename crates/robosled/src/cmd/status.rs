@@ -168,10 +168,10 @@ fn text(v: &View) -> String {
     out.extend(s.sent.iter().map(|r| {
         let label = label_text(r.label.as_bytes());
         let ago = duration_text(since(now, WallNs(r.since_ns)));
-        let host = escaped(&r.host);
+        let (host, id) = (escaped(&r.host), escaped(&r.id));
         match r.asking {
-            true => format!("cannot run here: asking {host} to run {label} ({ago})"),
-            false => format!("sent: {label} to {host} ({ago})"),
+            true => format!("cannot run here: asking {host} to run {label} ({ago}) {id}"),
+            false => format!("sent: {label} to {host} ({ago}) {id}"),
         }
     }));
     match &v.docker {

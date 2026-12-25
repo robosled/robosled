@@ -12,7 +12,7 @@ use robosled_core::engine::report::Snapshot;
 use robosled_core::engine::ticket::{Step, Ticket, Waiting};
 use robosled_core::engine::tunables::line_s;
 use robosled_core::memsample::Sampler;
-use robosled_core::spec::{MonoNs, Request, WallNs};
+use robosled_core::spec::{MonoNs, Request, TicketId, WallNs};
 use robosled_core::wire::names::TicketName;
 use robosled_sys::event::{Event, EventLoop};
 
@@ -45,6 +45,8 @@ pub enum Waited<'e> {
 
 /// A run a peer took: what `go` needs once the pool is gone.
 pub struct Taken {
+    /// The run's id while it is away.
+    pub id: TicketId,
     pub host: String,
     /// Moved out of the pool, which closes every other session.
     pub session: Session,

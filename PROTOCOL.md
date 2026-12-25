@@ -1302,8 +1302,8 @@ requested; that is not an error. On finding it, the owner closes its ticket desc
 is dead at once), removes the ticket, the cancel request, and its order override, start request and marks, if any, in its next section if it can enter one
 (bumping `gen`, section 7.8), and stops: the CLI exits with the refusal code.
 
-> **Implementation note.** The CLI checks `queue/` first and refuses, with a diagnostic that no
-> such ticket is waiting, when there is none.
+> **Implementation note.** The CLI checks `queue/` first, then the runs sent to a peer or asking them
+> (section 25.6), and refuses, with a diagnostic that no such ticket is waiting, when there is none.
 
 ### 13.2 Withdrawal
 
@@ -2517,6 +2517,13 @@ group in `pgid`, and SIGKILL to both 5 s later, the group whether or not its lea
 after `go` has its group ended the same way. After `go`, a home that is stopped, asleep or blocked
 for 30 s on output its caller does not read loses its run so.
 
+A run sent, from the grant on, or asking away has a file in the home's `pool/away/`, named by the id of the
+ticket it had, or by one of the same form (section 7.1). `robosled cancel` renames that file to `<id>.cancel`;
+the run looks for it each second. Asking, or before the pack's last byte, it closes its sessions. After that byte it closes the
+session's stdin, which ends the lease, and waits up to 10 s for the peer's trailer; without one it says that
+the peer did not confirm. It then exits as a cancelled waiting run does (section 13.1) and never waits again; a command
+that has ended meanwhile keeps its own exit.
+
 ### 25.7 Staging and `prepare`
 
 The likely taker is the peer whose proxy waits with the smallest `exp_s` (unknown last, ties by
@@ -2562,7 +2569,7 @@ pool/ws/<repo>/<class>-<n>.lock, .tmp/, .stamp
 pool/run/<id>/                a session's: .lock, held while it lives; pgid, verdict, prepare,
                               key, stamp, prepare-failed
 pool/out/                     the home's index copies and unlinked packs
-pool/away/<pid>-<seq>         the home's runs sent and not back, each locked while it lives
+pool/away/<id>[.cancel]       the home's runs sent and not back or asking, each locked while it lives
 ```
 
 A session takes, of the class's free workspaces, the lowest-numbered of the first kind there is:

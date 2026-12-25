@@ -174,7 +174,7 @@ commands:
   run      run a command inside the budget
   setup    print, and with --apply run, what installs the hook for the coding agents found
   status   show the budget, its holders and its queue
-  cancel   cancel a waiting request
+  cancel   cancel a waiting request, or a run sent to another machine
   start    start a waiting request now, out of turn
   move     change a waiting request's place in the queue
   quiet    let no other job start while this one runs

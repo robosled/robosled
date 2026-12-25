@@ -16,7 +16,7 @@ use robosled_core::engine::report::Snapshot;
 use robosled_core::engine::ticket::Waiting;
 use robosled_core::engine::tunables::backoff_s;
 use robosled_core::needs::Where;
-use robosled_core::spec::{PoolName, WallNs};
+use robosled_core::spec::{PoolName, TicketId, WallNs};
 use robosled_core::wire::names::TicketName;
 use robosled_sys::event::EventLoop;
 use robosled_sys::signal::SIGKILL;
@@ -351,6 +351,8 @@ pub struct Pool<'a> {
     /// Stage children started since the loop last watched them.
     fresh_stages: Vec<i32>,
     first_arrival: Option<WallNs>,
+    /// The run's ticket's, or its own while it asks without one.
+    id: Option<TicketId>,
     /// The run's expected wait here, from its last step.
     w_here: Option<Duration>,
     /// The label's typical run time here.
@@ -439,6 +441,7 @@ impl<'a> Pool<'a> {
             staging: Vec::new(),
             fresh_stages: Vec::new(),
             first_arrival: None,
+            id: None,
             w_here: None,
             d_here: Some(asked.request.typical_s).filter(|&s| s > 0),
             again: BTreeMap::new(),
@@ -679,6 +682,7 @@ impl Around for Pool<'_> {
         // A ticket's order key is its arrival.
         let arrival = i64::try_from(name.id.order_key).unwrap_or(i64::MAX);
         self.first_arrival.get_or_insert(WallNs(arrival));
+        self.id = Some(name.id);
     }
 
     /// `wait` drops `Readable` events, which only wake it, so every session is served here.
@@ -711,7 +715,7 @@ impl Around for Pool<'_> {
     /// adversary, races; anchor, this single-threaded wait, which returns the one taken run, withdraws
     /// its ticket before `go` is written, and drops every other session with the pool.
     fn taken(&mut self) -> Option<Taken> {
-        let first_arrival = self.first_arrival?;
+        let (first_arrival, id) = (self.first_arrival?, self.id?);
         let now = Instant::now();
         let asks = self.sessions.iter().map(|(n, s)| (n.clone(), self.ask(s)));
         let asks: Vec<_> = asks.filter_map(|(n, a)| Some((n, a?))).collect();
@@ -746,6 +750,7 @@ impl Around for Pool<'_> {
         // The commit a stage shipped there, once its child ended with 0.
         let staged = self.kept.staged.get(&host).cloned().flatten();
         Some(Taken {
+            id,
             host,
             session,
             first_arrival,

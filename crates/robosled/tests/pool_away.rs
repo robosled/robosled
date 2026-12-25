@@ -238,3 +238,24 @@ fn a_run_away_is_seen_and_ends() {
     refused(&h, &[], &ran, "alpha: withdrawn: cancelled");
     logged("refused");
 }
+
+/// A run that asks the other machines is cancelled by the id `status` shows: it ends as a waiting
+/// one does, and its session with it. Mutation: do not look for the cancel while asking.
+#[test]
+fn cancel_ends_an_asking_run() {
+    let (h, ran) = failing("away-cancel", ALPHA);
+    h.set("alpha", "answer", &format!("{OFFER}\n{QUEUED}"));
+    let run = h.wait("t", &["--", "touch", &ran]);
+    h.first("alpha", "said");
+    let robosled = |args: &[&str]| h.s.command().args(args).output().unwrap();
+    let doc = robosled(&["status", "--json"]).stdout;
+    let doc: serde_json::Value = serde_json::from_slice(&doc).unwrap();
+    let id = doc["sent"][0]["id"].as_str().unwrap();
+    assert!(robosled(&["cancel", "--", id]).status.success());
+    assert_eq!(run.exited(BOUND), Some(75), "{}", run.stderr());
+    assert!(
+        run.stderr()
+            .ends_with("\nrobosled: the request was cancelled\n")
+    );
+    assert!(h.ended("alpha", 0) && h.gos() == 0);
+}

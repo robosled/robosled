@@ -23,6 +23,9 @@ release could change anything, and this file says what it changed.
   this machine checks them too. A run that may go to another machine and fails a check here goes there
   at once, or is refused with a line that says what is missing where
   ([`PROTOCOL.md` section 25.1](PROTOCOL.md#251-offers)).
+- `robosled cancel` ends a run that was sent to another machine, there and here, and one that still asks the
+  other machines. `robosled status` gives such runs an id, in the document as `sent[].id`. When the other
+  machine does not confirm within 10 s, the run says that it may still be running there.
 
 ### Changed
 
