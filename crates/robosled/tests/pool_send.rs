@@ -459,3 +459,120 @@ fn stats_does_not_count_sent() {
     until("the peer's run log", || !none(&peer));
     assert!(none(&h.s));
 }
+
+/// An invented secret.
+const SECRET: &str = "invented-7f3a91";
+
+/// A home whose label `t` needs two `.env` files, which `alpha` may get, one of them ignored, and
+/// whose `prepare` fails when it sees one; and the peer.
+fn with_env_files(name: &str) -> (Home, Scratch) {
+    let needs = "where = \"anywhere\"\nenv_files = [\".env.test\", \"web/.env\", \".env.none\"]\n\
+                 prepare = \"! ls .env.test && ! ls web/.env\"\n";
+    let (h, peer) = sent(name, &format!("[needs.\"t\"]\n{needs}"), "");
+    let config = ALPHA.replacen('\n', "\nenv_files_to = [\"alpha\"]\n", 1);
+    std::fs::write(h.s.state().join("config.toml"), config + ROOM).unwrap();
+    std::fs::create_dir(h.repo().join("web")).unwrap();
+    for (file, body) in [
+        (".gitignore", "web/.env\nout/\n"),
+        ("web/a", ""),
+        (".env.test", SECRET),
+        ("web/.env", SECRET),
+    ] {
+        std::fs::write(h.repo().join(file), body).unwrap();
+    }
+    (h, peer)
+}
+
+/// The files under `dir`, but for locks and stamps, and those of them that hold the secret.
+fn files(dir: &std::path::Path) -> (Vec<String>, Vec<String>) {
+    let (mut all, mut secret) = (Vec::new(), Vec::new());
+    let mut dirs = vec![dir.to_owned()];
+    while let Some(dir) = dirs.pop() {
+        for path in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = path.path();
+            let name = path.display().to_string();
+            if path.is_dir() {
+                dirs.push(path);
+                continue;
+            }
+            let bytes = std::fs::read(&path).unwrap_or_default();
+            if bytes.windows(SECRET.len()).any(|w| w == SECRET.as_bytes()) {
+                secret.push(name.clone());
+            }
+            if !name.ends_with(".lock") && !name.ends_with(".stamp") {
+                all.push(name);
+            }
+        }
+    }
+    (all, secret)
+}
+
+/// Fails when the secret is in a file of either state directory or in what `run` said, or when the
+/// peer still has a file of a workspace or of a run.
+fn leaves_nothing(h: &Home, peer: &Scratch, run: &home::Run) {
+    let none = Vec::<String>::new();
+    for state in [h.s.state(), peer.state()] {
+        assert_eq!(files(&state).1, none, "{}", run.stderr());
+    }
+    for dir in ["pool/ws", "pool/run"] {
+        assert_eq!(files(&peer.state().join(dir)).0, none);
+    }
+    assert!(![run.stderr(), stdout(run)].concat().contains(SECRET));
+}
+
+/// The command there finds the named files, for the owner only, and `prepare` does not. Whatever ends
+/// the run, the values are gone there after it, what a build made of them included, and they are in
+/// no output, offer, record or argument. A file that is not here is not made up. Mutations: put the
+/// files in the tree before `prepare`; make them with the usual mode; delete the files alone, and the
+/// build's copy stays; leave the workspace when the run is lost.
+#[test]
+fn env_files_reach_the_command_and_go() {
+    let (h, peer) = with_env_files("send-env");
+    let script = "ls -l .env.test web/.env | cut -c1-10 > \"$0\"; cat .env.test web/.env >> \"$0\"
+        ls .env.none; mkdir out; cp .env.test out/built
+        echo; ps -axo args | grep -cFf .env.test; exit 3";
+    let run = shell(&h, script, "got");
+    assert_eq!(run.exited(BOUND), Some(3), "{}", run.stderr());
+    let got = std::fs::read_to_string(h.marker("got").0).unwrap();
+    assert_eq!(got, format!("-rw-------\n-rw-------\n{SECRET}{SECRET}"));
+    assert!(stdout(&run).ends_with("\n0\n"), "{}", stdout(&run));
+    let session = read(&h, 0);
+    assert!(!session.split("\ngo ").next().unwrap().contains(SECRET));
+    leaves_nothing(&h, &peer, &run);
+
+    let held = "echo started; mkdir out; cp .env.test out/built; sleep 60";
+    for (sig, code) in [("-INT", 130), ("-KILL", 69)] {
+        let run = shell(&h, held, "x");
+        until("started", || stdout(&run).starts_with("started"));
+        let pid = match sig {
+            "-INT" => run.child.borrow().id(),
+            _ => u32::try_from(peer.hold_of("t").unwrap().1.pid.get()).unwrap(),
+        };
+        assert!(kill(sig, &pid.to_string()));
+        assert_eq!(run.exited(BOUND), Some(code), "{}", run.stderr());
+        // After the signal here the peer ends the group in 5 s, with nobody to tell.
+        let over = || files(&peer.state().join("pool/run")).0.is_empty();
+        within(Duration::from_secs(9), "the session's end there", over);
+        leaves_nothing(&h, &peer, &run);
+    }
+}
+
+/// `pool-serve` killed mid-run, as by a crash of its machine, leaves the files there; the next session,
+/// for a label without any, deletes them before its command starts. Mutation: delete them only when
+/// the workspace is taken again.
+#[test]
+fn next_session_deletes_env_files_after_a_crash() {
+    let (h, peer) = with_env_files("send-env-crash");
+    let run = shell(&h, "echo started; sleep 3", "x");
+    until("started", || stdout(&run).starts_with("started"));
+    assert!(kill("-KILL", &h.record("alpha", 0, "serve")));
+    assert_eq!(run.exited(BOUND), Some(69), "{}", run.stderr());
+    let left = || files(&peer.state().join("pool")).1.len();
+    assert!(left() > 0);
+    let needs = ANYWHERE.to_owned() + "env_files = []\n";
+    std::fs::write(h.s.state().join("needs.toml"), needs).unwrap();
+    let next = shell(&h, "echo started; sleep 2", "x");
+    until("the next command", || stdout(&next).starts_with("started"));
+    assert_eq!(left(), 0);
+    assert_eq!(next.exited(BOUND), Some(0), "{}", next.stderr());
+}

@@ -317,3 +317,58 @@ fn granted_session_leaves_the_pool() {
     let (first, second) = (left(0), left(1));
     assert!(second + 2 <= first, "{first} {second}");
 }
+
+/// A run that needs `.env` files is offered only to a machine that may get them, and the offer has
+/// neither name nor value; without such a machine nobody is asked. Mutation: offer it to all.
+#[test]
+fn env_files_go_only_where_allowed() {
+    let needs = format!("{ANYWHERE}env_files = [\".env.test\"]\n");
+    for (to, asked) in [("env_files_to = [\"beta\"]", 1), ("", 0)] {
+        let config = POOL.replacen('\n', &format!("\n{to}\n"), 1);
+        let h = Home::new(&format!("env-allowed-{asked}"), &config, &needs, true);
+        std::fs::write(h.repo().join(".env.test"), "invented-7f3a91").unwrap();
+        let run = h.wait("t", &[]);
+        let err = settled(&run, 1);
+        let sessions = (h.sessions(Some("alpha")), h.sessions(Some("beta")));
+        assert_eq!(sessions, (0, asked), "{err}");
+        let request = h.record("beta", 0, "req");
+        assert!(!request.contains(".env.test") && !request.contains("invented"));
+    }
+}
+
+/// A named file that is a link, behind one, a pipe, too large or no text keeps the run here, with a
+/// line that names it and not what is in it. Mutations: follow a link; open a pipe, and the run hangs.
+#[test]
+fn odd_env_files_stay() {
+    let make = [
+        ("ln -s ../secret .env", "is behind a symbolic link"),
+        ("ln -s .. web", "is behind a symbolic link"),
+        ("mkfifo .env", "is not a file that can be read"),
+        ("mkdir .env", "is not a file that can be read"),
+        (
+            "head -c 65537 /dev/zero > .env",
+            "is too large (64 KiB in all)",
+        ),
+        ("printf 'a\\377' > .env", "is not a file of UTF-8 text"),
+    ];
+    for (i, (make, why)) in make.into_iter().enumerate() {
+        let name = if make.ends_with("web") {
+            "web/repo/.env"
+        } else {
+            ".env"
+        };
+        let config = ALPHA.replacen('\n', "\nenv_files_to = [\"alpha\"]\n", 1);
+        let needs = format!("{ANYWHERE}env_files = [\"{name}\"]\n");
+        let h = Home::new(&format!("env-odd-{i}"), &config, &needs, true);
+        let mut sh = std::process::Command::new("/bin/sh");
+        let sh = sh.args(["-c", make]).current_dir(h.repo()).status();
+        assert!(sh.unwrap().success());
+        let run = h.wait("t", &[]);
+        let err = settled(&run, 1);
+        let line = format!("robosled: this run stays here: {name} {why}\n");
+        assert!(
+            err.contains(&line) && h.sessions(None) == 0,
+            "{make}: {err}"
+        );
+    }
+}
