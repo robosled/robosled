@@ -212,6 +212,24 @@ fn requeue_keeps_first_arrival() {
     assert_eq!((h.sessions(Some("alpha")), h.gos()), (1, 1));
 }
 
+/// A machine that does not say that it ended a cancelled run: the run ends here after 10 s, and says
+/// so. Mutation: end it here as if the machine had.
+#[test]
+fn unconfirmed_cancel_is_said() {
+    let h = Home::new("unconfirmed", ALPHA, ANYWHERE, true);
+    h.set("alpha", "answer", &format!("{OFFER}\n{READY}"));
+    h.set("alpha", "hold", "60");
+    let run = h.wait("t", &[]);
+    until("the send", || run.stderr().contains("sent to alpha"));
+    let away = std::fs::read_dir(h.s.state().join("pool/away")).unwrap();
+    let id = away.last().unwrap().unwrap().file_name();
+    let out = h.s.command().arg("cancel").arg(id).output().unwrap();
+    assert!(out.status.success());
+    assert_eq!(run.exited(BOUND), Some(75), "{}", run.stderr());
+    let line = "robosled: alpha did not confirm the cancel; it may still be running there";
+    assert!(run.stderr().contains(line), "{}", run.stderr());
+}
+
 /// A forced start there, 1 s after the run's arrival here, is granted without the confirm test.
 #[test]
 fn forced_ready_skips_test() {

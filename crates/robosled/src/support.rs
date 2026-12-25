@@ -626,7 +626,7 @@ observe mode switched by hand until switched back, the configuration says enforc
 75 cancel: robosled: cancel refused: robosled state error: /s/queue is a symlink
 75 cancel: robosled: cancel refused: rename /s/cancel/x: no space left on device
 75 move: robosled: move refused: write /s/order/x: no space left on device
-75 quiet: robosled: quiet refused: read /s/holds/x: input/output error
+75 quiet: robosled: quiet refused: EIO
 75 cancel: robosled: cancel refused: the admission section stayed held for 1s; no cancel request was published
 75 quiet --off: robosled: quiet --off refused: the admission section stayed held for 1s; nothing was changed
 75 watch: robosled: watch refused: the admission section stayed held for 1s; the mode was not changed
@@ -793,6 +793,8 @@ MOVE_USAGE
         let (hold, id, id2) = (hold_id(&h()).unwrap().format(), id.format(), id2.format());
         let lines = lines
             .replace(MOVE_USAGE, "MOVE_USAGE")
+            // Each C library has its own words for this one.
+            .replace(&failed(Op::Read, "/s/holds/x", 5).text(), "EIO")
             .replace(&hold, "HOLD");
         let lines = lines.replace(&id2, "ID2").replace(&id, "ID");
         assert_eq!(lines, REFUSALS);

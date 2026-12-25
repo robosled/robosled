@@ -5,10 +5,11 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use robosled_core::engine::errors::Refusal;
 use robosled_core::engine::report::SentRun;
 use robosled_core::engine::tunables::line_s;
 use robosled_core::needs::is_check;
-use robosled_core::spec::WallNs;
+use robosled_core::spec::{Pid, TicketId, WallNs};
 use robosled_sys::event::EventLoop;
 
 use super::super::offer::lacks;
@@ -78,9 +79,15 @@ impl Pool<'_> {
         self.w_here = Some(Duration::MAX);
         self.first_arrival = arrival.or(Some(now));
         let names: Vec<_> = (self.hosts.iter().map(|(n, _)| n.as_str().to_owned())).collect();
-        let _seen = Away::publish(
+        self.id = Pid::new(std::process::id().into()).map(|pid| TicketId {
+            order_key: u64::try_from(now.0).unwrap_or(0),
+            pid,
+            seq: 0,
+        });
+        let seen = Away::publish(
             corner,
             &SentRun {
+                id: self.id.as_ref().map_or_else(String::new, TicketId::format),
                 label: self.offer.label.clone(),
                 host: names.join(", "),
                 since_ns: now.0,
@@ -145,6 +152,9 @@ impl Pool<'_> {
             if leaves && now >= next_line {
                 say(lacks, &format!("asking {}", left.join(", ")), io);
                 next_line = now + Duration::from_secs(line_s());
+            }
+            if seen.as_ref().is_some_and(Away::cancelled) {
+                return Waited::Refused(Refusal::Cancelled);
             }
             if let Some(mut taken) = self.taken() {
                 taken.ask.w_here = None;

@@ -183,8 +183,9 @@ A run that cannot run here ([`PROTOCOL.md` section 25.1](../PROTOCOL.md#251-offe
 has no `enqueue`: its wait is the `interrupted`, `refused` or `sent` line alone, with `last_reason` `away`.
 
 `returned` follows a `sent` that ended there: `host`; `took_s`, the seconds from the grant to the end, sending
-included; `end`, `exit` for a command that ran to its end, `signal` for a run a signal ended here, `lost` for one
-whose machine or `prepare` failed; and `exit`, the exit code of the run here, absent for one that went back in the queue. Only an `exit` says how long the command takes.
+included; `end`, `exit` for a command that ran to its end, `signal` for a run a signal ended here, `cancelled` for a run
+`robosled cancel` ended, `lost` for one whose machine or `prepare` failed; and `exit`, the exit code of the run here, absent for
+one that went back in the queue. Only an `exit` says how long the command takes.
 
 `declined` is written while the run waits, each time a machine has room and the comparison keeps the run here: `host`,
 `w_s`, `ship_s`, `typical_here_s` and `typical_there_s` as on `sent`, and `waited_s`, the time since the first

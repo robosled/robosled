@@ -203,12 +203,13 @@ signal, and refuses (exit 75) when it cannot read it.
 
 ## `sent[]`
 
-A run is listed from the last byte of what it sent until it returns, whatever ends it there. One that
+A run is listed from when a machine took it, its files still to be sent, until it returns, whatever ends it there. One that
 cannot run here ([`PROTOCOL.md` section 25.1](../PROTOCOL.md#251-offers)) is listed before that too,
 while it asks the other machines.
 
 | key | type | meaning |
 |---|---|---|
+| `id` | string | what `robosled cancel` takes: the id of the ticket it had here, or one of the same form |
 | `label` | string | its label |
 | `host` | string | the machine it went to, by its name in `[pool.hosts]`; while `asking`, all it asks, with `, ` between them |
 | `since_ns` | int | when it was sent, or began to ask |

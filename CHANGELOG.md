@@ -10,6 +10,9 @@ release could change anything, and this file says what it changed.
 
 ### Added
 
+- `robosled cancel` ends a run that was sent to another machine of the pool, there and here, and one that
+  still asks the other machines. `robosled status` gives such runs an id, in the document as `sent[].id`.
+  When the other machine does not confirm within 10 s, the run says that it may still be running there.
 - `needs` in `needs.toml` takes commands that must succeed (`docker info`) beside programs' names, and
   this machine checks them too. A run that may go to another machine and fails a check here goes there
   at once, or is refused with a line that says what is missing where
@@ -53,6 +56,8 @@ release could change anything, and this file says what it changed.
 
 ### Fixed
 
+- Ctrl-C and other signals end a run at once while it is packed or sent to another machine. They used to
+  wait for the end of that step.
 - `robosled setup --apply` no longer stops at an agent that refuses the plugin it already has, which kept
   the next agent from the hook. The undo lines, and the README's, remove the marketplace too.
 - `robosled quiet` refuses a job whose command has ended and a run outside the budget. A mark on one

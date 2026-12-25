@@ -89,19 +89,20 @@ pub enum Op {
 
 impl Op {
     /// This operation on `path`, failed for `why`, said as a system error: `open <path>: permission
-    /// denied`, the system's reason lower-cased, without its number.
+    /// denied`, the system's reason without its number, its first letter lower-cased unless it
+    /// starts an abbreviation (musl's `I/O error`).
     pub fn at(self, path: &Path, why: impl Display) -> StateError {
         let text = why.to_string();
         let reason = text
             .rsplit_once(" (os error ")
             .map_or(text.as_str(), |(r, _)| r);
-        let mut chars = reason.chars();
-        let first = chars.next().map(|c| c.to_lowercase().to_string());
-        let (path, detail) = (
-            path.as_os_str().as_bytes().to_vec(),
-            first.unwrap_or_default(),
-        );
-        let detail = detail + chars.as_str();
+        let mut detail = reason.to_owned();
+        if let Some(first) = detail.get_mut(..1)
+            && reason.chars().nth(1).is_some_and(char::is_lowercase)
+        {
+            first.make_ascii_lowercase();
+        }
+        let path = path.as_os_str().as_bytes().to_vec();
         StateError::Io {
             op: self,
             path,
@@ -202,6 +203,22 @@ fn shown(path: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The system's reason is lower-cased, but not an abbreviation, which is how musl starts its
+    /// words for `EIO`; the number goes. Mutation: always lower the first letter (`i/O error`).
+    #[test]
+    fn a_reason_is_lower_cased_unless_it_is_an_abbreviation() {
+        for (why, want) in [
+            (
+                "Input/output error (os error 5)",
+                "read /s: input/output error",
+            ),
+            ("I/O error (os error 5)", "read /s: I/O error"),
+            ("\u{c9}chec", "read /s: \u{c9}chec"),
+        ] {
+            assert_eq!(Op::Read.at(Path::new("/s"), why).text(), want);
+        }
+    }
 
     /// A path is escaped as Go's `strconv.Quote` without the quotes, except a quote, which stays
     /// raw, and the C escapes `\a \b \f \v`, written as `\xNN`. Mutation: escape with

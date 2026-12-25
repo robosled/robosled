@@ -442,6 +442,111 @@ fn sigint_ends_remote_group() {
     within(Duration::from_secs(7), "the group's end", gone);
 }
 
+/// `cancel` by the id that `status` shows ends a repeatable run here, as it ends a waiting one, and
+/// its group there, and the run does not come back; one that is still being packed is not sent, and
+/// one whose machine is lost does not wait for its copy there. Mutations: do not close the session's
+/// stdin; put a cancelled run back in the queue; look for the cancel only once the run is sent; wait
+/// for the copy to its end.
+#[test]
+fn cancel_ends_a_sent_run() {
+    let (h, _peer) = sent("send-cancel", ANYWHERE, "");
+    let run = shell(&h, "sleep 60 & echo $$ $! >> \"$0\"; wait", "pids");
+    let pids = || std::fs::read_to_string(h.marker("pids").0).unwrap_or_default();
+    until("the command's pids", || pids().contains(' '));
+    cancel(&h, &run);
+    assert!(
+        !run.stderr().contains("did not confirm"),
+        "{}",
+        run.stderr()
+    );
+    let gone = || pids().split_whitespace().all(|p| !kill("-0", p));
+    within(Duration::from_secs(1), "the group's end", gone);
+    assert_eq!(pids().lines().count(), 1);
+
+    // The same tree would be the same commit, which the peer has: no pack, and nothing slow.
+    std::fs::write(h.repo().join("new"), "").unwrap();
+    slow_git(&h, "sleep 3");
+    let run = shell(&h, "echo >> \"$0\"", "ran");
+    until("the pack", || shown(&h).1[0]["id"].is_string());
+    cancel(&h, &run);
+    assert_eq!((h.marker("ran").1, gos(&h)), (0, 1));
+
+    let run = h.wait(
+        "t",
+        &[&OLD[..], &["--", "/bin/sh", "-c", "echo started; sleep 2"]].concat(),
+    );
+    until("started", || stdout(&run).starts_with("started"));
+    let n = h.sessions(Some("alpha")) - 1;
+    assert!(kill("-KILL", &h.record("alpha", n, "serve")));
+    until("the wait", || {
+        run.stderr().contains("; waiting 40 s for its copy")
+    });
+    cancel(&h, &run);
+    let line = "\nrobosled: alpha did not confirm the cancel; it may still be running there";
+    assert!(run.stderr().contains(line), "{}", run.stderr());
+}
+
+/// A cancel or a signal ends a run at once while it is packed, and a cancel while its pack is on the
+/// way to a machine that takes no more of it; the command never starts there. Mutations: look for
+/// the cancel, or read the signals, only once the pack is sent.
+#[test]
+fn nothing_waits_for_the_pack() {
+    let (h, _peer) = sent("send-cancel-slow", ANYWHERE, "");
+    slow_git(&h, "touch 'ATpacking'; sleep 20");
+    let packing = h.s.0.join("packing");
+    for signal in [true, false] {
+        let run = shell(&h, "echo >> \"$0\"", "ran");
+        until("the pack", || packing.exists());
+        let began = std::time::Instant::now();
+        if signal {
+            assert!(kill("-INT", &run.child.borrow().id().to_string()));
+            assert_eq!(run.exited(BOUND), Some(130), "{}", run.stderr());
+        } else {
+            cancel(&h, &run);
+        }
+        assert!(began.elapsed() < Duration::from_secs(5), "{began:?}");
+        std::fs::remove_file(&packing).unwrap();
+    }
+
+    slow_git(&h, "touch 'ATpacking'; sleep 2");
+    // What does not compress fills each pipe on the way.
+    let mut big = vec![0; 3_000_000];
+    let mut random = std::fs::File::open("/dev/urandom").unwrap();
+    std::io::Read::read_exact(&mut random, &mut big).unwrap();
+    std::fs::write(h.repo().join("big"), big).unwrap();
+    let run = shell(&h, "echo >> \"$0\"", "ran");
+    until("the pack", || packing.exists());
+    let n = h.sessions(Some("alpha")) - 1;
+    let serve = h.record("alpha", n, "serve");
+    assert!(kill("-STOP", &serve));
+    let sent = || {
+        let file = h.shim.join(format!("alpha.{n}.stdin"));
+        std::fs::metadata(file).map_or(0, |m| m.len())
+    };
+    until("the pack on its way", || sent() > 50_000);
+    let began = std::time::Instant::now();
+    cancel(&h, &run);
+    assert!(began.elapsed() < Duration::from_secs(5), "{began:?}");
+    // It may be gone: a stopped group whose parent ends gets SIGHUP.
+    kill("-CONT", &serve);
+    until("the session's end there", || !kill("-0", &serve));
+    assert!(sent() < 3_000_000);
+    assert_eq!(h.marker("ran").1, 0);
+}
+
+/// Cancels the one sent run, `run`, which then ends as a waiting run does.
+fn cancel(h: &Home, run: &home::Run) {
+    let id = shown(h).1[0]["id"].as_str().unwrap().to_owned();
+    let out = h.s.command().args(["cancel", "--", &id]).output().unwrap();
+    let said = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(out.status.success(), "{said}");
+    assert_eq!(run.exited(BOUND), Some(75), "{}", run.stderr());
+    let line = "\nrobosled: the request was cancelled\n";
+    assert!(run.stderr().ends_with(line), "{}", run.stderr());
+    let away = std::fs::read_dir(h.s.state().join("pool/away")).unwrap();
+    assert_eq!((away.count(), h.tickets().len()), (0, 0));
+}
+
 /// The sent run stopped while the peer's wall clock moves 31 s, then continued: 69 and the lease's
 /// line.
 #[test]
@@ -648,11 +753,13 @@ fn status_lists_sent_while_running() {
     until("started", || stdout(&run).starts_with("started"));
     let (text, sent) = shown(&h);
     let line = text.lines().find(|l| l.starts_with("sent: "));
-    assert!(line.is_some_and(|l| l.starts_with("sent: t to alpha (") && l.ends_with("s)")));
+    assert!(line.is_some_and(|l| l.starts_with("sent: t to alpha (")));
     let now = i64::try_from(std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos()).unwrap();
     let since = sent[0]["since_ns"].as_i64().unwrap_or(0);
     assert!(now - 60_000_000_000 < since && since <= now, "{sent}");
-    let want = serde_json::json!([{"label": "t", "host": "alpha", "since_ns": since}]);
+    let id = sent[0]["id"].as_str().unwrap_or("");
+    assert!(line.is_some_and(|l| l.ends_with(id)), "{line:?}");
+    let want = serde_json::json!([{"id": id, "label": "t", "host": "alpha", "since_ns": since}]);
     assert_eq!(sent, want);
     assert_eq!(run.finish(), 0, "{}", run.stderr());
     let (text, sent) = shown(&h);

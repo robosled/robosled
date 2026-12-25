@@ -322,7 +322,7 @@ robosled status --docker   # also Docker Desktop's VM and each running container
 robosled stats             # per label, what its need is learned from
 robosled report            # the last 7 days: runs, waits, memory stops, heaviest labels
 robosled doctor            # state directory, filesystem, permissions, format, readings
-robosled cancel <ticket-id>   # withdraw a waiting request; or --label L
+robosled cancel <ticket-id>   # withdraw a waiting request, or end a sent one; or --label L
 robosled start <ticket-id>    # start a waiting job now, out of turn
 robosled move <ticket-id> --first   # or --last, --before <id>, --after <id>
 robosled quiet <id>           # while this job runs, no other job starts; --off removes the mark

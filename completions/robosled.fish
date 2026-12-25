@@ -6,7 +6,7 @@ end
 
 complete -c robosled -n __fish_use_subcommand -f -a run -d 'run a command inside the budget'
 complete -c robosled -n __fish_use_subcommand -f -a status -d 'show the budget, its holders and its queue'
-complete -c robosled -n __fish_use_subcommand -f -a cancel -d 'cancel a waiting request'
+complete -c robosled -n __fish_use_subcommand -f -a cancel -d 'cancel a waiting request, or a run sent to another machine'
 complete -c robosled -n __fish_use_subcommand -f -a start -d 'start a waiting request now, out of turn'
 complete -c robosled -n __fish_use_subcommand -f -a move -d 'change the place of a waiting request in the queue'
 complete -c robosled -n __fish_use_subcommand -f -a quiet -d 'let no other job start while this one runs'
