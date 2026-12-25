@@ -41,6 +41,11 @@ like any command you type: the hook only refuses, it never approves anything.
    Claude Code 2.1.69 or newer. Add the marketplace as shown, without a tag: the entry in a tagged
    copy still names the release before it.
 
+With a [pool](../../README.md#run-on-your-other-machines-a-peer-pool-over-ssh) configured, the offer also
+names the variables the command line sets, `PATH` aside: `A=1 go test ./...` is offered as
+`A=1 robosled run --restart=yes --needs-env A -- go test ./...`, which stays on this machine unless the
+label's `env` in `needs.toml` names `A`. A `robosled run` that does not say so is refused once too.
+
 There is nothing to configure: robosled learns how much memory each command needs from its past
 runs.
 

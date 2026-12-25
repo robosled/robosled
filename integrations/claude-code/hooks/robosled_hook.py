@@ -13,6 +13,10 @@ memory for it instead of piling onto a machine that is already short; it goes th
 permission rules like any other command. robosled names the command by itself, so the offer carries
 no label.
 
+When `config.toml` names a pool, whose machines may run a waiting command, the offer also names the
+variables the command line sets, `PATH` aside (`--needs-env A,B`), and a `robosled run` without that
+option or `--where` is refused once for it: the run stays here unless its label sends them.
+
 `--restart=yes` declares the command safe to kill at any moment and to run again from scratch,
 which robosled does when memory runs short. Every shape must therefore be a test suite, a build
 or a check that writes nothing outside its own output: a shape that can deploy, migrate or push
@@ -24,7 +28,8 @@ it is not sure:
 - `robosled` is not on `PATH`;
 - the command cannot be split with certainty (`$(`, backticks, heredocs, subshells, `{` or `}`
   even quoted, `[[`, unbalanced quotes, line continuations, `#` comments), or no segment
-  matches a shape (a command that already starts with `robosled` matches none);
+  matches a shape (a command that already starts with `robosled` matches none, the pool's
+  variables above aside);
 - Codex only reviews a recorded call (`review_only`), which runs nothing;
 - the same command was refused before for the same session and agent: from then on it passes
   every time that session and agent send it, outside robosled, for as long as the record is
@@ -55,12 +60,14 @@ from typing import NamedTuple
 
 HERE = Path(__file__).resolve().parent
 DEFAULT_SHAPES = HERE / "shapes.json"
+CONFIG = Path(".config", "robosled", "config.toml")
 USER_SHAPES = Path(".config", "robosled", "claude-code-shapes.json")
 STATE = Path(".local", "state", "robosled-claude-code")
 KEEP_SECONDS = 7 * 24 * 3600
 PREFIX = b"robosled run --restart=yes -- "
 
 _ASSIGNMENT = re.compile(rb"[A-Za-z_][A-Za-z0-9_]*=")
+_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _BLANK = b" \t"
 
 
@@ -282,33 +289,51 @@ def matches(values: list[str], shapes: tuple[Shape, ...]) -> bool:
     return False
 
 
-def inserts(command: str, shapes: tuple[Shape, ...]) -> list[int] | None:
-    """The UTF-8 byte offsets of the program words of the segments a shape matches; None when
-    no segment matches or the command cannot be split."""
+def _needs_env(names: list[str]) -> bytes:
+    """The option that keeps a run from a machine that would not have the variables `names`; `PATH`
+    is every machine's own, and robosled's never travel."""
+    kept = [n for n in dict.fromkeys(names) if n != "PATH" and not n.startswith("ROBOSLED_")]
+    return b"--needs-env " + ",".join(kept).encode("ascii") + b" " if kept else b""
+
+
+def inserts(command: str, shapes: tuple[Shape, ...], pool: bool = False) -> list[tuple[int, bytes]] | None:
+    """What to insert and at which UTF-8 byte offset: `PREFIX` at the program word of each segment a
+    shape matches; with a `pool`, there and in a `robosled run` that says nothing of it, the
+    variables the command line sets. None when there is nothing to insert or the command cannot be
+    split."""
     raw = command.encode("utf-8")
     segments = split_segments(raw)
     if segments is None:
         return None
-    found_at: list[int] = []
+    found_at: list[tuple[int, bytes]] = []
+    exported: list[str] = []
     for segment in segments:
         found = words(raw, segment)
         index = program_index(raw, found)
-        if index is None:
+        values = [word.value for word in found[index:]] if index is not None else []
+        given = [word.value.split("=")[0] for word in found[:index]]
+        if values[:1] in ([], ["export"]):
+            names = given + [value.split("=")[0] for value in values[1:]]
+            exported += [name for name in names if _NAME.fullmatch(name)]
             continue
-        if matches([word.value for word in found[index:]], shapes):
-            found_at.append(found[index].start)
+        option = _needs_env(exported + given) if pool else b""
+        if matches(values, shapes):
+            found_at.append((found[index].start, PREFIX[:-3] + option + PREFIX[-3:]))
+        elif option and values[:2] == ["robosled", "run"] and not any(
+            value.startswith(("--needs-env", "--where")) for value in values
+        ):
+            found_at.append((found[index + 1].end, b" " + option[:-1]))
     return found_at or None
 
 
-def offer(command: str, shapes: tuple[Shape, ...]) -> str | None:
-    """The command with `PREFIX` inserted at the program word of every segment a shape
-    matches; None when no segment matches or the command cannot be split."""
-    at = inserts(command, shapes)
+def offer(command: str, shapes: tuple[Shape, ...], pool: bool = False) -> str | None:
+    """The command with what `inserts` finds inserted; None when that is nothing."""
+    at = inserts(command, shapes, pool)
     if at is None:
         return None
     offered = command.encode("utf-8")
-    for offset in reversed(at):
-        offered = offered[:offset] + PREFIX + offered[offset:]
+    for offset, text in reversed(at):
+        offered = offered[:offset] + text + offered[offset:]
     return offered.decode("utf-8")
 
 
@@ -368,11 +393,15 @@ def respond(stdin: str, home: Path, has_robosled: bool, caller: str = "") -> str
         user_shapes = home / USER_SHAPES
         own = user_shapes.exists()
         shapes = load_shapes(user_shapes if own else DEFAULT_SHAPES)
-        at = inserts(command, shapes)
+        config = home / CONFIG
+        pool = config.exists() and "[pool" in config.read_text(encoding="utf-8")
+        at = inserts(command, shapes, pool)
         if at is None or refused_before(home / STATE, session, agent, command):
             return ""
-        offered = offer(command, shapes)
-        unvetted = own and bool(set(at) - set(inserts(command, load_shapes(DEFAULT_SHAPES)) or []))
+        offered = offer(command, shapes, pool)
+        wraps = any(PREFIX[:-3] in text for _, text in at)
+        vetted = inserts(command, load_shapes(DEFAULT_SHAPES), pool) or []
+        unvetted = own and bool(set(at) - set(vetted))
     except Exception:  # noqa: BLE001 -- a nudge never blocks a command on its own failure
         return ""
     how = (
@@ -384,16 +413,27 @@ def respond(stdin: str, home: Path, has_robosled: bool, caller: str = "") -> str
         "to `--restart=no` if the tests or their setup or teardown scripts touch a shared "
         "database, external services or shared files.\n"
     )
+    if not wraps:
+        how = f"Run it so:\n{offered}\n"
+    if any(b"--needs-env" in text for _, text in at):
+        how += (
+            "`--needs-env` names the variables this command line sets: the run then goes to another "
+            "machine of the pool only if its label's `env` in needs.toml sends them all.\n"
+        )
     if unvetted:
         how += (
             "This command matched a shape of your own shape file, not one of robosled's "
             "defaults: check that it is safe to run twice before you keep `--restart=yes`.\n"
         )
+    why = (
+        "several agents share this machine's memory, and this command is one of the heavy ones."
+        if wraps
+        else "this run may go to another machine, which does not have the variables set here."
+    )
     reason = (
-        "robosled: several agents share this machine's memory, and this command is one of the "
-        f"heavy ones. {how}"
+        f"robosled: {why} {how}"
         "It may wait for free memory first: if your tool has a time limit, run it in the "
-        "background or raise the limit. Sent again unchanged, the command runs outside robosled."
+        "background or raise the limit. Sent again unchanged, the command runs as it is."
     )
     if caller == "gemini":
         return json.dumps({"decision": "deny", "reason": reason})

@@ -3,6 +3,7 @@
 
 use std::ffi::OsStr;
 
+use robosled_core::needs::variable;
 use robosled_core::spec::{Label, PoolName};
 use robosled_sys::spawn::{Search, is_executable, resolve};
 
@@ -20,12 +21,19 @@ pub fn answer_offer(req: &OfferRequest, corner: &Corner) -> PeerEvent {
         && valid_relative(&req.subdir)
         && matches!(req.restart.as_str(), "yes" | "no")
         && Label::new(req.label.clone().into_bytes()).is_ok()
-        && req.key.as_deref().is_none_or(valid_id);
+        && req.key.as_deref().is_none_or(valid_id)
+        && req.env.keys().all(|n| variable(n));
     let Some(program) = req.argv.first().filter(|_| valid) else {
         return PeerEvent::Withdrawn {
             why: "invalid".into(),
         };
     };
+    let system = std::env::consts::OS;
+    if req.system.as_deref().is_some_and(|s| s != system) {
+        return PeerEvent::Withdrawn {
+            why: "system".into(),
+        };
+    }
     let mut missing: Vec<String> = req.needs.iter().filter(|n| !found(n)).cloned().collect();
     if !program.contains('/') && !found(program) && !missing.contains(program) {
         missing.push(program.clone());
@@ -40,6 +48,7 @@ pub fn answer_offer(req: &OfferRequest, corner: &Corner) -> PeerEvent {
         prepared,
         prepare_s: corner.prepare_s(&req.repo, &class),
         machine: robosled_sys::host::machine_name(),
+        system: system.into(),
     }
 }
 
@@ -73,6 +82,8 @@ mod tests {
             timeout_s: None,
             age_ms: 0,
             needs: vec![],
+            system: None,
+            env: Default::default(),
             prepare: Some("make deps".into()),
             key: Some("ab".repeat(32)),
             stage: false,

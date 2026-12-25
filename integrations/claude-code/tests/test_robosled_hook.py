@@ -72,8 +72,8 @@ def documented_hook(agent: str) -> tuple[str, dict]:
     return event, group
 
 
-def offered(command: str) -> str | None:
-    return hook.offer(command, SHAPES)
+def offered(command: str, pool: bool = False) -> str | None:
+    return hook.offer(command, SHAPES, pool)
 
 
 class Splitting(unittest.TestCase):
@@ -134,6 +134,33 @@ class Offering(unittest.TestCase):
             "cd 'my repo' &&  robosled run --restart=yes -- go test -race ./... ;"
             "robosled run --restart=yes -- cargo test  2>&1 | tail -5",
         )
+
+    def test_with_a_pool_the_offer_names_the_variables_the_command_sets(self) -> None:
+        """Another machine of the pool would run it without them. `PATH` and robosled's own do not
+        count. Mutations: drop the export branch -> `B` is not named; name `PATH` -> no run that
+        sets it ever leaves."""
+        cases = {
+            "A=1 PATH=/x go test ./...":
+                "A=1 PATH=/x robosled run --restart=yes --needs-env A -- go test ./...",
+            "export B=2 PATH && C=3; A=1 B=1 cargo test":
+                "export B=2 PATH && C=3; "
+                "A=1 B=1 robosled run --restart=yes --needs-env B,C,A -- cargo test",
+            "A=1 robosled run --restart=no -- make":
+                "A=1 robosled run --needs-env A --restart=no -- make",
+            "HOME=/x go test ./...":
+                "HOME=/x robosled run --restart=yes --needs-env HOME -- go test ./...",
+            "export PATH=/x; go test ./...":
+                "export PATH=/x; robosled run --restart=yes -- go test ./...",
+        }
+        for command, want in cases.items():
+            with self.subTest(command=command):
+                self.assertEqual(offered(command, pool=True), want)
+        for command in ["A=1 robosled run --needs-env A -- x", "A=1 robosled run --where=local x",
+                        "ROBOSLED_X=1 robosled run -- x", "robosled run -- x; A=1 ls",
+                        "A=1 robosled status"]:
+            with self.subTest(command=command):
+                self.assertIsNone(offered(command, pool=True))
+        self.assertIsNone(offered("A=1 robosled run -- x"))
 
     def test_requires_one_of_its_words_or_a_word_starting_with_one(self) -> None:
         """Mutation: drop the `requires` check -> `go test ./internal/x` and serial pytest match."""
@@ -236,6 +263,18 @@ class Responding(unittest.TestCase):
         self.assertEqual(decision["permissionDecision"], "deny")
         self.assertIn("\nrobosled run --restart=yes -- go test ./...\n",
                       decision["permissionDecisionReason"])
+
+    def test_variables_are_named_only_where_a_pool_is_configured(self) -> None:
+        """Mutation: name them always -> the first command is refused on a machine with no pool."""
+        self.assertIsNone(self.respond(payload("A=1 robosled run --restart=no -- make")))
+        config = self.home / hook.CONFIG
+        config.parent.mkdir(parents=True)
+        config.write_text("[pool.hosts]\nalpha = \"alpha\"\n")
+        reason = self.reason("A=1 robosled run --restart=no -- make")
+        self.assertIn("\nA=1 robosled run --needs-env A --restart=no -- make\n", reason)
+        self.assertNotIn("heavy", reason)
+        self.assertIn("\nA=1 robosled run --restart=yes --needs-env A -- cargo test\n",
+                      self.reason("A=1 cargo test"))
 
     def test_the_refusal_speaks_of_memory_and_a_time_limit(self) -> None:
         """Mutation: drop the memory wording or the time-limit advice from the refusal -> red."""

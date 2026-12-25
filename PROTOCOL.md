@@ -2327,16 +2327,18 @@ its **peers**, and run on the first that admits it. Both ends are the `robosled`
 nothing listens on a port and no absolute time crosses machines. The pool is not part of the
 format: a client that takes no part in it needs nothing of this section, keeps `pool_from` as an
 optional key (sections 7.3 and 7.4) and leaves `pool/` alone (section 4.4). The pool's own number
-is 2.
+is 3.
 
 ### 25.1 Offers
 
 A run is offered when `[pool]` (section 5.3) names hosts that its label's `where` (section 5.4) or
 `--where auto` lets it go to. It is never offered with `--where local`, `--no-wait` or `--from`, for
 a container command (section 5.4), with less than 1 s of `--timeout`, after a memory stop (section
-24), when its label or argv is not UTF-8, or outside a git work tree another machine can rebuild:
-one with a commit at `HEAD`, not shallow, without `.gitmodules` or an LFS filter in `.gitattributes`
-at its top. Such a run waits as any other.
+24), when its label, its argv or a variable its label's `env` names is not UTF-8, with a variable in
+`--needs-env` that its label's `env` does not name, which it says, or outside a git work tree another
+machine can rebuild: one with a commit at `HEAD`, not shallow, without `.gitmodules` or an LFS filter in `.gitattributes`
+at its top, or with an `.env*` file or directory, in any letter case, that git does not track, ignored
+or not, a wholly ignored directory not looked into: it says which. Such a run waits as any other.
 
 At each waiting line (section 22) where its position is at most 8, the run opens one **session** to
 each such peer that has none, has not declined the run and is not backed off. A session that
@@ -2365,7 +2367,7 @@ other line (a login shell's output), a marked line of another nonce, and a line 
 
 | Key | Type | Rule |
 |---|---|---|
-| `pool` | integer | 2 |
+| `pool` | integer | 3 |
 | `nonce` | string | 32 lowercase hex from 16 random bytes, new for each session |
 | `caller` | string | the home's pool name (section 5.3) |
 | `repo` | string | the repository's id, a pool name: its directory name as the automatic label takes it, lower-cased, every character outside `[a-z0-9.-]` replaced by `-`, leading `.` and `-` dropped, at most 50 characters, `.` at its end dropped, `..` made `.-` and `.lock` at its end `-lock`, then `-` and the first 12 hex of the oldest root commit of `HEAD`; the 12 hex alone when no name is left |
@@ -2377,6 +2379,8 @@ other line (a login shell's output), a marked line of another nonce, and a line 
 | `timeout_s` | integer or null | what is left of the run's `--timeout`, at least 1 |
 | `age_ms` | integer | since the run's first arrival, on the home's wall clock |
 | `needs`, `prepare` | array of strings, string or null | the label's (section 5.4) |
+| `system` | string or null | the home's operating system, `macos` or `linux`, the only one that may take the run; null when the label says `system = "any"` |
+| `env` | object | the variables the label's `env` names, each a string, or null for one not set at the home; no implementation prints or records a value |
 | `key` | string or null | the `prepare` key (section 25.7), an object id: 40 or 64 lowercase hex |
 | `stage` | boolean | a stage session (section 25.7) |
 
@@ -2387,18 +2391,18 @@ other line (a login shell's output), a marked line of another nonce, and a line 
 
 | `ev` | Keys | Meaning |
 |---|---|---|
-| `offer` | `missing`, `bases`, `prepared`, `prepare_s`, `machine` | `missing` names each of `needs`, and the program of a command without `/`, that `PATH` does not find; the peer can take the run when it is empty. `bases` are the commits the peer's store of `repo` names in `refs/robosled/last/*`, `prepared` that a free workspace is stamped with `key`; `prepare_s` the longest that `prepare` took of those the stamps of the class's workspaces tell (section 25.7), null when none does; `machine` the peer's short name (the first 12 ASCII letters and digits of its host name up to the first dot, in upper case), null without one |
+| `offer` | `missing`, `bases`, `prepared`, `prepare_s`, `machine`, `system` | `missing` names each of `needs`, and the program of a command without `/`, that `PATH` does not find; the peer can take the run when it is empty. `bases` are the commits the peer's store of `repo` names in `refs/robosled/last/*`, `prepared` that a free workspace is stamped with `key`; `prepare_s` the longest that `prepare` took of those the stamps of the class's workspaces tell (section 25.7), null when none does; `machine` the peer's short name (the first 12 ASCII letters and digits of its host name up to the first dot, in upper case), null without one; `system` the peer's operating system |
 | `queued` | `exp_s` | the proxy waits; its expected wait in seconds, null when unknown; at each of its waiting lines |
 | `ready` | `d_s`, `prepared`, `forced` | the proxy is admitted and holds its reservation; `d_s` the label's typical run time there, `forced` for a `robosled start` there |
-| `withdrawn` | `why` | `protocol` (another `pool`), `invalid` (a request outside section 25.2's rules, an empty `argv`, or a `label` `robosled run` would refuse), `state`, or the name of the proxy's refusal (section 25.4) |
+| `withdrawn` | `why` | `protocol` (another `pool`), `invalid` (a request outside section 25.2's rules, an empty `argv`, or a `label` `robosled run` would refuse), `system` (a request for another one), `state`, or the name of the proxy's refusal (section 25.4) |
 
 An `offer` with a `missing` name and a `withdrawn` decline the run: the session ends.
 
 ### 25.4 The proxy
 
 For an offer with nothing `missing` `pool-serve` makes a run directory, `pool/run/<id>/`, and starts the
-**proxy**, in a process group of its own, with stdin `/dev/null` and the session's stdout and
-stderr:
+**proxy**, in a process group of its own, with stdin `/dev/null`, the session's stdout and
+stderr, and the peer's environment with the request's `env` in it, a null one removed:
 
 ```
 robosled run --from=<caller> --age=<age_ms> --await --strict --restart=<restart> --run-dir <dir>
@@ -2454,7 +2458,7 @@ by `robosled <robosled@localhost>` dated `2000-01-01T00:00:00Z`, so that one tre
 one commit. The user's index, stash and `HEAD` are untouched; the objects go into the repository.
 Ignored files stay here, and of those names only what the index has travels. The untracked ones stay
 in any letter case, with what is untracked in an `.env*` directory but not in one of another such
-name, and are said once: `robosled: left on this machine: .env.local, .envs/`. The **pack** is
+name, and the report names them. The **pack** is
 `git pack-objects --revs --thin` of the snapshot less the bases this repository has: the whole
 history at a repository's first send, 0 bytes when the snapshot is a base. The home writes
 `go <commit> <n>` and the pack's `n` bytes.
@@ -2470,19 +2474,24 @@ on stdout, a newline and the marked **trailer** on stderr, each in one write and
 
 | Trailer | What happened there | The home |
 |---|---|---|
-| `exit=<n>` | the proxy exited `n` | exits `n` |
+| `exit=<n>`, or `exit=<n> <changed>` | the proxy exited `n`; `<changed>` is JSON: `total`, how many paths differ from the commit in the workspace, ignored ones aside, and `names`, the first 20, or null when that is not known; left out when none does | reports, exits `n` |
 | `refused` | the pack, the checkout or the start line failed, or the proxy refused | back in its queue |
-| `lost=lease` | the lease ended (section 25.6) | 69 |
-| `lost=worker` | the proxy died by a signal; its command's group was ended | 69 |
+| `lost=lease` | the lease ended (section 25.6) | 69, or back in its queue |
+| `lost=worker` | the proxy died by a signal; its command's group was ended | 69, or back in its queue |
 | `lost=prepare exit=<n>` | `prepare` failed (section 25.7) | 69 |
-| none, or no `end` | the session or the peer was lost | 69 |
+| none, or no `end` | the session or the peer was lost | 69, or back in its queue |
 
-The home says `robosled: sent to alpha (waited 2m00s here)` after the pack's last byte, with
+The **report** is the home's last line on stderr, on a line of its own:
+`robosled: ran on alpha (macos); stayed here: .npmrc; changed there, not brought back: src/a.snap`,
+its second and third part only when they name something. After the pack's last byte the home says
+`robosled: sent to alpha (waited 2m00s here)`, with `; with A, B` for the names in `env`, and with
 `; <n> MB sent: untracked files travel unless ignored` before the parenthesis closes when the pack
 is over 50,000,000 bytes, and a line for each 69. A failure before that byte, its snapshot or pack failing here included, and `refused`
 put the run back in its queue at its first arrival, in the same attempt and under the same
-`--timeout` end, with the peer backed off as in section 25.1. After that byte a run is never run
-again. A signal that ends a wait ends a sent run with 128 + its number, and closes the session.
+`--timeout` end, with the peer backed off as in section 25.1. After that byte a run
+that a stop round may restart, `--restart=yes` without the label's `no_restart`, goes back in the same
+way when the peer is lost, but is not offered to it again, and says so: its command may run twice, for up to the lease at once. Any other
+is never run again. A signal that ends a wait ends a sent run with 128 + its number, and closes the session.
 Until the run returns, `status` lists it as `sent` ([`docs/status-json.md`](docs/status-json.md)).
 
 ### 25.6 The lease
@@ -2504,7 +2513,8 @@ the run waits, the home **stages** it there, once per peer and run, unless that 
 `stage` true, the line `pack <commit> <n>` and the thin pack of a snapshot. The peer answers
 nothing marked: it checks a workspace out at the commit and lets it go, and exits 0, or 70 with a
 line on stderr. Before it exits, when the label has `prepare` and a key the workspace's stamp
-lacks, it starts in a session of its own, which outlives the session and the home:
+lacks, it starts in a session of its own, which outlives the session and the home, with the
+request's `env` as the proxy has it:
 
 ```
 robosled run --arrival=<ns> --restart=yes --timeout=30m --label <label>:prepare

@@ -49,9 +49,10 @@ struct Shipped {
 fn stage(h: &Home, dir: &Path, bases: &[&str]) -> (i32, String, Option<Shipped>) {
     let _ = std::fs::remove_file(h.shim.join("stdin"));
     let request = json!({
-        "pool": 2, "nonce": "", "caller": "examplemac", "repo": "repo-0123456789ab",
+        "pool": 3, "nonce": "", "caller": "examplemac", "repo": "repo-0123456789ab",
         "label": "t", "argv": ["true"], "subdir": "", "restart": "no", "mem_mib": null,
         "timeout_s": null, "age_ms": 0, "needs": [], "prepare": null, "key": null, "stage": true,
+        "system": null, "env": {},
     });
     let line = json!({"host": "alpha", "request": request, "bases": bases});
     let path = format!("{}:{}", h.shim.display(), std::env::var("PATH").unwrap());

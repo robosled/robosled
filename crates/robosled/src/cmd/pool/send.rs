@@ -1,5 +1,6 @@
 //! The granted run sent: its snapshot and pack, then the command's output and verdict.
 
+use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
 use std::io::{self, BufRead, PipeWriter, Read, Seek, Write};
@@ -7,7 +8,6 @@ use std::os::fd::AsFd;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Mutex, PoisonError};
 use std::thread::Thread;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -19,7 +19,9 @@ use robosled_sys::spawn::{Exit, Input, Output, capture, set_nonblocking};
 use serde::Deserialize;
 
 use super::caller::{BEAT_EVERY, Session, drain, ssh_command};
-use super::wire::{LINE_MAX, OfferRequest, StreamFilter, Verdict, go_line, nonce, valid_id};
+use super::wire::{
+    Changed, LINE_MAX, OfferRequest, StreamFilter, Verdict, go_line, nonce, valid_id,
+};
 use crate::cmd::run::label::repo_name;
 use crate::cmd::run::signals;
 use crate::cmd::run::wait::Taken;
@@ -38,8 +40,6 @@ const SECRETS: [&str; 7] = [
 ];
 /// A file in `out/` unchanged this long is a killed run's.
 const STALE: Duration = Duration::from_secs(3600);
-/// The files this run last named as left here: a snapshot leaving others names them again.
-static LEFT_SAID: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// A pack over this many bytes is named in the `sent to` line, since untracked files travel unless
 /// ignored: this repository packs to about 8 MB, with its build directory unignored to 124 MB.
 const BIG_PACK: u64 = 50_000_000;
@@ -108,6 +108,24 @@ pub fn repo_id(dir: &Path) -> Result<(String, String), NotSendable> {
     let name = PoolName::lossy(&String::from_utf8_lossy(&name), 50);
     let id = name.map_or_else(|| root.to_owned(), |n| format!("{}-{root}", n.as_str()));
     Ok((id, prefix.to_owned()))
+}
+
+/// The `.env*` files of the work tree `dir` is in, and directories of that name, that no commit
+/// has and so stay here, ignored or not. A wholly ignored directory, a `node_modules`, is not
+/// looked into.
+pub fn env_files(dir: &Path) -> Result<BTreeSet<String>, NotSendable> {
+    let args = "status --porcelain -z --no-renames --untracked-files=all --ignored=matching";
+    let args: Vec<_> = args.split(' ').collect();
+    let listed = git(dir, &args, &[], Instant::now() + BUILD_DEADLINE)
+        .ok_or(NotSendable("its .env files could not be listed"))?;
+    let env = |name: &str| name.to_ascii_lowercase().starts_with(".env");
+    let found = listed.split('\0').filter_map(|entry| {
+        let path = entry.strip_prefix("?? ").or(entry.strip_prefix("!! "))?;
+        let names: Vec<_> = path.split('/').collect();
+        let last = names.iter().position(|name| env(name))?;
+        Some(names.get(..=last)?.join("/"))
+    });
+    Ok(found.collect())
 }
 
 /// The working tree at `dir` as a commit on `HEAD`, built through a copy of the index in
@@ -288,20 +306,31 @@ fn stage(io: &mut Io) -> Option<Exit> {
 /// How a run sent to a peer ended there.
 pub enum Sent {
     Exit(ExitStatus),
-    /// Lost before its command started there, refused, or its snapshot or pack failed here: back
-    /// in the queue at its first arrival, the host backed off.
-    Requeue,
+    /// Lost before its command started there, refused, or its snapshot or pack failed here, as the
+    /// text says: it waits again, at its first arrival.
+    Requeue(String),
+    /// A run that may be repeated, lost with its machine, as the text says: it waits again too, but
+    /// not there, where its command may still be running.
+    Lost(String),
 }
 
 /// Sends the run `t` took. Its snapshot and the thin pack against the peer's bases and the
 /// staged commit are built while a thread beats the lease, stopped and joined before `go` is
 /// written. Then `go` and the pack, and the command's output and verdict, relayed until both
 /// marks are in. A failure before the pack's last byte, or `refused`, puts the run back in the
-/// queue; after it a loss is 69, said in a line; a signal that ends a wait closes the session.
-/// From the pack's last byte until it returns, an away file shows the run sent, of `label`.
-pub fn go(mut t: Taken, label: &Label, corner: &Path, events: &mut EventLoop, io: &mut Io) -> Sent {
+/// queue; after it a loss of the machine does so with `restart` and is 69 without, said in a line;
+/// a signal that ends a wait closes the session. A command that ended there is reported last:
+/// where it ran, what stayed here, what it changed there. From the pack's last byte until it
+/// returns, an away file shows the run sent, of `label`.
+pub fn go(
+    mut t: Taken,
+    (label, restart): (&Label, bool),
+    corner: &Path,
+    events: &mut EventLoop,
+    io: &mut Io,
+) -> Sent {
     let Some(stdin) = t.session.stdin.take() else {
-        return requeue(io, &t.host, false);
+        return requeue(&t.host, false);
     };
     let mut bases = std::mem::take(&mut t.session.bases);
     bases.extend(t.staged.take());
@@ -317,23 +346,14 @@ pub fn go(mut t: Taken, label: &Label, corner: &Path, events: &mut EventLoop, io
         Some((snap, pack, n))
     });
     let Some((snap, mut pack, n)) = built else {
-        return requeue(io, &t.host, true);
+        return requeue(&t.host, true);
     };
-    let mut said = LEFT_SAID.lock().unwrap_or_else(PoisonError::into_inner);
-    if *said != snap.left_out && !snap.left_out.is_empty() {
-        said.clone_from(&snap.left_out);
-        let line = format!(
-            "robosled: left on this machine: {}",
-            snap.left_out.join(", ")
-        );
-        let _ = io.err(&escaped(line));
-    }
     let mut to = &stdin;
     let written = set_nonblocking(stdin.as_fd(), false)
         .and_then(|()| to.write_all(&go_line(&snap.commit, n)))
         .and_then(|()| io::copy(&mut pack, &mut to));
     if written.is_err() {
-        return requeue(io, &t.host, false);
+        return requeue(&t.host, false);
     }
     let now = RealClock.now().wall.0;
     let waited = now.saturating_sub(t.first_arrival.0);
@@ -347,15 +367,23 @@ pub fn go(mut t: Taken, label: &Label, corner: &Path, events: &mut EventLoop, io
             since_ns: now,
         },
     );
-    let _ = io.err(&sent_line(host, &waited, n));
-    let lost = |io: &mut Io, why: String| {
+    let _ = io.err(&sent_line(host, (&waited, &t.session.env), n));
+    let failed = |io: &mut Io, why: String| {
         let _ = io.err(&format!("robosled: {why}"));
         Sent::Exit(ExitStatus::Unavailable)
     };
+    let lost = |io: &mut Io, why: String| match restart {
+        true => Sent::Lost(why),
+        false => failed(io, why),
+    };
     match relay(&mut t.session, &stdin, events, io) {
         Err(sig) => Sent::Exit(ExitStatus::ChildSignal(sig)),
-        Ok(Some(Verdict::Exit(n))) => Sent::Exit(ExitStatus::Child(n)),
-        Ok(Some(Verdict::Refused)) => requeue(io, host, false),
+        Ok(Some(Verdict::Exit(n, changed))) => {
+            let ran = (host, t.session.system.as_str());
+            let _ = io.err(&escaped(report(ran, &snap.left_out, changed.as_ref())));
+            Sent::Exit(ExitStatus::Child(n))
+        }
+        Ok(Some(Verdict::Refused)) => requeue(host, false),
         Ok(Some(Verdict::LostLease)) => lost(
             io,
             format!("{host} ended the run: no word from this machine for 30 s"),
@@ -365,7 +393,7 @@ pub fn go(mut t: Taken, label: &Label, corner: &Path, events: &mut EventLoop, io
             format!("robosled on {host} died mid-run; the command's group was ended there"),
         ),
         Ok(Some(Verdict::LostPrepare(n))) => {
-            lost(io, format!("prepare failed on {host} (exit {n})"))
+            failed(io, format!("prepare failed on {host} (exit {n})"))
         }
         Ok(None) => {
             let why = match t.session.child.try_reap() {
@@ -421,15 +449,12 @@ impl Drop for Away {
     }
 }
 
-/// The line of a run back in the queue: its snapshot or pack failed `here`, or `host` did not
-/// take it.
-fn requeue(io: &mut Io, host: &str, here: bool) -> Sent {
-    let why = match here {
+/// A run not sent after all: its snapshot or pack failed `here`, or `host` did not take it.
+fn requeue(host: &str, here: bool) -> Sent {
+    Sent::Requeue(match here {
         true => format!("the run's snapshot or pack for {host} failed here"),
         false => format!("{host} did not take the run"),
-    };
-    let _ = io.err(&format!("robosled: {why}; back in the queue here"));
-    Sent::Requeue
+    })
 }
 
 /// Writes an empty line on `to` at once and then every 5 s until `stop`; a failed write ends it.
@@ -471,12 +496,16 @@ fn relay(
     }
     let _ = events.arm_timer(Duration::from_secs(1));
     let mut next_beat = Instant::now() + BEAT_EVERY;
+    let mut last = b'\n';
     let ended = loop {
         let mut over = true;
         for (i, (stream, filter, mark)) in streams.iter_mut().enumerate() {
             let gone = drain(stream, |bytes| {
                 let (out, got) = filter.feed(bytes);
                 let _ = io.raw(i == 1, &out);
+                if let (1, Some(&byte)) = (i, out.last()) {
+                    last = byte;
+                }
                 *mark = mark.take().or(got);
             });
             over &= gone || mark.is_some();
@@ -502,6 +531,10 @@ fn relay(
             // A stream that ended without its mark: what was held back for one.
             let _ = io.raw(i, &filter.finish());
         }
+    }
+    if last != b'\n' {
+        // The line that follows is this process's, not the end of the command's last one.
+        let _ = io.raw(true, b"\n");
     }
     let verdict = trailer.and_then(|t| Verdict::parse_trailer(&t, &s.nonce));
     Ok(verdict.filter(|_| end.is_some()))
@@ -556,8 +589,33 @@ fn git(dir: &Path, args: &[&str], env: &[(&str, &OsStr)], end: Instant) -> Optio
     String::from_utf8(git_in(dir, args, env, io, left).ok()?).ok()
 }
 
-/// The line that says the run left, with its pack's size when that is over `BIG_PACK`.
-fn sent_line(host: &str, waited: &str, n: u64) -> String {
+/// The line after a command that ended on another machine: what a caller may have relied on and
+/// did not get.
+fn report((host, system): (&str, &str), left: &[String], changed: Option<&Changed>) -> String {
+    let mut line = format!("robosled: ran on {host} ({system})");
+    if !left.is_empty() {
+        line += &format!("; stayed here: {}", left.join(", "));
+    }
+    match changed {
+        None => line += "; what it changed there is not known",
+        Some(c) if c.total > 0 => {
+            line += &format!("; changed there, not brought back: {}", c.names.join(", "));
+            if let more @ 1.. = c.total.saturating_sub(c.names.len()) {
+                line += &format!(" and {more} more");
+            }
+        }
+        Some(_) => {}
+    }
+    line
+}
+
+/// The line that says the run left, with the names of the variables that went with it, and its
+/// pack's size when that is over `BIG_PACK`.
+fn sent_line(host: &str, (waited, env): (&str, &[String]), n: u64) -> String {
+    let with = match env {
+        [] => String::new(),
+        names => format!("; with {}", names.join(", ")),
+    };
     let big = if n > BIG_PACK {
         format!(
             "; {} MB sent: untracked files travel unless ignored",
@@ -566,7 +624,7 @@ fn sent_line(host: &str, waited: &str, n: u64) -> String {
     } else {
         String::new()
     };
-    format!("robosled: sent to {host} (waited {waited} here{big})")
+    format!("robosled: sent to {host} (waited {waited} here{with}{big})")
 }
 
 #[cfg(test)]
@@ -577,7 +635,7 @@ mod tests {
     /// A pack over 50 MB is named, one at 50 MB is not. Mutation: never name it.
     #[test]
     fn a_big_pack_is_named() {
-        let line = |n| sent_line("alpha", "2m00s", n);
+        let line = |n| sent_line("alpha", ("2m00s", &[]), n);
         assert_eq!(
             line(50_000_000),
             "robosled: sent to alpha (waited 2m00s here)"

@@ -19,6 +19,18 @@ release could change anything, and this file says what it changed.
   memory, the free memory and the reserve are the host's
   ([`PROTOCOL.md` section 5.1](PROTOCOL.md#51-the-machines-memory)). Without the file nothing changes.
   Where the virtual machine may take much less than its host has, a high reserve can hold back every job.
+- A run sent to another machine of the pool ends with a line on stderr that says where it ran, which
+  secret-looking files stayed here, and which files the command changed there.
+- The variables that a label's `env` in `needs.toml` names travel with its runs. `run --needs-env A,B`
+  keeps a run here unless its label's `env` names them all, and with a pool configured the agent hook
+  offers it for the variables a command line sets.
+
+### Changed
+
+- A tree with a `.env*` file that git does not track keeps its runs here, and the run says which.
+- A run goes to a machine of another operating system only when its label says `system = "any"`.
+- A `--restart=yes` run whose machine is lost goes back into the queue here, where it ended with 69.
+- The pool's protocol is 3: machines of one pool need the same version of it.
 
 ### Changed
 

@@ -48,9 +48,10 @@ struct Session {
 /// its home, its command `argv` in the snapshot's root.
 fn offer(mem_mib: u64, age_ms: u64, argv: &[&str]) -> Value {
     json!({
-        "pool": 2, "nonce": NONCE, "caller": "alpha", "repo": "examplemac", "label": "P",
+        "pool": 3, "nonce": NONCE, "caller": "alpha", "repo": "examplemac", "label": "P",
         "argv": argv, "subdir": "", "restart": "no", "mem_mib": mem_mib, "timeout_s": null,
         "age_ms": age_ms, "needs": [], "prepare": null, "key": null, "stage": false,
+        "system": null, "env": {},
     })
 }
 
@@ -254,7 +255,8 @@ fn offer_then_queued_then_ready() {
     let machine = &events[0]["machine"];
     assert!(machine.is_string(), "{machine}");
     let offer = json!({"ev": "offer", "missing": [], "bases": [], "prepared": false,
-        "prepare_s": null, "machine": machine});
+        "prepare_s": null, "machine": machine,
+        "system": std::env::consts::OS});
     assert_eq!((&events[0], events.last().unwrap()), (&offer, &ready));
     let middle = &events[1..events.len() - 1];
     assert!(
@@ -307,11 +309,12 @@ fn serve_answers_protocol_and_invalid() {
     let left = h.s.state().join("pool/run/x");
     std::fs::create_dir_all(&left).unwrap();
     std::fs::write(left.join(".lock"), "").unwrap();
-    let (mut other, mut bad) = (offer(100, 0, &["sh"]), offer(100, 0, &["sh"]));
-    other["pool"] = json!(3);
+    let [mut other, mut bad, mut away] = [(); 3].map(|()| offer(100, 0, &["sh"]));
+    other["pool"] = json!(2);
+    away["system"] = json!("plan9");
     other.as_object_mut().unwrap().remove("label");
     bad["argv"] = json!("sh");
-    for (request, why) in [(other, "protocol"), (bad, "invalid")] {
+    for (request, why) in [(other, "protocol"), (bad, "invalid"), (away, "system")] {
         let mut s = open(&h, &request, b"");
         assert_eq!(s.next("withdrawn")["why"], why);
         assert!(s.child.wait().unwrap().success() && !left.exists());

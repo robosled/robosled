@@ -81,11 +81,11 @@ fuzz_target!(|data: &[u8]| {
         .windows(begun.len() - 1)
         .any(|w| w == &begun[..begun.len() - 1])
     {
-        let (out, mark) = filtered(&[data, &Verdict::Exit(3).trailer(N)]);
+        let (out, mark) = filtered(&[data, &Verdict::Exit(3, None).trailer(N)]);
         assert_eq!(out, data);
         assert_eq!(
             Verdict::parse_trailer(&mark.unwrap(), N),
-            Some(Verdict::Exit(3))
+            Some(Verdict::Exit(3, None))
         );
     }
 });

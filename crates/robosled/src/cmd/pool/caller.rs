@@ -23,7 +23,7 @@ use serde_json::json;
 
 use super::corner::class;
 use super::order;
-use super::send::{prepare_key, repo_id};
+use super::send::{env_files, prepare_key, repo_id};
 use super::wire::{MarkReader, OfferRequest, POOL, PeerEvent, nonce};
 use crate::cli::{RunOpts, Where as Place};
 use crate::cmd::run::request::{Asked, container_program};
@@ -167,6 +167,11 @@ impl Kept {
         self.backoff.insert(name.to_owned(), skip);
     }
 
+    /// Never offers this run to the host `name` again.
+    pub fn decline(&mut self, name: &str) {
+        self.declined.insert(name.to_owned());
+    }
+
     /// Forgets the commit staged on the host `name`, which did not take the run: its later
     /// offers name what it has, and it is not staged again.
     pub fn unstage(&mut self, name: &str) {
@@ -195,6 +200,10 @@ pub struct Session {
     prepare_s: Option<u64>,
     /// The peer's short name, by which the machine order knows it.
     machine: Option<String>,
+    /// The peer's, once it answered.
+    pub system: String,
+    /// The names of the variables the request carried.
+    pub env: Vec<String>,
     /// The proxy waits there: it said `queued`, with `exp_s` and its arrival there.
     queued: bool,
     pub exp_s: Option<u64>,
@@ -237,16 +246,21 @@ impl Session {
                     prepared,
                     prepare_s,
                     machine,
+                    system,
                     ..
                 } => {
                     (self.answered, self.bases, self.prepared) = (true, bases, prepared);
                     (self.prepare_s, self.machine) = (prepare_s, machine);
                     self.asked = now.duration_since(self.opened);
+                    self.system = system;
                 }
                 PeerEvent::Queued { exp_s, arrival } => {
                     (self.exp_s, self.arrival, self.queued) = (exp_s, arrival, true);
                 }
                 ready @ PeerEvent::Ready { .. } => self.ready = Some(ready),
+                PeerEvent::Withdrawn { why } if why == "system" => {
+                    return Turn::Declined("another system".into());
+                }
                 PeerEvent::Withdrawn { why } => return Turn::Declined(format!("withdrawn: {why}")),
             }
         }
@@ -380,6 +394,26 @@ impl<'a> Pool<'a> {
             Ok(id) => id,
             Err(e) => return say(&format!("robosled: this run stays here: {}", e.0)),
         };
+        let stays = match env_files(&dir) {
+            Ok(files) => Vec::from_iter(files).join(", "),
+            Err(e) => return say(&format!("robosled: this run stays here: {}", e.0)),
+        };
+        if !stays.is_empty() {
+            return say(&format!(
+                "robosled: this run stays here, with files that do not travel: {stays}"
+            ));
+        }
+        let entry = &asked.entry;
+        if let Some(n) = opts.needs_env.iter().find(|n| !entry.env.contains(n)) {
+            return say(&format!(
+                "robosled: this run stays here: {n} does not travel (env in needs.toml)"
+            ));
+        }
+        // One that is not UTF-8 cannot travel, as an argv that is not.
+        let env = entry.env.iter().map(|n| match std::env::var_os(n) {
+            Some(value) => Some((n.clone(), Some(value.into_string().ok()?))),
+            None => Some((n.clone(), None)),
+        });
         let argv = opts.argv.iter().map(|a| a.to_str().map(str::to_owned));
         let restart = opts.restart == Some(true);
         let offer = OfferRequest {
@@ -394,7 +428,9 @@ impl<'a> Pool<'a> {
             mem_mib: opts.mem.map(|m| m.0),
             timeout_s: None,
             age_ms: 0,
-            needs: asked.entry.needs.clone(),
+            needs: entry.needs.clone(),
+            system: (!entry.any_system).then(|| std::env::consts::OS.to_owned()),
+            env: env.collect::<Option<_>>()?,
             prepare: asked.entry.prepare.clone(),
             key: (asked.entry.prepare.as_deref().map(|p| class(Some(p))))
                 .and_then(|class| prepare_key(&dir, &class, &asked.entry.prepare_key).ok()),
@@ -483,6 +519,8 @@ impl<'a> Pool<'a> {
             asked: Duration::ZERO,
             prepare_s: None,
             machine: None,
+            system: String::new(),
+            env: request.env.into_keys().collect(),
             queued: false,
             exp_s: None,
             arrival: None,
