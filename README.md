@@ -46,7 +46,7 @@ robosled run --restart=yes -- go test ./...
 `robosled status` shows what runs, what waits, and why. `robosled setup` prints how to
 [teach your agents to do this themselves](#for-coding-agents-claude-code-codex-and-others).
 
-<p align="center"><img src="https://raw.githubusercontent.com/robosled/robosled/main/docs/img/header.svg" width="50%" alt="Robosled: a hooded robot with a stopwatch drives a sled loaded with build jobs, pulled by a server, a laptop and a tiny machine."></p>
+<p align="center"><img src="https://raw.githubusercontent.com/robosled/robosled/main/docs/img/header.svg" width="520" alt="Robosled: a hooded robot with a stopwatch drives a sled loaded with build jobs, pulled by a server, a laptop and a tiny machine."></p>
 
 ## What it does not do
 
