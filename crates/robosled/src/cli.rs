@@ -315,7 +315,8 @@ Shows, per label, the window of its last 20 counted runs in the run log, the
 need run learns from it, and the label's entry in needs.toml.
 
   --fit  instead, how many runs of each of the five heaviest well-known commands
-         have room to start at once, with no label in it: a block to share";
+         have room to start at once with Robosled idle: a block to share, with no
+         label in it";
 
 const REPORT_USAGE: &str = "usage: robosled report [--days N] [--json]
 

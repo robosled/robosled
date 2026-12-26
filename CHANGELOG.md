@@ -11,8 +11,9 @@ release could change anything, and this file says what it changed.
 ### Added
 
 - `robosled stats --fit` prints how many of each of the five heaviest well-known commands (`npm test`,
-  `cargo test`, ...) have room to start at once on this machine, from their learned or pinned needs, as a block
-  to share: it holds no label and so no repository's name ([README](README.md#how-many-of-a-command-fit)).
+  `cargo test`, ...) have room to start at once on this machine when no other Robosled command runs, from their
+  learned or pinned needs, as a block to share: it holds no label and so no repository's name
+  ([README](README.md#how-many-of-a-command-fit)).
 
 ### Fixed
 

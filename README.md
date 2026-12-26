@@ -200,7 +200,7 @@ It depends on what they run, not on how many there are. 16 agents running real t
 and builds at once on a 16 GiB MacBook Air never grew swap under Robosled, in ten sets out of ten, and no
 check failed except on Vue's six tests that assert wall-clock times. Robosled lets them share the machine by
 starting heavy commands when they fit. Once your own commands have run a few times, `robosled stats --fit`
-says how many of the heaviest have room to start at once
+says how many of the heaviest have room to start at once when no other Robosled command runs
 ([what it counts](#how-many-of-a-command-fit)).
 
 ### Will it kill my tests?
