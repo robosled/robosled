@@ -1671,7 +1671,7 @@ is `--strict`. The other
 commands are `robosled status [--json] [--docker]`, `robosled cancel <ticket-id>`,
 `robosled cancel --label LABEL`, `robosled start <ticket-id>`, `robosled trim <hold-id> [--to SIZE]`,
 `robosled doctor [--clear] [--reset]`,
-`robosled stats [--label LABEL] [--json]`, `robosled report [--days N] [--json]` and
+`robosled stats [--label LABEL] [--json]`, `robosled stats --fit`, `robosled report [--days N] [--json]` and
 `robosled version`.
 
 ### 21.1 Enqueue

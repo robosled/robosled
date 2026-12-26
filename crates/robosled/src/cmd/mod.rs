@@ -9,6 +9,7 @@ pub mod run;
 pub mod setup;
 pub mod start;
 pub mod stats;
+pub mod stats_fit;
 pub mod status;
 pub mod status_docker;
 pub mod stop;

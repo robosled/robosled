@@ -141,6 +141,7 @@ pub struct StatsOpts {
     /// `--label`; an empty one is not given, and every label is shown.
     pub label: Option<Label>,
     pub json: bool,
+    pub fit: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -308,10 +309,13 @@ then the lines any other agent adds to the instructions file it reads.
   --apply  run those commands, one at a time, stopping at the first that fails; then run
            doctor";
 
-const STATS_USAGE: &str = "usage: robosled stats [--label LABEL] [--json]
+const STATS_USAGE: &str = "usage: robosled stats [--label LABEL] [--json] | --fit
 
 Shows, per label, the window of its last 20 counted runs in the run log, the
-need run learns from it, and the label's entry in needs.toml.";
+need run learns from it, and the label's entry in needs.toml.
+
+  --fit  instead, how many runs of each of the five heaviest well-known commands
+         have room to start at once, with no label in it: a block to share";
 
 const REPORT_USAGE: &str = "usage: robosled report [--days N] [--json]
 
@@ -475,13 +479,14 @@ fn command(a: &mut Args) -> Result<Command, Stop> {
             Command::Setup(g.flag("apply"))
         }
         "stats" => {
-            let g = a.given(STATS_USAGE, "label= json", false)?;
+            let g = a.given(STATS_USAGE, "label= json fit", false)?;
             a.none(&g, "stats: unexpected arguments")?;
             let label = a.label(&g)?.filter(|l| !l.as_bytes().is_empty());
-            Command::Stats(StatsOpts {
-                label,
-                json: g.flag("json"),
-            })
+            let (json, fit) = (g.flag("json"), g.flag("fit"));
+            if fit && (json || label.is_some()) {
+                return Err(a.fail("--fit goes with no other option"));
+            }
+            Command::Stats(StatsOpts { label, json, fit })
         }
         "report" => {
             let g = a.given(REPORT_USAGE, "days= json", false)?;
@@ -891,8 +896,9 @@ pub mod tests {
         memory => MemoryOpts { reserve_pct: None }
         doctor --reset --clear => DoctorOpts { clear: true, reset: true }
         setup --apply => setup apply=true
-        stats --label b --json => StatsOpts { label: Some(Label([98])), json: true }
-        stats --label= => StatsOpts { label: None, json: false }
+        stats --label b --json => StatsOpts { label: Some(Label([98])), json: true, fit: false }
+        stats --label= => StatsOpts { label: None, json: false, fit: false }
+        stats --fit => StatsOpts { label: None, json: false, fit: true }
         report => ReportOpts { days: 7, json: false }
         report --days=30 --json => ReportOpts { days: 30, json: true }
         pool-serve => pool-serve
@@ -968,6 +974,8 @@ pub mod tests {
         watch off => watch takes observe, enforce or config
         memory 20 => memory takes a whole percent from 0% to 100%, such as 20%
         memory --reserve 4G => invalid option '--reserve'
+        stats --fit --json => --fit goes with no other option
+        stats --fit --label b => --fit goes with no other option
         status extra => status: unexpected arguments
         doctor x => doctor: unexpected arguments
         version extra => version takes no arguments

@@ -83,7 +83,8 @@ case $cmd in
   stats)
     _arguments \
       '--label=[show this label only]:label:' \
-      '--json[print JSON]'
+      '--json[print JSON]' \
+      '--fit[how many of the five heaviest known commands have room at once]'
     ;;
   report)
     _arguments \

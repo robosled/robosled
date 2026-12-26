@@ -44,7 +44,7 @@ _robosled() {
 		watch) opts='observe enforce config' ;;
 		setup) opts='--apply' ;;
 		doctor) opts='--clear --reset' ;;
-		stats) opts='--label --json' ;;
+		stats) opts='--label --json --fit' ;;
 		report) opts='--days --json' ;;
 		*) return ;;
 		esac

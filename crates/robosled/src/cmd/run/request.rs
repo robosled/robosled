@@ -158,7 +158,7 @@ pub(crate) fn container_program(program: &[u8]) -> bool {
 
 /// The need from `--mem`, else the needs file's `pin`, else the `learned` one, else 1 MiB for a
 /// `container` client, else the cold start of a machine of `total`.
-fn need(
+pub(crate) fn need(
     mem: Option<Mib>,
     pin: Option<Mib>,
     learned: Option<Mib>,

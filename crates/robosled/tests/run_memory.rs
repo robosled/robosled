@@ -26,10 +26,16 @@ impl Scratch {
     /// `robosled run --mem 512M --label LABEL -- /bin/sh -c WAIT LABEL.release` under the
     /// headroom hook, its stderr in a file.
     fn job(&self, label: &str) -> Run {
+        self.job_of(label, &["--mem", NEED])
+    }
+
+    /// [`Scratch::job`] with `mem` in place of its `--mem`.
+    fn job_of(&self, label: &str, mem: &[&str]) -> Run {
         let (release, err) = (self.0.join(format!("{label}.release")), self.0.join(label));
         let mut cmd = self.command();
-        cmd.env("ROBOSLED_TESTHOOK_HEADROOM_MIB", HEADROOM);
-        cmd.args(["run", "--restart=no", "--mem", NEED, "--label", label]);
+        cmd.env("ROBOSLED_TESTHOOK_HEADROOM_MIB", self.headroom());
+        cmd.args(["run", "--restart=no", "--label", label])
+            .args(mem);
         cmd.args(["--", "/bin/sh", "-c", WAIT]).arg(&release);
         cmd.stdin(Stdio::null()).stdout(Stdio::null());
         let child = cmd.stderr(File::create(&err).unwrap()).spawn().unwrap();
@@ -40,6 +46,11 @@ impl Scratch {
         }
     }
 
+    /// The headroom its commands read: what the file `headroom` says, else `HEADROOM`.
+    fn headroom(&self) -> String {
+        std::fs::read_to_string(self.0.join("headroom")).unwrap_or(HEADROOM.into())
+    }
+
     /// Whether the command of the run of `label` has started.
     fn started(&self, label: &str) -> bool {
         self.0.join(format!("{label}.release.started")).exists()
@@ -47,7 +58,9 @@ impl Scratch {
 
     /// `robosled ARGS` to its end: its exit code, stdout and stderr.
     fn robosled(&self, args: &[&str]) -> (i32, String, String) {
-        let out = self.command().args(args).output().unwrap();
+        let mut cmd = self.command();
+        cmd.env("ROBOSLED_TESTHOOK_HEADROOM_MIB", self.headroom());
+        let out = cmd.args(args).output().unwrap();
         let text = |b: Vec<u8>| String::from_utf8(b).unwrap();
         (
             out.status.code().unwrap(),
@@ -163,4 +176,50 @@ fn memory_prints_without_the_holds() {
         "{err}"
     );
     assert_eq!(s.robosled(&["memory", "30%"]).0, 75);
+}
+
+/// `stats --fit` counts what admission does, under a reserve set as a user sets it: of three runs
+/// with the learned need, the two it says have room run and the third waits; it says two while they
+/// run, and what a running job uses is room. Mutations: round the count up; read the configuration
+/// without the settings; count in the room of this moment; leave the live holds out → 2 at the end.
+#[test]
+fn the_count_that_fits_is_what_admission_starts() {
+    let s = Scratch::new("fit");
+    s.memory(&["10%"]);
+    let kept = robosled_core::config::machine().ok().unwrap().total.0 / 10;
+    std::fs::write(s.0.join("headroom"), (kept + 1280).to_string()).unwrap();
+    let now = s.store().now_ns().0;
+    let labels = ["a", "b", "c"].map(|repo| format!("npm test@{repo}"));
+    let rest = r#""waited_s":0,"ran_s":1,"mem_peak_kib":524288}"#;
+    let line = |l| format!("{{\"time_ns\":{now},\"label\":\"{l}\",{rest}\n");
+    let runs = labels.each_ref().map(line).concat().repeat(3);
+    let log = s.state().join("log");
+    let _ = std::fs::DirBuilder::new().mode(0o700).create(&log);
+    std::fs::write(log.join("runs.jsonl"), runs).unwrap();
+    let fits = |n, when| {
+        let (code, out, err) = s.robosled(&["stats", "--fit"]);
+        assert_eq!((code, err.as_str()), (0, ""), "{when}");
+        assert!(
+            out.contains(&format!("\n    {n}  npm test  512 MiB each\n")),
+            "{when}: {out}"
+        );
+    };
+    fits(2, "before");
+    let [a, b, c] = labels.each_ref().map(|l| {
+        let run = s.job_of(l, &[]);
+        until("a run's start or wait", || {
+            s.started(l) || run.stderr().contains("waiting for mem")
+        });
+        run
+    });
+    assert_eq!(labels.each_ref().map(|l| s.started(l)), [true, true, false]);
+    fits(2, "while two run");
+    assert_eq!([a, b, c].map(|r| r.finish()), [0, 0, 0]);
+    let _hold = s.publish_hold(b"other");
+    let mut holds = std::fs::read_dir(s.state().join("holds")).unwrap();
+    let path = holds.next().unwrap().unwrap().path();
+    let body = std::fs::read_to_string(&path).unwrap();
+    let body = body.replace(r#""footprint_mib":0"#, r#""footprint_mib":512"#);
+    std::fs::write(path, body).unwrap();
+    fits(3, "while a job uses 512 MiB");
 }
