@@ -14,5 +14,5 @@ asciinema rec --cols 132 --rows 30 -c docs/demo/demo.sh docs/demo/demo.cast
 agg --font-size 16 docs/demo/demo.cast docs/demo/demo.gif
 ```
 
-The README shows `demo.gif` under its `robosled run` example. A `.cast` file can also be
+The README shows `demo.gif` under "What you see when commands do not fit". A `.cast` file can also be
 uploaded to asciinema.org and linked instead of a GIF.
