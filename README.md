@@ -21,6 +21,13 @@ suite, a type check or a build, in ten sets without Robosled and ten with it:
 <sub>\* Counted apart: six Vue tests that assert wall-clock times and fail under CPU load either way. With
 them, 37 failed checks without Robosled and 14 with it.</sub>
 
+<a href="https://github.com/robosled/robosled/blob/main/docs/replay/README.md">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/robosled/robosled/main/docs/replay/replay-16gb-mac-dark.gif">
+  <img src="https://raw.githubusercontent.com/robosled/robosled/main/docs/replay/replay-16gb-mac-light.gif" width="560" alt="A replay of recorded data from pair 5, the median of the ten pairs by time to verdict, on the 16 GiB Mac with 16 agents' real checks: without Robosled all 16 were done in 6 minutes 25 seconds, 3 failed, swap grew by 4,352 MiB and memory pressure was at warn or worse for 5 minutes 32 seconds; with Robosled they were done in 3 minutes 2 seconds, none failed, swap did not grow and memory pressure stayed normal. One Vue run on each side failed only the timing tests counted apart.">
+</picture>
+</a>
+
 In WSL2 (31 GiB) on a Windows PC, with 19 agents and ten sets each way, the kernel's out-of-memory killer
 struck 15 times without Robosled and never with it. Failed checks fell from 55 of 190 to 2, neither caused
 by RAM, and every set finished sooner.

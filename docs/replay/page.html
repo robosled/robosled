@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<!-- The replay's drawing. build.mjs calls setup(numbers, cut, theme), then draw(t) for each frame. Nothing here is
+     a figure of its own: every count, time and size comes from what build.mjs derives from the records and passes
+     in. The one number in its wording is Vue's six timing tests, as docs/measured.md names them. -->
+<html><head><meta charset="utf-8"><style>html,body{margin:0;padding:0}svg{display:block}</style></head>
+<body><svg id="s" xmlns="http://www.w3.org/2000/svg"></svg>
+<script>
+const NS = 'http://www.w3.org/2000/svg', SVG = document.getElementById('s');
+const SANS = '-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif', MONO = '"SF Mono", Menlo, Consolas, monospace';
+const THEMES = {
+  light: { bg: '#ffffff', fg: '#1f2328', muted: '#59636e', line: '#d1d9e0', panel: '#f6f8fa', run: '#0969da', passed: '#1a7f37',
+           failed: '#cf222e', timing: '#9a6700', wait: '#afb8c1', swap: '#8250df', lv: { 1: '#1a7f37', 2: '#9a6700', 4: '#cf222e' } },
+  dark:  { bg: '#0d1117', fg: '#f0f6fc', muted: '#9198a1', line: '#3d444d', panel: '#151b23', run: '#4493f8', passed: '#3fb950',
+           failed: '#f85149', timing: '#d29922', wait: '#656c76', swap: '#ab7df8', lv: { 1: '#3fb950', 2: '#d29922', 4: '#f85149' } },
+};
+const LEVEL = { 1: 'normal', 2: 'warn', 4: 'critical' };
+let D, CUT, C, W, H, P;
+
+function el(tag, attrs, parent = SVG, text) {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) if (v !== undefined) e.setAttribute(k, v);
+  if (text !== undefined) e.textContent = text;
+  parent.appendChild(e); return e;
+}
+const g = (p, a = {}) => el('g', a, p);
+function txt(p, x, y, s, size, a = {}) {
+  const { mono, ...rest } = a;
+  return el('text', { x, y, 'font-size': size, 'font-family': mono ? MONO : SANS, fill: C.fg, ...rest }, p, s);
+}
+const mid = { 'text-anchor': 'middle' }, bold = { 'font-weight': 700 };
+const clamp = v => Math.max(0, Math.min(1, v));
+const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const mib = n => `${n.toLocaleString('en-US')} MiB`;
+const up2 = x => (Math.ceil(x * 100) / 100).toFixed(2); // a ratio rounded against Robosled, as docs/measured.md does
+
+// One arm at set time t, from its record alone: the last reading at or before t, and each agent's state.
+function state(a, t) {
+  let s = a.samples[0], peak = s[2], warn = 0;
+  for (let i = 0; i < a.samples.length && a.samples[i][0] <= t; i++) {
+    s = a.samples[i]; peak = Math.max(peak, s[2]);
+    const n = a.samples[i + 1];
+    if (s[1] >= 2) warn += Math.max(0, Math.min(n ? n[0] : t, t) - s[0]);
+  }
+  const ag = a.agents.map(x => t < x.arrival ? 'none' : t < x.start ? 'wait' : t < x.end ? 'run' : x.fate);
+  const n = k => ag.filter(x => x === k).length;
+  return { level: s[1], swap: s[2], peak, warn, ag, running: n('run'), waiting: n('wait'),
+           done: n('passed') + n('failed') + n('timing'), failed: n('failed'), timing: n('timing'), finished: t >= a.makespan };
+}
+
+function setup(data, cut, theme) {
+  D = data; CUT = cut; C = THEMES[theme];
+  const F = D.F.makespan;
+  P = cut === 'film'
+    ? { speed: 8, w: 1920, h: 1080, card: 5, end: 54, duration: 60 }
+    : { speed: 30, w: 720, h: 578, card: 3, end: 3 + F / 30 + 2.5, duration: 3 + F / 30 + 2.5 };
+  W = P.w; H = P.h;
+  SVG.setAttribute('width', W); SVG.setAttribute('height', H); SVG.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  return { viewport: { width: W, height: H }, duration: P.duration };
+}
+
+// On screen in every frame of both cuts.
+// The pair is the median by one measure only, mean time from arrival to verdict; docs/replay/README.md says what that
+// means for the other figures.
+function label(y, size, lines = 1) {
+  const a = `Replay of recorded data, not a screen recording · ${P.speed}×`;
+  const b = `${D.pair.replace('-', ' ')}, the median of ten by time to verdict`;
+  const o = { ...mid, fill: C.muted, 'font-weight': 600 };
+  if (lines === 1) return txt(SVG, W / 2, y, `${a} · ${b}`, size, o);
+  txt(SVG, W / 2, y, a, size, o); txt(SVG, W / 2, y + size * 1.25, b, size, o);
+}
+const setTime = tf => Math.max(0, Math.min(D.F.makespan, (tf - P.card) * P.speed));
+
+function draw(tf) {
+  SVG.innerHTML = '';
+  el('rect', { x: 0, y: 0, width: W, height: H, fill: C.bg });
+  return CUT === 'film' ? drawFilm(tf) : drawLoop(tf);
+}
+
+// ---------------------------------------------------------------- the 60 s film
+function drawFilm(tf) {
+  label(40, 26);
+  if (tf < P.card) return resultCard(g(SVG));
+  if (tf >= P.end) return endCard(g(SVG, { opacity: clamp((tf - P.end) / 0.4) }));
+  const t = setTime(tf), q = g(SVG, { opacity: clamp((tf - P.card) / 0.3) });
+  txt(q, W / 2, 128, mmss(t), 76, { ...mid, 'font-weight': 800, mono: 1 });
+  txt(q, 660, 116, 'set clock, the same for both runs', 22, { 'text-anchor': 'end', fill: C.muted });
+  txt(q, 660, 144, 'each run from its own first agent', 22, { 'text-anchor': 'end', fill: C.muted });
+  txt(q, 1260, 116, `${D.agents} agents, ${D.stagger_s} s apart,`, 22, { fill: C.muted });
+  txt(q, 1260, 144, 'the same checks in the same order', 22, { fill: C.muted });
+  filmPanel(q, D.F, 'Without Robosled', 40, t);
+  filmPanel(q, D.K, `With Robosled ${D.robosled}`, 980, t);
+}
+
+function resultCard(p) {
+  const F = D.F, K = D.K, xF = 1060, xK = 1560;
+  txt(p, W / 2, 150, `One ${D.machine}, ${D.agents} agents' real checks, ${D.stagger_s} s apart`, 58, { ...mid, ...bold });
+  txt(p, xF, 270, 'Without Robosled', 44, { ...mid, ...bold, fill: C.failed });
+  txt(p, xK, 270, 'With Robosled', 44, { ...mid, ...bold, fill: C.passed });
+  const rows = [
+    [[`all ${D.agents} done in`], a => mmss(a.makespan)],
+    [['failed checks'], a => String(a.failed), a => `+${a.failed_any - a.failed} failed only Vue's timing tests`],
+    [['swap grew by'], a => mib(a.swap_growth)],
+    [['memory pressure at', 'warn or worse'], a => mmss(a.warn_s)],
+  ];
+  rows.forEach(([what, f, sub], i) => {
+    const y = 410 + i * 150;
+    what.forEach((s, j) => txt(p, 150, y - 18 * (what.length - 1) + j * 42, s, 36, { fill: C.muted }));
+    for (const [x, a] of [[xF, F], [xK, K]]) {
+      txt(p, x, y + 22, f(a), 84, { ...mid, 'font-weight': 800, mono: 1 });
+      if (sub) txt(p, x, y + 62, sub(a), 22, { ...mid, fill: C.timing });
+    }
+  });
+  txt(p, W / 2, 1010, `Records: github.com/${D.source.repo}/tree/main/${D.source.path} · every number here is drawn from them by docs/replay/build.mjs`,
+      22, { ...mid, fill: C.muted });
+  txt(p, W / 2, 1044, `Vue's six wall-clock tests fail under CPU load with or without Robosled, so they are counted apart, as in docs/measured.md.`,
+      22, { ...mid, fill: C.muted });
+}
+
+function filmPanel(p, a, name, x, t) {
+  const s = state(a, t), w = 900, T = Math.ceil(D.F.makespan / 30) * 30, own = Math.min(t, a.makespan);
+  const q = g(p, { transform: `translate(${x} 172)` });
+  el('rect', { x: 0, y: 0, width: w, height: 888, rx: 18, fill: C.panel, stroke: C.line, 'stroke-width': 2 }, q);
+  txt(q, 36, 58, name, 40, bold);
+  if (s.finished) txt(q, 36, 112, `all ${D.agents} done at ${mmss(a.makespan)}`, 36, { 'font-weight': 800, fill: a.failed ? C.failed : C.passed });
+  else txt(q, 36, 112, `running ${s.running} · waiting ${s.waiting} · done ${s.done} of ${D.agents}`, 32, { 'font-weight': 600 });
+  const failLine = `failed ${s.failed}` + (s.timing ? ` · +${s.timing} failed only Vue's timing tests` : '');
+  txt(q, 36, 152, failLine, 26, { 'font-weight': 600, fill: s.failed ? C.failed : C.muted });
+  // pressure, as macOS reported it in the last reading
+  const col = C.lv[s.level];
+  el('rect', { x: 36, y: 178, width: 420, height: 64, rx: 32, fill: col, opacity: 0.15 }, q);
+  txt(q, 246, 222, `memory pressure: ${LEVEL[s.level]}`, 30, { ...mid, ...bold, fill: col });
+  txt(q, 490, 206, `warn or worse so far`, 22, { fill: C.muted });
+  txt(q, 490, 236, mmss(s.warn), 28, { 'font-weight': 800, mono: 1, fill: s.warn > 0 ? C.lv[2] : C.fg });
+  txt(q, 36, 290, `swap used ${mib(s.swap)}`, 30, { 'font-weight': 700, fill: s.peak > a.swap_start ? C.failed : C.fg });
+  txt(q, 440, 290, `at the start ${mib(a.swap_start)} · highest ${mib(s.peak)}`, 22, { fill: C.muted });
+  // swap over the set, the pressure band beneath it; the same axes on both sides
+  const cx = 36, cw = w - 72, cy = 312, ch = 110, X = v => cx + cw * v / T, Y = v => cy + ch - ch * v / 6144;
+  el('rect', { x: cx, y: cy, width: cw, height: ch + 18, fill: C.bg, stroke: C.line }, q);
+  for (const m of [2048, 4096]) {
+    el('line', { x1: cx, y1: Y(m), x2: cx + cw, y2: Y(m), stroke: C.line, 'stroke-dasharray': '3 5' }, q);
+    txt(q, cx + 8, Y(m) - 6, `${m / 1024} GiB`, 16, { fill: C.muted });
+  }
+  txt(q, cx + cw - 8, cy + 22, 'swap used, with memory pressure beneath', 16, { 'text-anchor': 'end', fill: C.muted });
+  const shown = a.samples.filter(r => r[0] <= own);
+  shown.forEach((r, i) => {
+    const n = shown[i + 1], x1 = X(r[0]), x2 = X(n ? n[0] : own);
+    el('rect', { x: x1, y: cy + ch + 4, width: Math.max(1, x2 - x1 + 0.6), height: 12, fill: C.lv[r[1]] }, q);
+  });
+  if (shown.length > 1) el('polyline', { points: shown.map(r => `${X(r[0]).toFixed(1)},${Y(r[2]).toFixed(1)}`).join(' '), fill: 'none', stroke: C.swap, 'stroke-width': 3 }, q);
+  // one row per agent, on the same time axis
+  const gx = 300, gw = w - gx - 36, rx = v => gx + gw * Math.min(v, t) / T, top = 462;
+  a.agents.forEach((ag, i) => {
+    const y = top + i * 24, st = s.ag[i];
+    txt(q, 36, y + 17, ag.check, 17, { mono: 1, fill: st === 'none' ? C.wait : C.fg });
+    if (st === 'none') return;
+    if (ag.start > ag.arrival) el('rect', { x: rx(ag.arrival), y: y + 4, width: Math.max(1, rx(ag.start) - rx(ag.arrival)), height: 14, fill: C.wait }, q);
+    if (t < ag.start) return;
+    el('rect', { x: rx(ag.start), y: y + 4, width: Math.max(1.5, rx(ag.end) - rx(ag.start)), height: 14, fill: C[st] }, q);
+    if (st !== 'run') txt(q, rx(ag.end) + 6, y + 17, st === 'passed' ? '✓' : st === 'failed' ? `✗ exit ${ag.rc}` : '◆ timing only', 16, { ...bold, fill: C[st] });
+  });
+  if (!s.finished) el('line', { x1: rx(t), y1: top - 4, x2: rx(t), y2: top + a.agents.length * 24, stroke: C.muted, 'stroke-dasharray': '4 4' }, q);
+  if (s.finished && a.makespan < D.F.makespan) {
+    el('rect', { x: 600, y: 560, width: 264, height: 120, rx: 16, fill: C.bg, stroke: C.passed, 'stroke-width': 3 }, q);
+    txt(q, 732, 610, `all ${D.agents} done`, 34, { ...mid, 'font-weight': 800, fill: C.passed });
+    txt(q, 732, 656, `at ${mmss(a.makespan)}`, 34, { ...mid, 'font-weight': 800, fill: C.passed });
+  }
+  const lg = [['waiting for memory', C.wait], ['running', C.run], ['passed', C.passed], ['failed', C.failed], ["failed only Vue's timing tests", C.timing]];
+  let lx = 36;
+  for (const [s2, c] of lg) {
+    el('rect', { x: lx, y: 856, width: 14, height: 14, fill: c }, q);
+    const e = txt(q, lx + 20, 869, s2, 17, { fill: C.muted }); lx += 20 + e.getComputedTextLength() + 22;
+  }
+}
+
+function endCard(p) {
+  const T = D.ten;
+  txt(p, W / 2, 170, `All ten pairs on this Mac, run the same way`, 58, { ...mid, ...bold });
+  const lines = [
+    [`With Robosled: no check failed (0 of ${T.checks}), swap never grew, memory pressure never reached warn.`, C.passed],
+    [`Without: ${T.failed_F} of ${T.checks} failed, and swap grew by ${mib(T.swap_growth_F[0])} to ${mib(T.swap_growth_F[1])} in every set.`, C.failed],
+    [`More than twice as fast: from an agent's arrival to its verdict, a median ${up2(T.ratio_median)} of the time without Robosled.`, C.fg],
+    [`The whole set: a median ${up2(T.makespan_ratio_median)} of the time.`, C.fg],
+  ];
+  lines.forEach(([s, col], i) => txt(p, W / 2, 320 + i * 96, s, 38, { ...mid, ...bold, fill: col }));
+  txt(p, W / 2, 740, `Vue's six wall-clock tests fail under CPU load in both arms; Robosled gates memory, not CPU.`, 28, { ...mid, fill: C.timing });
+  txt(p, W / 2, 782, `As in docs/measured.md they are counted apart: counting them, ${T.failed_any_K} failed with Robosled and ${T.failed_any_F} without.`, 28, { ...mid, fill: C.timing });
+  txt(p, W / 2, 900, `github.com/${D.source.repo}/tree/main/${D.source.path}`, 36, { ...mid, ...bold });
+  txt(p, W / 2, 948, `Robosled ${D.robosled}, default settings · regenerate this film with docs/replay/build.mjs in robosled/robosled`, 24, { ...mid, fill: C.muted });
+}
+
+// ---------------------------------------------------------------- the README loop
+// The result first, then the run replayed from 0:00, then the result again.
+function drawLoop(tf) {
+  const replay = tf >= P.card && setTime(tf) < D.F.makespan, t = replay ? setTime(tf) : D.F.makespan;
+  label(22, 17, 2);
+  txt(SVG, W / 2, 76, replay ? `${D.agents} agents' real checks · replaying ${mmss(t)}` : `One ${D.machine}, ${D.agents} agents' real checks`, 25, { ...mid, ...bold });
+  loopPanel(D.F, 'Without Robosled', 12, t, replay);
+  loopPanel(D.K, 'With Robosled', 368, t, replay);
+  // the bars' key, centred under both panels
+  const key = g(SVG), items = [['waiting for memory', C.wait], ['running', C.run], ['passed', C.passed], ['failed', C.failed], ["Vue's timing tests only", C.timing]];
+  let x = 0;
+  for (const [s2, c] of items) {
+    el('rect', { x, y: 552, width: 12, height: 12, fill: c }, key);
+    x += 17 + txt(key, x + 17, 563, s2, 17, { fill: C.muted }).getComputedTextLength() + 16;
+  }
+  key.setAttribute('transform', `translate(${(W - x + 16) / 2} 0)`);
+}
+
+function loopPanel(a, name, x, t, replay) {
+  const s = state(a, t), w = 340, T = D.F.makespan;
+  const q = g(SVG, { transform: `translate(${x} 92)` });
+  el('rect', { x: 0, y: 0, width: w, height: 446, rx: 14, fill: C.panel, stroke: C.line, 'stroke-width': 2 }, q);
+  txt(q, w / 2, 40, name, 28, { ...mid, ...bold, fill: a === D.K ? C.passed : C.failed });
+  if (s.finished) {
+    txt(q, w / 2, 108, mmss(a.makespan), 66, { ...mid, 'font-weight': 800, mono: 1 });
+    txt(q, w / 2, 136, `all ${D.agents} done`, 21, { ...mid, fill: C.muted });
+  } else {
+    txt(q, w / 2, 108, `${s.done}/${D.agents}`, 66, { ...mid, 'font-weight': 800, mono: 1, fill: C.muted });
+    txt(q, w / 2, 136, `done, ${s.waiting} waiting`, 21, { ...mid, fill: C.muted });
+  }
+  const live = replay && !s.finished;
+  txt(q, w / 2, 172, live ? 'memory pressure' : 'memory pressure at warn or worse', 20, { ...mid, fill: C.muted });
+  txt(q, w / 2, 202, live ? LEVEL[s.level] : mmss(a.warn_s), 26,
+      { ...mid, ...bold, fill: live ? C.lv[s.level] : a.warn_s > 0 ? C.lv[2] : C.passed });
+  txt(q, w / 2, 240, live ? `swap ${mib(s.swap)}` : `swap grew ${mib(a.swap_growth)}`, 25,
+      { ...mid, ...bold, fill: (live ? s.peak : a.swap_max) > a.swap_start ? C.failed : live ? C.fg : C.passed });
+  const gx = 22, gw = w - 44, rx = v => gx + gw * Math.min(v, t) / T;
+  a.agents.forEach((ag, i) => {
+    const y = 258 + i * 8, st = s.ag[i];
+    if (st === 'none') return;
+    if (ag.start > ag.arrival) el('rect', { x: rx(ag.arrival), y, width: Math.max(1, rx(ag.start) - rx(ag.arrival)), height: 6, fill: C.wait }, q);
+    if (t >= ag.start) el('rect', { x: rx(ag.start), y, width: Math.max(1.5, rx(ag.end) - rx(ag.start)), height: 6, fill: C[st] }, q);
+  });
+  // green only once the run has ended: a running set's "0 failed" is not yet a result
+  txt(q, w / 2, 414, `${s.failed} failed`, 30, { ...mid, 'font-weight': 800, fill: s.failed ? C.failed : s.finished ? C.passed : C.muted });
+  if (s.timing) txt(q, w / 2, 436, `+${s.timing} failed only Vue's timing tests`, 17, { ...mid, fill: C.timing });
+}
+</script></body></html>
