@@ -67,12 +67,19 @@ No telemetry, no account, no daemon, no root:
 
 ## What you see when commands do not fit
 
-A command that does not fit waits its turn in one queue and says why.
+A command that does not fit waits its turn in one queue and says why. This film of half a minute shows
+how; its machines and numbers are illustrative:
+
+![Animated explainer, about 30 s, with illustrative machines and numbers: eight agents on a 24 GB Mac hand their test runs to Robosled; a run starts on this Mac when its memory fits, and otherwise waits here first; while it waits, a label opted in as "anywhere" is offered to a Mac mini, a Linux box and a Windows PC (WSL2), and another machine takes it only if it has the program it needs and room; labels stay local by default, so e2e waits on this Mac; a short run that ends before the head of the line could start goes first; the watchdog, on by default, stops a new run that grows far past its reservation while swap fills, and it runs again from its place in line; a higher reserve sends new runs to the other machines.](https://raw.githubusercontent.com/robosled/robosled/main/docs/img/explainer.gif)
+
+A command leaves this machine only if you
+[allow it](#run-on-your-other-machines-a-peer-pool-over-ssh), and it goes from a Mac to a Linux or WSL2
+machine only if its label also says `system = "any"`. A longer film (68 s), with the peer pool, the
+custom reserve and the menu bar app, is [on YouTube](https://youtu.be/mtUuQ9Q42r4).
+
+In a terminal, a queue of four commands looks like this:
 
 ![Four agents each start a command that asks for 60 % of the machine's memory: Robosled admits the first, queues the other three in arrival order, admits each in turn as the one before finishes, and robosled status shows what runs and what waits at each step.](docs/demo/demo.gif)
-
-A [68-second explainer on YouTube](https://youtu.be/mtUuQ9Q42r4), with illustrative numbers, also shows
-the peer pool, the custom reserve and the menu bar app.
 
 ## For coding agents: Claude Code, Codex and others
 
