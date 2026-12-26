@@ -25,7 +25,8 @@ In WSL2 (31 GiB) on a Windows PC, with 19 agents and ten sets each way, the kern
 struck 15 times without Robosled and never with it. Failed checks fell from 55 of 190 to 2, neither caused
 by RAM, and every set finished sooner.
 
-Both loads were tuned until runs without Robosled failed, and no run tried a plain job limit:
+The loads were tuned beforehand, on the Mac until checks failed without Robosled and not with it, in WSL2
+until the out-of-memory killer struck without it, and no run tried a plain job limit:
 [how it was measured](docs/measured.md).
 
 Install it, on macOS (Apple silicon), Linux or WSL2:
