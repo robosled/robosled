@@ -6,7 +6,7 @@ resolver = "3"
 members = ["crates/robosled-sys", "crates/robosled-core", "crates/robosled"]
 
 [workspace.package]
-version = "1.1.0"
+version = "1.2.0"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"
@@ -14,8 +14,8 @@ repository = "https://github.com/robosled/robosled"
 
 # The crates are published together, each pinned to its siblings' exact version: bump all three.
 [workspace.dependencies]
-robosled-sys = { path = "crates/robosled-sys", version = "=1.1.0" }
-robosled-core = { path = "crates/robosled-core", version = "=1.1.0" }
+robosled-sys = { path = "crates/robosled-sys", version = "=1.2.0" }
+robosled-core = { path = "crates/robosled-core", version = "=1.2.0" }
 libc = "0.2"
 rustix = { version = "1.1.6", features = ["fs", "event", "process", "time"] }
 serde = { version = "1.0.229", features = ["derive"] }
