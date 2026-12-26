@@ -32,7 +32,7 @@ until the out-of-memory killer struck without it, and no run tried a plain job l
 Install it, on macOS (Apple silicon), Linux or WSL2:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/robosled/robosled/v1.1.0/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/robosled/robosled/v1.2.0/install.sh | sh
 ```
 
 Or `brew install robosled/tap/robosled`, `pipx install robosled`, `uv tool install robosled` or
