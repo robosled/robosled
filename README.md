@@ -2,7 +2,7 @@
 
 [![Release](https://img.shields.io/github/v/release/robosled/robosled?sort=semver)](https://github.com/robosled/robosled/releases/latest)
 [![runs on: macOS · Linux · WSL2](https://img.shields.io/badge/runs%20on-macOS%20%C2%B7%20Linux%20%C2%B7%20WSL2-blue)](#status-and-limits-what-does-not-work)
-[![License: MIT](https://img.shields.io/github/license/robosled/robosled)](LICENSE)
+[![License: MIT](https://img.shields.io/github/license/robosled/robosled)](/LICENSE)
 
 **Robosled keeps parallel coding agents from freezing your computer. Each test run or build waits until
 the RAM it needed before is free.**
@@ -27,7 +27,7 @@ by RAM, and every set finished sooner.
 
 The loads were tuned beforehand, on the Mac until checks failed without Robosled and not with it, in WSL2
 until the out-of-memory killer struck without it, and no run tried a plain job limit:
-[how it was measured](docs/measured.md).
+[how it was measured](/docs/measured.md).
 
 Install it, on macOS (Apple silicon), Linux or WSL2:
 
@@ -83,7 +83,7 @@ A longer film (68 s), with the peer pool, the custom reserve and the menu bar ap
 
 In a terminal, a queue of four commands looks like this:
 
-![Four agents each start a command that asks for 60 % of the machine's memory: Robosled admits the first, queues the other three in arrival order, admits each in turn as the one before finishes, and robosled status shows what runs and what waits at each step.](docs/demo/demo.gif)
+![Four agents each start a command that asks for 60 % of the machine's memory: Robosled admits the first, queues the other three in arrival order, admits each in turn as the one before finishes, and robosled status shows what runs and what waits at each step.](/docs/demo/demo.gif)
 
 ## For coding agents: Claude Code, Codex and others
 
@@ -96,7 +96,7 @@ runs them, then `robosled doctor`.
 
 For Claude Code and Codex, `setup` installs one plugin whose hook refuses a bare `go test ./...`,
 `cargo test` or `pytest -n 8` once and offers it back as `robosled run --restart=yes -- <the same
-command>` ([the plugin](integrations/claude-code/README.md)). By hand:
+command>` ([the plugin](/integrations/claude-code/README.md)). By hand:
 
 ```sh
 claude plugin marketplace add robosled/robosled && claude plugin install robosled@robosled
@@ -113,11 +113,11 @@ Amp and others.
 | Agent | How it learns to use Robosled |
 |---|---|
 | Claude Code, Codex | The plugin: its hook refuses a bare heavy command once and offers it back under Robosled. Tested. |
-| Cursor (Grok Build), OpenCode, Gemini CLI, Antigravity, GitHub Copilot, Windsurf (Devin Desktop), Cline, Kilo Code, Zed, Goose, Amp, Kiro CLI (3.7.1 or newer), Factory Droid, Qwen Code, Junie, Warp, Pi, Crush, OpenHands | [The skill](skills/robosled/SKILL.md): `npx skills add robosled/robosled`. Each one's documentation says it loads skills from `.agents/skills`; we have run it only in Claude Code and Codex. |
-| Any other agent | [One paragraph](docs/agent-setup.md) in the rules file it reads. |
+| Cursor (Grok Build), OpenCode, Gemini CLI, Antigravity, GitHub Copilot, Windsurf (Devin Desktop), Cline, Kilo Code, Zed, Goose, Amp, Kiro CLI (3.7.1 or newer), Factory Droid, Qwen Code, Junie, Warp, Pi, Crush, OpenHands | [The skill](/skills/robosled/SKILL.md): `npx skills add robosled/robosled`, with `-g` for Grok Build's terminal app. Each one's documentation says it loads skills from `.agents/skills`; we have run it only in Claude Code and Codex. |
+| Any other agent | [One paragraph](/docs/agent-setup.md) in the rules file it reads. |
 
 Gemini CLI and Copilot CLI also have
-[a hook to register by hand](docs/agent-setup.md#gemini-cli-and-copilot-cli-an-untested-hook), not yet
+[a hook to register by hand](/docs/agent-setup.md#gemini-cli-and-copilot-cli-an-untested-hook), not yet
 tested in either program.
 
 The optional macOS menu bar app, [robosled/robosled-menubar](https://github.com/robosled/robosled-menubar),
@@ -177,7 +177,7 @@ watchdog demo also kept the local telemetry record.) The story behind these runs
 - **Its own cost, on the Air:** under a quarter of one percent of one core per run (0.097 to 0.237 %),
   with 1, 4 or 8 runs at once.
 
-How each was run, its limits and every number: [docs/measured.md](docs/measured.md).
+How each was run, its limits and every number: [docs/measured.md](/docs/measured.md).
 
 ## FAQ
 
@@ -200,7 +200,7 @@ It depends on what they run, not on how many there are. 16 agents running real t
 and builds at once on a 16 GiB MacBook Air never grew swap under Robosled, in ten sets out of ten, and no
 check failed except on Vue's six tests that assert wall-clock times. Robosled lets them share the machine by
 starting heavy commands when they fit. Once your own commands have run a few times, `robosled stats --fit`
-says how many of the heaviest have room to start at once
+says how many of the heaviest have room to start at once when no other Robosled command runs
 ([what it counts](#how-many-of-a-command-fit)).
 
 ### Will it kill my tests?
@@ -215,8 +215,8 @@ within memory.
 ### Does it work with Cursor, OpenCode, Gemini CLI or Copilot?
 
 Yes, and with Antigravity and [others](#for-coding-agents-claude-code-codex-and-others): it is a command prefix
-any agent can run, with the rule in its instructions ([a paragraph for its instructions file](docs/agent-setup.md)
-or [SKILL.md](skills/robosled/SKILL.md)). The plugin's automatic hook works in Claude Code and Codex.
+any agent can run, with the rule in its instructions ([a paragraph for its instructions file](/docs/agent-setup.md)
+or [SKILL.md](/skills/robosled/SKILL.md)). The plugin's automatic hook works in Claude Code and Codex.
 
 ### Isn't a semaphore or `flock` enough?
 
@@ -228,9 +228,9 @@ memory is free; Robosled admits each command by its learned need against the fre
 Yes: Linux x86_64 and arm64, and in WSL2. On 16 GiB Linux VMs (EC2 and GitHub-hosted runners), x86_64
 and arm64, with and without swap, no check run under Robosled failed or was killed by the kernel, while
 without it every set overloaded, on GitHub's runners as the kit's guard defines it
-([the Linux burn-in](docs/measured.md#the-linux-burn-in)). In WSL2 on a Windows PC, 19 agents failed 2 checks
+([the Linux burn-in](/docs/measured.md#the-linux-burn-in)). In WSL2 on a Windows PC, 19 agents failed 2 checks
 of 190 under Robosled, neither from memory, against 55 without it, and the kernel's out-of-memory killer
-struck 15 times without it and never with it ([WSL2](docs/measured.md#nineteen-agents-in-wsl2-on-a-windows-pc)). Without swap,
+struck 15 times without it and never with it ([WSL2](/docs/measured.md#nineteen-agents-in-wsl2-on-a-windows-pc)). Without swap,
 admission is what protects you: in those runs a hog that grew far past its need met the kernel's
 out-of-memory killer before the watchdog acted, and the kernel took a Robosled run started with
 `--restart=yes` (`oom_score_adj` 500) every time. Such a run exits 137 and is not run again.
@@ -260,7 +260,7 @@ which fail under CPU load either way. Flakiness of other kinds stays.
 No.
 
 - **No telemetry.** It opens no network connection itself and sends nothing unless you set up a pool.
-  The optional `[telemetry]` record is off by default and is [files on this machine](docs/telemetry.md).
+  The optional `[telemetry]` record is off by default and is [files on this machine](/docs/telemetry.md).
 - **No account, no server.** A [pool](#run-on-your-other-machines-a-peer-pool-over-ssh) copies the
   repository only to machines you name, over your own `ssh`.
 - **No daemon.** Nothing runs between commands: each run with memory reserved for its command does the
@@ -274,7 +274,7 @@ Yes: coreslot was renamed Robosled at 1.0. Install `robosled`, move `config.toml
 `claude-code-shapes.json` from `~/.config/coreslot/` to `~/.config/robosled/` if you set them (a pin you
 do not move, `no_restart = true` included, no longer applies), run `robosled setup`, then remove
 `coreslot`, its plugin and its menu bar app; each label learns its need again.
-[The changelog](CHANGELOG.md) lists every step and every renamed command, variable and path.
+[The changelog](/CHANGELOG.md) lists every step and every renamed command, variable and path.
 
 ## When you do not need Robosled
 
@@ -366,7 +366,7 @@ directory.
 | `robosled trim <hold-id>` | a running job reserves what it uses; `--to SIZE`: at least SIZE, and a later `--to` can raise it again, up to the need it asked for |
 | `robosled stop <hold-id>` | SIGTERM to a running job's run; it is not restarted |
 
-`robosled <command> --help` prints each command's usage, and [`PROTOCOL.md`](PROTOCOL.md) sections 13
+`robosled <command> --help` prints each command's usage, and [`PROTOCOL.md`](/PROTOCOL.md) sections 13
 and 12.5 define `cancel`, `move`, `start` and `trim` exactly.
 
 While it waits, a run prints why, and every 30 s again:
@@ -413,7 +413,7 @@ cancellation, `--strict`, giving up after 3 stops), 69 a run that is not `--rest
 ([Run on your other machines](#run-on-your-other-machines-a-peer-pool-over-ssh)), 64 a usage error, 130 `Ctrl-C` while waiting,
 126 / 127 a command that is not executable / not found, and 70 an internal error. `status` exits 3
 while runs fail open, and `doctor` 1 when it finds a problem
-([`PROTOCOL.md` section 19](PROTOCOL.md#19-exit-status)).
+([`PROTOCOL.md` section 19](/PROTOCOL.md#19-exit-status)).
 
 When the state directory cannot be used (a network filesystem, permissions open to group or others,
 an invalid configuration), `run` fails open: it runs the command at once, says so on stderr and
@@ -508,7 +508,7 @@ robosled: ran on alpha (macos); stayed here: .npmrc; changed there, not brought 
 ```
 
 `--needs-env A,B` says that the command depends on those variables: the run stays here unless its
-label's `env` names them all. For a label that may leave, the [agent hook](integrations/claude-code/README.md)
+label's `env` names them all. For a label that may leave, the [agent hook](/integrations/claude-code/README.md)
 refuses once a command line that sets variables, one under `robosled run` too, and offers it with this option.
 
 A pack over 50 MB adds its size to the `sent to` line, since an unignored build directory
@@ -540,8 +540,8 @@ It waits in that host's queue and learns its need there. `--strict` refuses (75)
 unbudgeted when the host's state cannot be used, and `--timeout D` or `--no-wait` let a caller try
 another host; the command's own status passes through, so a 75 or 127 can also be the command's.
 `robosled status --json` over `ssh` shows a host's memory, jobs and queue
-([`docs/status-json.md`](docs/status-json.md)). Everything that logs in as one user shares that
-host's budget ([`PROTOCOL.md` section 4.1](PROTOCOL.md#41-location)).
+([`docs/status-json.md`](/docs/status-json.md)). Everything that logs in as one user shares that
+host's budget ([`PROTOCOL.md` section 4.1](/PROTOCOL.md#41-location)).
 
 **In the menu bar app.** [robosled/robosled-menubar](https://github.com/robosled/robosled-menubar)
 lists `ssh` hosts in Settings, Machines. While the popover is open it reads each at most every 30 s with
@@ -567,7 +567,7 @@ before the head could start, or, one at a time, while macOS reports normal memor
 command with no earlier run never does. When no Robosled command runs, the head starts once the
 reserve is free.
 After a command's peak, a learned or default need shrinks to what it has used lately plus a margin
-([`PROTOCOL.md` sections 10 and 12](PROTOCOL.md#12-admission)).
+([`PROTOCOL.md` sections 10 and 12](/PROTOCOL.md#12-admission)).
 
 **Container work.** A container's processes are not in the command's process tree. A command named
 `docker`, `docker-compose` or `podman` with no pinned need passes the queue while another command
@@ -598,8 +598,8 @@ stopped: the oldest command still running unless an older one is starved, which 
 command's process group (`setsid`, a build daemon) survives a stop. A command is judged only after
 a run of its label has completed and measured its normal; until then only the floor can stop it.
 `[watch] mode = "observe"` does everything but the kill. The thresholds are fixed
-([`PROTOCOL.md` sections 22 to 24](PROTOCOL.md#23-the-watchdog)):
-[the calibration notes](calibration/README.md#what-the-defaults-rest-on) say which of them recorded
+([`PROTOCOL.md` sections 22 to 24](/PROTOCOL.md#23-the-watchdog)):
+[the calibration notes](/calibration/README.md#what-the-defaults-rest-on) say which of them recorded
 runs of two Macs support (Linux is not calibrated), and the 1 GiB stop floor and the 2 GiB floor of
 swap room are round values, not calibrated. Uncalibrated on Linux, they still did their job in the Linux
 burn-in: with swap, the watchdog stopped the youngest hog first in 15 of 15 trials on five machines, and
@@ -664,14 +664,14 @@ no_restart = true     # never stopped, so never run twice; wins over --restart=y
 
 The state lives in `~/Library/Application Support/robosled/` on macOS and `~/.local/state/robosled/`
 on Linux, and must not be open to group or others. `ROBOSLED_STATE_DIR` overrides it, with the
-configuration, for a separate budget. The local record ([its files](docs/telemetry.md)) stays on
-this machine, and [`docs/status-json.md`](docs/status-json.md) describes `status --json`.
+configuration, for a separate budget. The local record ([its files](/docs/telemetry.md)) stays on
+this machine, and [`docs/status-json.md`](/docs/status-json.md) describes `status --json`.
 
 ## Status and limits (what does not work)
 
 1.0: the on-disk format and the CLI are frozen through 1.x, and a breaking change waits for 2.0; the
-[changelog](CHANGELOG.md) says what each release changed, and
-[`docs/status-json.md`](docs/status-json.md) says how `status --json` may grow. One maintainer.
+[changelog](/CHANGELOG.md) says what each release changed, and
+[`docs/status-json.md`](/docs/status-json.md) says how `status --json` may grow. One maintainer.
 
 - **Platforms.** macOS on Apple silicon and Linux on x86_64 and arm64; Windows in WSL2. No Intel Mac
   build.
@@ -681,10 +681,10 @@ this machine, and [`docs/status-json.md`](docs/status-json.md) describes `status
   run the kernel kills exits 137 and is not run again, even with `--restart=yes`. Without swap the
   watchdog stopped nothing in the burn-in: admission kept the mixed checks within memory, but a run that
   outgrew its need was killed by the kernel in all 12 such trials
-  ([the Linux burn-in](docs/measured.md#the-linux-burn-in)).
+  ([the Linux burn-in](/docs/measured.md#the-linux-burn-in)).
 - **Not enforcement.** Robosled is cooperative admission control. It caps nothing: a command may use
   more than its need, and work you run outside it is neither queued nor stopped. A hostile process of
-  the same user can corrupt the state ([SECURITY.md](SECURITY.md)).
+  the same user can corrupt the state ([SECURITY.md](/SECURITY.md)).
 - **Not a daemon, not multi-user.** Nothing runs between commands; one budget per user and host.
 - **Nothing leaves the machine** unless you opt in to a pool, which runs `ssh` to the machines you name
   ([Run on your other machines](#run-on-your-other-machines-a-peer-pool-over-ssh)). Robosled opens no
@@ -692,10 +692,10 @@ this machine, and [`docs/status-json.md`](docs/status-json.md) describes `status
 
 ## Contributing
 
-Issues and pull requests are welcome: [CONTRIBUTING.md](CONTRIBUTING.md) says how to build and test,
+Issues and pull requests are welcome: [CONTRIBUTING.md](/CONTRIBUTING.md) says how to build and test,
 how to pick a first issue, and what a pull request must say. The normative definition of the state
-directory is [`PROTOCOL.md`](PROTOCOL.md), format 8; a client written from it shares the same budget.
-Security problems go through [SECURITY.md](SECURITY.md).
+directory is [`PROTOCOL.md`](/PROTOCOL.md), format 8; a client written from it shares the same budget.
+Security problems go through [SECURITY.md](/SECURITY.md).
 
 If Robosled kept your laptop out of swap, a star helps others find it.
 
@@ -710,6 +710,6 @@ the two share its memory: [how they work together](https://robosled.dev/robosled
 [exit code 137 on a laptop](https://robosled.dev/exit-code-137-on-a-laptop/) ·
 [cargo builds with several agents](https://robosled.dev/cargo-build-out-of-memory-several-agents/)
 
-MIT licensed ([LICENSE](LICENSE)). [Changelog](CHANGELOG.md) · [measured](docs/measured.md) ·
-[calibration](calibration/README.md) · [code of conduct](CODE_OF_CONDUCT.md) ·
-[third-party licenses](THIRD_PARTY_LICENSES.md)
+MIT licensed ([LICENSE](/LICENSE)). [Changelog](/CHANGELOG.md) · [measured](/docs/measured.md) ·
+[calibration](/calibration/README.md) · [code of conduct](/CODE_OF_CONDUCT.md) ·
+[third-party licenses](/THIRD_PARTY_LICENSES.md)

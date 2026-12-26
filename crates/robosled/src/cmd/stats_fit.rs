@@ -85,7 +85,7 @@ fn text(
     };
     fits.sort_by_key(|&(name, need)| (std::cmp::Reverse(need), name));
     fits.truncate(SHOWN);
-    out += ". Room to start at once:\n";
+    out += ". With Robosled idle, room to start at once:\n";
     let width = fits.iter().map(|(name, _)| name.len()).max().unwrap_or(0);
     for (name, need) in fits {
         let (n, size) = (room / need.0, format_mib(need));
@@ -192,7 +192,7 @@ mod tests {
             ""
         };
         let want = format!(
-            "48 GiB of memory, 36 GiB of it in use outside Robosled{limit}. Room to start at once:
+            "48 GiB of memory, 36 GiB of it in use outside Robosled{limit}. With Robosled idle, room to start at once:
     1  tsc       14 GiB, more than the room: starts only alone
     6  npx jest  2 GiB each
    14  go test   870 MiB each
@@ -212,7 +212,7 @@ Counted by Robosled. Each size is learned from this machine's own runs or set by
         let pin = "[needs.\"npx jest@a\"]\nmem = \"3G\"\n";
         let out = block(&log, pin, 36, 3);
         assert_eq!(counts(&out), [("3", "npx jest  3 GiB each")]);
-        assert!(out.contains(", 3 GiB kept free. Room"), "{out}");
+        assert!(out.contains(", 3 GiB kept free. With"), "{out}");
         let out = block(&log, pin, 46, 3);
         assert!(out.ends_with(", so nothing starts now."), "{out}");
     }

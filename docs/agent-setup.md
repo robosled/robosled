@@ -50,8 +50,8 @@ codex plugin marketplace remove robosled
 ```
 
 Do not rely on this plugin in Grok's terminal app or in Factory Droid. Both can load plugins made for Claude
-Code, but they name the shell tool differently, so the hook does not recognise it and a bare command runs
-unguarded. Use [the skill](#the-skill) there.
+Code, but Grok names the hook's input fields differently, and Droid the shell tool, so the hook does not
+recognise the command and it runs unguarded. Use [the skill](#the-skill) there.
 
 ## Gemini CLI and Copilot CLI: an untested hook
 

@@ -6,13 +6,21 @@ All notable changes to this project are recorded here. The format follows
 CLI surface are frozen, and a change that breaks either waits for `v2.0.0`; before it, a minor
 release could change anything, and this file says what it changed.
 
-## Unreleased
+## v1.2.0 (2026-12-26)
 
 ### Added
 
 - `robosled stats --fit` prints how many of each of the five heaviest well-known commands (`npm test`,
-  `cargo test`, ...) have room to start at once on this machine, from their learned or pinned needs, as a block
-  to share: it holds no label and so no repository's name ([README](README.md#how-many-of-a-command-fit)).
+  `cargo test`, ...) have room to start at once on this machine when no other Robosled command runs, from their
+  learned or pinned needs, as a block to share: it holds no label and so no repository's name
+  ([README](README.md#how-many-of-a-command-fit)).
+
+### Fixed
+
+- A waiting run reads the reservations of the running ones and the clock in the right order. A reservation lowered
+  in the moment between the two read as the old, larger one, so the waiting run started one attempt later than it
+  had to, or a small run started ahead of one that did fit.
+- The README's links and its terminal recording work on crates.io: they start at the repository's root.
 
 ## v1.1.0 (2026-12-25)
 
