@@ -7,13 +7,13 @@
 **Robosled keeps parallel coding agents from freezing your computer. Each test run or build waits until
 the RAM it needed before is free.**
 
-**30 failed checks without Robosled, none with it, and sets finished more than twice as fast (median).**
+**30 failed checks without Robosled, none with it\*, and sets finished more than twice as fast (median).**
 That is 16 agents on a 16 GiB MacBook Air, started 2 s apart, each running one real check such as a test
 suite, a type check or a build, in ten sets without Robosled and ten with it:
 
 | | Without Robosled | With Robosled |
 |---|---|---|
-| Failed checks | 30 of 160 | **0 of 160** \* |
+| Failed checks | 30 of 160 \* | **0 of 160** \* |
 | Time to finish a set (median) | 100 % | **46 %** |
 | Swap growth in a set | 2.2 to 4.6 GiB | **none** |
 | macOS memory pressure at warn or above | 256 to 525 s of each set | **never** |
@@ -23,7 +23,10 @@ them, 37 failed checks without Robosled and 14 with it.</sub>
 
 In WSL2 (31 GiB) on a Windows PC, with 19 agents and ten sets each way, the kernel's out-of-memory killer
 struck 15 times without Robosled and never with it. Failed checks fell from 55 of 190 to 2, neither caused
-by RAM, and every set finished sooner. [How it was measured](docs/measured.md).
+by RAM, and every set finished sooner.
+
+Both loads were tuned until runs without Robosled failed, and no run tried a plain job limit:
+[how it was measured](docs/measured.md).
 
 Install it, on macOS (Apple silicon), Linux or WSL2:
 
@@ -43,11 +46,14 @@ robosled run --restart=yes -- go test ./...
 `robosled status` shows what runs, what waits, and why. `robosled setup` prints how to
 [teach your agents to do this themselves](#for-coding-agents-claude-code-codex-and-others).
 
+<p align="center"><img src="https://raw.githubusercontent.com/robosled/robosled/main/docs/img/header.svg" width="50%" alt="Robosled: a hooded robot with a stopwatch drives a sled loaded with build jobs, pulled by a server, a laptop and a tiny machine."></p>
+
 ## What it does not do
 
 - **It does not shrink the agents' own RAM.** Claude Code, Codex and their MCP servers use what they
   used before. Robosled manages the commands they run.
 - **It guards only what you start with `robosled run`.** Nothing else is queued, slowed or stopped.
+- **It goes by RAM, not CPU.** Commands that fit together can still slow each other down.
 - **It does not cap a command.** One that grows past what it needed before can still fill the RAM; then
   Robosled stops the newest command it may restart, and runs it again once there is room. On Linux
   without swap, the kernel killed such a command first in our trials.
@@ -157,10 +163,10 @@ How each was run, its limits and every number: [docs/measured.md](docs/measured.
 ### Why does my Mac freeze when several coding agents run tests at once?
 
 Because each test suite or build sizes itself to the whole machine, and together they need more memory
-than it has: it swaps, everything slows, and the kernel may kill a run
-([one such report](https://github.com/anthropics/claude-code/issues/101193)). Robosled starts each one when its
-memory is there. In the 16-agent run on a 16 GiB Mac, memory pressure sat at warn or above for 256 to 525 s of every set without
-Robosled and never reached warn with it.
+than it has: it swaps, and everything slows ([one such
+report](https://github.com/anthropics/claude-code/issues/101193)). Robosled starts each one when its
+memory is there. In the 16-agent run on a 16 GiB Mac, memory pressure sat at warn or above for 256 to
+525 s of every set without Robosled and never reached warn with it.
 
 ### Does Robosled reduce the memory Claude Code or Codex itself uses?
 
@@ -673,7 +679,7 @@ Related: [shuntman](https://github.com/shuntman/shuntman) runs self-hosted GitHu
 your own machines; `robosled status --docker` shows which pool each container belongs to. On one machine
 the two share its memory: [how they work together](https://robosled.dev/robosled-and-shuntman/).
 
-Guides: [how many coding agents fit in 16, 24 or 32 GB](https://robosled.dev/how-many-coding-agents-fit-in-ram/) ·
+[robosled.dev](https://robosled.dev) has the guides: [how many coding agents fit in 16, 24 or 32 GB](https://robosled.dev/how-many-coding-agents-fit-in-ram/) ·
 [RAM for parallel coding agents](https://robosled.dev/ram-for-parallel-coding-agents/) ·
 [WSL2 out of memory](https://robosled.dev/wsl2-out-of-memory-several-agents/) ·
 [Vitest and Jest in several worktrees](https://robosled.dev/vitest-jest-several-worktrees/) ·
