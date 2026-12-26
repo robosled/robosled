@@ -26,10 +26,16 @@ impl Scratch {
     /// `robosled run --mem 512M --label LABEL -- /bin/sh -c WAIT LABEL.release` under the
     /// headroom hook, its stderr in a file.
     fn job(&self, label: &str) -> Run {
+        self.job_of(label, &["--mem", NEED])
+    }
+
+    /// [`Scratch::job`] with `mem` in place of its `--mem`.
+    fn job_of(&self, label: &str, mem: &[&str]) -> Run {
         let (release, err) = (self.0.join(format!("{label}.release")), self.0.join(label));
         let mut cmd = self.command();
         cmd.env("ROBOSLED_TESTHOOK_HEADROOM_MIB", HEADROOM);
-        cmd.args(["run", "--restart=no", "--mem", NEED, "--label", label]);
+        cmd.args(["run", "--restart=no", "--label", label])
+            .args(mem);
         cmd.args(["--", "/bin/sh", "-c", WAIT]).arg(&release);
         cmd.stdin(Stdio::null()).stdout(Stdio::null());
         let child = cmd.stderr(File::create(&err).unwrap()).spawn().unwrap();
@@ -47,7 +53,9 @@ impl Scratch {
 
     /// `robosled ARGS` to its end: its exit code, stdout and stderr.
     fn robosled(&self, args: &[&str]) -> (i32, String, String) {
-        let out = self.command().args(args).output().unwrap();
+        let mut cmd = self.command();
+        cmd.env("ROBOSLED_TESTHOOK_HEADROOM_MIB", HEADROOM);
+        let out = cmd.args(args).output().unwrap();
         let text = |b: Vec<u8>| String::from_utf8(b).unwrap();
         (
             out.status.code().unwrap(),
@@ -163,4 +171,48 @@ fn memory_prints_without_the_holds() {
         "{err}"
     );
     assert_eq!(s.robosled(&["memory", "30%"]).0, 75);
+}
+
+/// `stats --fit` counts what admission does: of three runs with the learned need, the two it says
+/// have room run and the third waits; and it says two while they run. Mutations: round the count
+/// up → 3; count in the room of this moment → 1 while two run.
+#[test]
+fn the_count_that_fits_is_what_admission_starts() {
+    let s = Scratch::new("fit");
+    drop(s.store());
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    let now = now.unwrap().as_nanos();
+    let labels = ["a", "b", "c"].map(|repo| format!("npm test@{repo}"));
+    let line = |l| {
+        format!(
+            "{{\"time_ns\":{now},\"label\":\"{l}\",\"waited_s\":0,\"ran_s\":1,\
+             \"mem_peak_kib\":524288}}\n"
+        )
+    };
+    let log = s.state().join("log");
+    let _ = std::fs::DirBuilder::new().mode(0o700).create(&log);
+    std::fs::write(
+        log.join("runs.jsonl"),
+        labels.each_ref().map(line).concat().repeat(3),
+    )
+    .unwrap();
+    let fits = |when| {
+        let (code, out, err) = s.robosled(&["stats", "--fit"]);
+        assert_eq!((code, err.as_str()), (0, ""), "{when}");
+        assert!(
+            out.contains("\n    2  npm test  512 MiB each\n"),
+            "{when}: {out}"
+        );
+    };
+    fits("before");
+    let [a, b, c] = labels.each_ref().map(|l| {
+        let run = s.job_of(l, &[]);
+        until("a run's start or wait", || {
+            s.started(l) || run.stderr().contains("waiting for mem")
+        });
+        run
+    });
+    assert_eq!(labels.each_ref().map(|l| s.started(l)), [true, true, false]);
+    fits("while two run");
+    assert_eq!([a, b, c].map(|r| r.finish()), [0, 0, 0]);
 }

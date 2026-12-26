@@ -47,5 +47,6 @@ complete -c robosled -n '__robosled_in doctor' -f -l clear -d 'remove the degrad
 complete -c robosled -n '__robosled_in doctor' -f -l reset -d 'recreate the state directory when nothing in it is live'
 complete -c robosled -n '__robosled_in stats' -f -l label -x -d 'show this label only'
 complete -c robosled -n '__robosled_in stats' -f -l json -d 'print JSON'
+complete -c robosled -n '__robosled_in stats' -f -l fit -d 'how many of each known command have room at once'
 complete -c robosled -n '__robosled_in report' -f -l days -x -d 'the last N days, 7 by default'
 complete -c robosled -n '__robosled_in report' -f -l json -d 'print JSON'

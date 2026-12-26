@@ -16,6 +16,7 @@ use serde::{Serialize, Serializer};
 use serde_json::ser::{CharEscape, Formatter, PrettyFormatter};
 
 use crate::cli::StatsOpts;
+use crate::cmd::stats_fit;
 use crate::exit::{ExitStatus, Io};
 use crate::support::{problem, said};
 use crate::text::{count, escaped, label_text, plural, utc};
@@ -54,6 +55,9 @@ fn run_in(paths: &Paths, opts: &StatsOpts, io: &mut Io) -> ExitStatus {
             Needs::default()
         }
     };
+    if opts.fit {
+        return stats_fit::run(paths, &stats, &needs, io);
+    }
     match opts.json {
         true => said(io, &json(&stats_json(&stats, skipped, &needs))),
         false => said(io, &stats_text(&stats, skipped, &needs)),
@@ -360,7 +364,12 @@ pub mod tests {
     fn stats(s: &Scratch, label: Option<&str>, json: bool) -> (u8, String, String) {
         let label = label.map(|l| Label::new(l.as_bytes().to_vec()).unwrap());
         let (mut io, out, err) = captured();
-        let code = run_in(&s.paths(), &StatsOpts { label, json }, &mut io).code();
+        let opts = StatsOpts {
+            label,
+            json,
+            fit: false,
+        };
+        let code = run_in(&s.paths(), &opts, &mut io).code();
         (code, out.text(), err.text())
     }
 

@@ -102,6 +102,12 @@ impl MemView {
         }
     }
 
+    /// The room with no hold live, when what the holds use now would be free.
+    pub fn idle_room(&self) -> Option<i64> {
+        let free = self.total.saturating_sub(self.outside?);
+        Some(room_of(free, self.reserve, std::iter::empty()))
+    }
+
     /// `outside` as a whole percent of the machine, rounded down.
     pub fn outside_pct(&self) -> Option<u64> {
         let pct = |o: Mib| u128::from(o.0) * 100 / u128::from(self.total.0.max(1));
