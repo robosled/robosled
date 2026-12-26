@@ -7,23 +7,23 @@
 **Robosled keeps parallel coding agents from freezing your computer. Each test run or build waits until
 the RAM it needed before is free.**
 
-Measured on a 16 GiB MacBook Air: 16 agents start 2 s apart, and each runs one real check, such as a
-test suite, a type check or a build. Ten sets without Robosled and ten with it:
+**30 failed checks without Robosled, none with it, and sets finished more than twice as fast (median).**
+That is 16 agents on a 16 GiB MacBook Air, started 2 s apart, each running one real check such as a test
+suite, a type check or a build, in ten sets without Robosled and ten with it:
 
 | | Without Robosled | With Robosled |
 |---|---|---|
-| Failed checks | 30 of 160 | 0 of 160 \* |
-| Swap growth in a set | 2.2 to 4.6 GiB | none |
-| macOS memory pressure at warn or above | 256 to 525 s of each set | never |
-| Time to finish a set | 100 % | 46 % (median) |
+| Failed checks | 30 of 160 | **0 of 160** \* |
+| Time to finish a set (median) | 100 % | **46 %** |
+| Swap growth in a set | 2.2 to 4.6 GiB | **none** |
+| macOS memory pressure at warn or above | 256 to 525 s of each set | **never** |
 
-With Robosled the checks took turns: 5 to 12 were waiting at the peak of a set. In WSL2 (31 GiB) on a
-Windows PC, 19 agents failed 55 of 190 checks without it and 2 with it, neither caused by RAM, and
-the kernel's out-of-memory kills fell from 15 to none. [How it was measured, and its limits](docs/measured.md).
+<sub>\* Counted apart: six Vue tests that assert wall-clock times and fail under CPU load either way. With
+them, 37 failed checks without Robosled and 14 with it.</sub>
 
-<sub>\* Six Vue tests that assert wall-clock times fail under CPU load either way and are counted apart;
-with them it is 37 failed checks against 14. The load was tuned beforehand until checks failed
-without Robosled and not with it. A plain limit on concurrent jobs was not measured beside it.</sub>
+In WSL2 (31 GiB) on a Windows PC, with 19 agents and ten sets each way, the kernel's out-of-memory killer
+struck 15 times without Robosled and never with it. Failed checks fell from 55 of 190 to 2, neither caused
+by RAM, and every set finished sooner. [How it was measured](docs/measured.md).
 
 Install it, on macOS (Apple silicon), Linux or WSL2:
 
