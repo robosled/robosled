@@ -20,6 +20,7 @@ release could change anything, and this file says what it changed.
 - A waiting run reads the reservations of the running ones and the clock in the right order. A reservation lowered
   in the moment between the two read as the old, larger one, so the waiting run started one attempt later than it
   had to, or a small run started ahead of one that did fit.
+- The README's links and its terminal recording work on crates.io: they start at the repository's root.
 
 ## v1.1.0 (2026-12-25)
 

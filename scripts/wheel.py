@@ -47,7 +47,7 @@ def absolute_links(readme, version):
         view = "raw" if match[1].endswith((b".svg", b".gif", b".png")) else "blob"
         return f"](https://github.com/robosled/robosled/{view}/v{version}/".encode() + match[1] + b")"
 
-    return re.sub(rb"\]\((?!#|[a-z]+:)([^()\s]+)\)", absolute, readme)
+    return re.sub(rb"\]\((?!#|[a-z]+:)/?([^()\s]+)\)", absolute, readme)
 
 
 def wheel(archive, out_dir):

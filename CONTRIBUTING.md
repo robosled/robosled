@@ -147,7 +147,8 @@ writes `checksums.txt`, attests the archives' build provenance in a job of
 its own, verifies both, and only then publishes the GitHub release. Then, in the `release`
 environment and for a tag without a pre-release part, it publishes one wheel per archive, holding
 that archive's binary (`scripts/wheel.py`), to PyPI, and the three crates to crates.io, both with
-trusted publishing. The crates pin each other's exact version, so a version bump changes
+trusted publishing. Links in `README.md` start with `/`: crates.io looks for any other relative link
+below `crates/robosled/`. The crates pin each other's exact version, so a version bump changes
 `Cargo.toml` in three places, `integrations/claude-code/.claude-plugin/plugin.json` in a fourth, and
 two lock files: `Cargo.lock`, which any cargo build without `--locked` updates, and `fuzz/Cargo.lock`,
 with `cargo update --manifest-path fuzz/Cargo.toml robosled-core robosled-sys`. CI fails when any of
