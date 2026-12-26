@@ -1,6 +1,6 @@
 # Robosled
 
-> Robosled (formerly coreslot) is a memory-aware queue for the heavy commands that coding agents run in parallel on one machine. Put `robosled run` in front of a test suite, a build or a type check, and it starts when the machine has the memory that command needed before.
+> Robosled keeps parallel coding agents from freezing your computer. Each test run or build waits until the RAM it needed before is free. It is a queue for heavy commands: put `robosled run` in front of a test suite, a build or a type check. Robosled was formerly named coreslot.
 
 It runs on macOS (Apple silicon), on Linux (x86_64 and arm64) and in WSL2. It is free and open source under the MIT license. It has no telemetry and no daemon, and it does not need root. Any coding agent can use it as a command prefix. Claude Code and Codex get a plugin whose hook adds it. Other agents get the rule as an Agent Skill or as a paragraph for their instructions file.
 
