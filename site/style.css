@@ -118,6 +118,7 @@ h1 {
   font-weight: 800;
   margin: 1.25rem 0 0.5rem;
 }
+.hero h1 { font-size: clamp(2rem, 5vw, 2.75rem); text-wrap: balance; }
 .tagline {
   font-size: clamp(1.15rem, 2.6vw, 1.4rem);
   line-height: 1.4;
