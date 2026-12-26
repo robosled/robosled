@@ -113,7 +113,7 @@ Amp and others.
 | Agent | How it learns to use Robosled |
 |---|---|
 | Claude Code, Codex | The plugin: its hook refuses a bare heavy command once and offers it back under Robosled. Tested. |
-| Cursor (Grok Build), OpenCode, Gemini CLI, Antigravity, GitHub Copilot, Windsurf (Devin Desktop), Cline, Kilo Code, Zed, Goose, Amp, Kiro CLI (3.7.1 or newer), Factory Droid, Qwen Code, Junie, Warp, Pi, Crush, OpenHands | [The skill](skills/robosled/SKILL.md): `npx skills add robosled/robosled`. Each one's documentation says it loads skills from `.agents/skills`; we have run it only in Claude Code and Codex. |
+| Cursor (Grok Build), OpenCode, Gemini CLI, Antigravity, GitHub Copilot, Windsurf (Devin Desktop), Cline, Kilo Code, Zed, Goose, Amp, Kiro CLI (3.7.1 or newer), Factory Droid, Qwen Code, Junie, Warp, Pi, Crush, OpenHands | [The skill](skills/robosled/SKILL.md): `npx skills add robosled/robosled`, with `-g` for Grok Build's terminal app. Each one's documentation says it loads skills from `.agents/skills`; we have run it only in Claude Code and Codex. |
 | Any other agent | [One paragraph](docs/agent-setup.md) in the rules file it reads. |
 
 Gemini CLI and Copilot CLI also have
