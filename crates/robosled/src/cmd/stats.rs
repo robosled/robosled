@@ -56,7 +56,7 @@ fn run_in(paths: &Paths, opts: &StatsOpts, io: &mut Io) -> ExitStatus {
         }
     };
     if opts.fit {
-        return stats_fit::run(paths, &stats, &needs, io);
+        return stats_fit::run(&stats, &needs, io);
     }
     match opts.json {
         true => said(io, &json(&stats_json(&stats, skipped, &needs))),

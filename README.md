@@ -138,9 +138,10 @@ label's need is learned from.
 
 ### How many of a command fit
 
-`robosled stats --fit` prints how many of each heavy command it knows by name (`npm test`, `pytest` and others) have
-room to start at once when no other Robosled command runs, from what the next run would ask for. It names no label,
-so no repository, and leaves out names of your own, fewer than three runs in 14 days and container work.
+`robosled stats --fit` prints, for the five heaviest of the commands it knows by name (`npm test`, `pytest` and
+others), how many have room to start at once when no other Robosled command runs, from what the next run would ask
+for. It names no label, so no repository, and leaves out names of your own, fewer than three runs in 14 days and
+container work.
 It counts memory at the start: the CPU may be busy sooner, and since a need can be up to 1 GiB under a run's peak,
 runs that all peak at once may want more than there is, which is the watchdog's part. It moves with what else is open.
 
@@ -199,7 +200,7 @@ It depends on what they run, not on how many there are. 16 agents running real t
 and builds at once on a 16 GiB MacBook Air never grew swap under Robosled, in ten sets out of ten, and no
 check failed except on Vue's six tests that assert wall-clock times. Robosled lets them share the machine by
 starting heavy commands when they fit. Once your own commands have run a few times, `robosled stats --fit`
-says how many of each have room to start at once
+says how many of the heaviest have room to start at once
 ([what it counts](#how-many-of-a-command-fit)).
 
 ### Will it kill my tests?
@@ -354,7 +355,7 @@ directory.
 | `robosled status` | the watchdog's level, running commands, the queue; `--json` for scripts |
 | `robosled status --docker` | also Docker Desktop's VM and each running container |
 | `robosled stats` | per label, what its need is learned from |
-| `robosled stats --fit` | how many of each known command [have room at once](#how-many-of-a-command-fit) |
+| `robosled stats --fit` | how many of each of the five heaviest known commands [have room at once](#how-many-of-a-command-fit) |
 | `robosled report` | the last 7 days: runs, waits, memory stops, heaviest labels |
 | `robosled doctor` | state directory, filesystem, permissions, format, readings |
 | `robosled cancel <ticket-id>` | withdraw a waiting request, or end a sent one; `--label L`: a waiting one |

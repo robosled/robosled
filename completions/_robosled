@@ -84,7 +84,7 @@ case $cmd in
     _arguments \
       '--label=[show this label only]:label:' \
       '--json[print JSON]' \
-      '--fit[how many of each known command have room at once]'
+      '--fit[how many of the five heaviest known commands have room at once]'
     ;;
   report)
     _arguments \

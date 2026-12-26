@@ -314,8 +314,8 @@ const STATS_USAGE: &str = "usage: robosled stats [--label LABEL] [--json] | --fi
 Shows, per label, the window of its last 20 counted runs in the run log, the
 need run learns from it, and the label's entry in needs.toml.
 
-  --fit  instead, how many runs of each well-known command have room to start at
-         once, with no label in it: a block to share";
+  --fit  instead, how many runs of each of the five heaviest well-known commands
+         have room to start at once, with no label in it: a block to share";
 
 const REPORT_USAGE: &str = "usage: robosled report [--days N] [--json]
 

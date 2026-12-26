@@ -4,13 +4,13 @@
 
 use std::collections::BTreeMap;
 
-use robosled_core::config::{self, Paths};
+use robosled_core::config;
+use robosled_core::engine::Engine;
 use robosled_core::engine::report::{MemView, mem_view};
 use robosled_core::errors::StateError;
 use robosled_core::needs::Needs;
 use robosled_core::runstats::{self, LabelStats};
 use robosled_core::spec::{Label, Mib, WallNs, format_mib};
-use robosled_core::store::Store;
 
 use crate::cmd::run::request;
 use crate::exit::{ExitStatus, Io};
@@ -32,32 +32,42 @@ const SHOWN: usize = 5;
 
 /// Prints the block. Exits 1 when the state directory, the configuration or the machine's free
 /// memory cannot be read.
-pub fn run(paths: &Paths, stats: &[LabelStats], needs: &Needs, io: &mut Io) -> ExitStatus {
+pub fn run(stats: &[LabelStats], needs: &Needs, io: &mut Io) -> ExitStatus {
     let now = RealClock.now().wall;
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
-    match view(paths, now).map(|mem| text(stats, needs, &mem, cores, now)) {
+    match view(now).map(|mem| text(stats, needs, mem.as_ref(), cores, now)) {
         Ok(Some(text)) => said(io, &text),
         Ok(None) => problem(io, "stats", "the machine's free memory cannot be read"),
         Err(e) => problem(io, "stats", &e.text()),
     }
 }
 
-/// The memory budget, as `status` and admission have it.
-fn view(paths: &Paths, now: WallNs) -> Result<MemView, StateError> {
-    let store = Store::open_read_only(&paths.state_dir)?;
-    let live = store.map(|s| s.live_holds_unlocked()).transpose()?;
-    let (cfg, machine) = (config::read(paths)?, config::machine()?);
-    Ok(mem_view(&cfg, &machine, &live.unwrap_or_default(), now))
+/// The memory budget, as `status` and admission have it; `None` where nothing has run.
+fn view(now: WallNs) -> Result<Option<MemView>, StateError> {
+    let Some(engine) = Engine::open_read_only()? else {
+        return Ok(None);
+    };
+    let live = engine.store().live_holds_unlocked()?;
+    let (c, m) = (engine.config()?, config::machine()?);
+    Ok(Some(mem_view(&c, &m, &live, now)))
 }
 
 /// The block on a machine of `cores`; `None` when its free memory is not known.
 fn text(
     stats: &[LabelStats],
     needs: &Needs,
-    mem: &MemView,
+    mem: Option<&MemView>,
     cores: usize,
     now: WallNs,
 ) -> Option<String> {
+    let mut fits: Vec<_> = known(stats, needs, now).into_iter().collect();
+    if fits.is_empty() {
+        return Some(format!(
+            "No count yet: it needs {MIN_RUNS} measured runs, without containers, of a command such \
+             as npm test or cargo test in the last {DAYS} days."
+        ));
+    }
+    let mem = mem?;
     let (outside, room) = (mem.outside?, mem.idle_room()?);
     // A cgroup's limit, or a virtual machine's under its host, keeps memory back too.
     let limit = if cfg!(target_os = "linux") {
@@ -73,13 +83,6 @@ fn text(
     let Ok(room) = u64::try_from(room) else {
         return Some(out + ".\nLess is free than is to be kept free, so nothing starts now.");
     };
-    let mut fits: Vec<_> = known(stats, needs, now).into_iter().collect();
-    if fits.is_empty() {
-        return Some(format!(
-            "No count yet: it needs {MIN_RUNS} runs of a command such as npm test or cargo test \
-             in the last {DAYS} days."
-        ));
-    }
     fits.sort_by_key(|&(name, need)| (std::cmp::Reverse(need), name));
     fits.truncate(SHOWN);
     out += ". Room to start at once:\n";
@@ -97,7 +100,7 @@ fn text(
     Some(format!(
         "{out}Each line is for that command alone, not all of them together. This counts memory only:\n\
          the {cores} may be busy sooner, and runs that all peak at once may want more.\n\
-         Learned by Robosled from this machine's own runs."
+         Counted by Robosled. Each size is learned from this machine's own runs or set by hand."
     ))
 }
 
@@ -163,7 +166,7 @@ mod tests {
             outside: Some(Mib(outside << 10)),
         };
         let (stats, needs) = (runstats::summarize(&log.concat()), needs::parse(pins));
-        text(&stats, &needs.unwrap(), &mem, 14, WallNs(NOW)).unwrap()
+        text(&stats, &needs.unwrap(), Some(&mem), 14, WallNs(NOW)).unwrap()
     }
 
     /// The counts of the block's lines, by command.
@@ -196,7 +199,7 @@ mod tests {
   14+  go vet    819 MiB each
 Each line is for that command alone, not all of them together. This counts memory only:
 the 14 CPU cores may be busy sooner, and runs that all peak at once may want more.
-Learned by Robosled from this machine's own runs."
+Counted by Robosled. Each size is learned from this machine's own runs or set by hand."
         );
         assert_eq!(block(&log, "", 36, 0), want);
     }
@@ -251,7 +254,10 @@ Learned by Robosled from this machine's own runs."
             [("3", "npm test  4 GiB each")]
         );
         let none = block(&log[2..], "", 36, 0);
-        assert!(none.starts_with("No count yet: it needs 3 runs "), "{none}");
+        assert!(
+            none.starts_with("No count yet: it needs 3 measured runs, "),
+            "{none}"
+        );
         log.extend(NAMES[..5].iter().map(|n| runs(n, 3, 1, 512)));
         assert_eq!(counts(&block(&log, "", 36, 0)).len(), 5);
     }
