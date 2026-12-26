@@ -1,91 +1,71 @@
 # Robosled
 
-[![website: robosled.dev](https://img.shields.io/badge/website-robosled.dev-blue)](https://robosled.dev)
-[![CI](https://github.com/robosled/robosled/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/robosled/robosled/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/robosled/robosled?sort=semver)](https://github.com/robosled/robosled/releases/latest)
 [![runs on: macOS · Linux · WSL2](https://img.shields.io/badge/runs%20on-macOS%20%C2%B7%20Linux%20%C2%B7%20WSL2-blue)](#status-and-limits-what-does-not-work)
-[![coding agents: any (Agent Skills)](https://img.shields.io/badge/coding%20agents-any%20%28Agent%20Skills%29-blue)](skills/robosled/SKILL.md)
 [![License: MIT](https://img.shields.io/github/license/robosled/robosled)](LICENSE)
-[![measured: 10 of 10 pairs](https://img.shields.io/badge/measured-10%20of%2010%20pairs-brightgreen)](docs/measured.md)
 
-![Robosled: a hooded robot with a stopwatch drives a sled loaded with build jobs, pulled by a server, a laptop and a tiny machine.](docs/img/header.svg)
+**Robosled keeps parallel coding agents from freezing your computer. Each test run or build waits until
+the RAM it needed before is free.**
 
-![Animated explainer, about 30 s, with illustrative machines and numbers: eight agents on a 24 GB Mac hand their test runs to Robosled; a run starts on this Mac when its memory fits, and otherwise waits here first; while it waits, a label opted in as "anywhere" is offered to a Mac mini, a Linux box and a Windows PC (WSL2), and another machine takes it only if it has the program it needs and room; labels stay local by default, so e2e waits on this Mac; a short run that ends before the head of the line could start goes first; the watchdog, on by default, stops a new run that grows far past its reservation while swap fills, and it runs again from its place in line; a higher reserve sends new runs to the other machines.](docs/img/explainer.gif)
+Measured on a 16 GiB MacBook Air: 16 agents start 2 s apart, and each runs one real check, such as a
+test suite, a type check or a build. Ten sets without Robosled and ten with it:
 
-The longer explainer (68 s), with the peer pool, the custom reserve and the menu bar app, is
-[on YouTube](https://youtu.be/mtUuQ9Q42r4).
+| | Without Robosled | With Robosled |
+|---|---|---|
+| Failed checks | 30 of 160 | 0 of 160 \* |
+| Swap growth in a set | 2.2 to 4.6 GiB | none |
+| macOS memory pressure at warn or above | 256 to 525 s of each set | never |
+| Time to finish a set | 100 % | 46 % (median) |
 
-**Run every agent at once. It learns what each build needs, so none of them freezes your machine.**
+With Robosled the checks took turns: 5 to 12 were waiting at the peak of a set. In WSL2 (31 GiB) on a
+Windows PC, 19 agents failed 55 of 190 checks without it and 2 with it, neither caused by RAM, and
+the kernel's out-of-memory kills fell from 15 to none. [How it was measured, and its limits](docs/measured.md).
 
-Robosled (formerly coreslot) is a memory-aware queue for the heavy commands that coding agents run in parallel on one machine. Put `robosled run` in front of a test suite, a build or a type check, and it starts when the machine has the memory that command needed before; under real memory danger it stops the newest restartable command and runs it again. macOS (Apple silicon) and Linux.
+<sub>\* Six Vue tests that assert wall-clock times fail under CPU load either way and are counted apart;
+with them it is 37 failed checks against 14. The load was tuned beforehand until checks failed
+without Robosled and not with it. A plain limit on concurrent jobs was not measured beside it.</sub>
 
-- **No telemetry.** It opens no network connection itself and sends nothing unless you set up a pool.
-  The optional `[telemetry]` record is off by default and is [files on this machine](docs/telemetry.md).
-- **No account, no server.** A [pool](#run-on-your-other-machines-a-peer-pool-over-ssh) copies the
-  repository only to machines you name, over your own `ssh`.
-- **No daemon.** Nothing runs between commands: each run with memory reserved for its command does the
-  watchdog's work every 2 s. The state is a directory of files and `flock(2)` locks.
-- **No root, no sudo.** Neither `install.sh` nor Homebrew needs `sudo`. It reads memory as any user
-  can, and stops only commands it started.
-
-Four agents each start `cargo test` or `npm test`, each sized for the whole machine: swap fills, the
-laptop freezes, the kernel kills a run
-([one such report](https://github.com/anthropics/claude-code/issues/101193)).
-On a 16 GiB Mac, 16 agents started real checks 2 s apart, ten times with Robosled and ten without:
-30 checks failed without it and none with it (six Vue tests that assert wall-clock times, which fail
-under CPU load either way, counted apart), swap never grew, and sets finished, at the median, more than twice as fast (0.46
-of the time; faster in 10 of 10 pairs). In WSL2 with 31 GiB on a Windows PC, 19 agents failed 55
-checks without it and 2 with it, neither from memory, and the kernel's out-of-memory killer struck 15
-times without it and never with it. Every claim registered before the runs (fewer failures, less swap,
-no kill, time within a bound) held in 10 of 10 pairs; the speed-up is described from the same records
-([how it was measured](docs/measured.md)).
-It manages the commands your agents run, not the agents: it does not shrink Claude Code's or Codex's own memory.
+Install it, on macOS (Apple silicon), Linux or WSL2:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/robosled/robosled/v1.1.0/install.sh | sh
 ```
 
-Or `brew install robosled/tap/robosled`, `pipx install robosled`, `uv tool install robosled` (`uvx robosled`
-runs it without installing) or `cargo install --locked robosled`.
+Or `brew install robosled/tap/robosled`, `pipx install robosled`, `uv tool install robosled` or
+`cargo install --locked robosled` ([what the script checks, and the manual steps](#install)).
 
-`install.sh` puts `robosled` in `~/.local/bin` (`--to DIR` for another) and checks the archive
-against the release's checksums and, with a logged-in `gh` 2.102 or newer, its build provenance
-([Install](#install) has the manual steps). Then
-put it in front of a heavy command, which starts when the memory is there:
+Then put it in front of a heavy command that is safe to stop and run again:
 
 ```sh
 robosled run --restart=yes -- go test ./...
 ```
 
-`robosled status` shows what runs, what waits, and why.
+`robosled status` shows what runs, what waits, and why. `robosled setup` prints how to
+[teach your agents to do this themselves](#for-coding-agents-claude-code-codex-and-others).
+
+## What it does not do
+
+- **It does not shrink the agents' own RAM.** Claude Code, Codex and their MCP servers use what they
+  used before. Robosled manages the commands they run.
+- **It guards only what you start with `robosled run`.** Nothing else is queued, slowed or stopped.
+- **It does not cap a command.** One that grows past what it needed before can still fill the RAM; then
+  Robosled stops the newest command it may restart, and runs it again once there is room. On Linux
+  without swap, the kernel killed such a command first in our trials.
+- **It does not know a new command.** The first run reserves a default, the smaller of 4 GiB and a
+  quarter of the machine's RAM, unless you pass `--mem`.
+- **One agent, or plenty of RAM?** Then [you do not need it](#when-you-do-not-need-robosled).
+
+No telemetry, no account, no daemon, no root:
+[what it does on your machine](#does-it-need-a-daemon-or-root-or-send-anything-anywhere).
+
+## What you see when commands do not fit
+
+A command that does not fit waits its turn in one queue and says why.
 
 ![Four agents each start a command that asks for 60 % of the machine's memory: Robosled admits the first, queues the other three in arrival order, admits each in turn as the one before finishes, and robosled status shows what runs and what waits at each step.](docs/demo/demo.gif)
 
-- **It waits for room, in one queue.** A command reserves what its earlier runs needed
-  ([How it learns](#how-it-learns)); a command that does not fit waits its turn and says why.
-- **It stops its own commands only under real danger.** When the machine is paging hard or swap is
-  about to run out, it stops the newest restartable command it started and runs it again once memory
-  is calm.
-- **It guards only what you start with `robosled run`.** Nothing else is queued, slowed or stopped.
-
-Two agents' test runs that do not fit together, on a 48 GiB Mac (each asks for 60 % of its memory;
-the commands are `sleep`s):
-
-```text
-$ robosled run --restart=yes --mem 29491M --label agent1:test -- sleep 8 &
-$ robosled run --restart=yes --mem 29491M --label agent2:test -- sleep 3 &
-robosled: waiting for mem 28.8 GiB: position 1 (0s); needs 28.8 GiB, 0 MiB free; holders: agent1:test pid 33873 mem 28.8 GiB (1s); if your tool has a time limit, run this in the background or raise the limit
-$ robosled status
-…
-mem: reserved 28.8 GiB  free 0 MiB
-…
-holds:
-  agent1:test  pid 33873  mem 28.8 GiB  held 3s  footprint 1 MiB  arrived 3s ago  id 01797227991265328000-0000033873-000006
-queue:
-  1. agent2:test  pid 33876  need mem 28.8 GiB  waiting 2s  id 01797227992274413000-0000033876-000001
-…
-robosled: agent2:test peaked at 2 MiB; its need is fixed at 28.8 GiB
-```
+A [68-second explainer on YouTube](https://youtu.be/mtUuQ9Q42r4), with illustrative numbers, also shows
+the peer pool, the custom reserve and the menu bar app.
 
 ## For coding agents: Claude Code, Codex and others
 
@@ -177,8 +157,9 @@ How each was run, its limits and every number: [docs/measured.md](docs/measured.
 ### Why does my Mac freeze when several coding agents run tests at once?
 
 Because each test suite or build sizes itself to the whole machine, and together they need more memory
-than it has: it swaps, and everything slows. Robosled starts each one when its memory is there. In the
-16-agent run on a 16 GiB Mac, memory pressure sat at warn or above for 256 to 525 s of every set without
+than it has: it swaps, everything slows, and the kernel may kill a run
+([one such report](https://github.com/anthropics/claude-code/issues/101193)). Robosled starts each one when its
+memory is there. In the 16-agent run on a 16 GiB Mac, memory pressure sat at warn or above for 256 to 525 s of every set without
 Robosled and never reached warn with it.
 
 ### Does Robosled reduce the memory Claude Code or Codex itself uses?
@@ -247,8 +228,16 @@ which fail under CPU load either way. Flakiness of other kinds stays.
 
 ### Does it need a daemon or root, or send anything anywhere?
 
-No daemon, no root, and nothing is sent unless you set up a pool: [the list at the top](#robosled)
-says how.
+No.
+
+- **No telemetry.** It opens no network connection itself and sends nothing unless you set up a pool.
+  The optional `[telemetry]` record is off by default and is [files on this machine](docs/telemetry.md).
+- **No account, no server.** A [pool](#run-on-your-other-machines-a-peer-pool-over-ssh) copies the
+  repository only to machines you name, over your own `ssh`.
+- **No daemon.** Nothing runs between commands: each run with memory reserved for its command does the
+  watchdog's work every 2 s. The state is a directory of files and `flock(2)` locks.
+- **No root, no sudo.** Neither `install.sh` nor Homebrew needs `sudo`. It reads memory as any user
+  can, and stops only commands it started.
 
 ### Is this coreslot?
 
@@ -281,7 +270,11 @@ Compared from each category's documentation, December 2026.
 
 ## Install
 
-`install.sh` above takes the latest release for this machine. By hand, download the archive for your
+`install.sh` above puts the latest release in `~/.local/bin` (`--to DIR` for another) and checks the
+archive against the release's checksums and, with a logged-in `gh` 2.102 or newer, its build provenance.
+`uvx robosled` runs it without installing.
+
+By hand, download the archive for your
 system from the [releases page](https://github.com/robosled/robosled/releases):
 `robosled_<version>_darwin_arm64.tar.gz` for macOS on Apple silicon,
 `robosled_<version>_linux_amd64.tar.gz` or `robosled_<version>_linux_arm64.tar.gz` for Linux on x86_64
